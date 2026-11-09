@@ -4,7 +4,6 @@ import { Suspense, useEffect, useState, type FormEvent } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { LoadingSpinner } from "@/components/LoadingSpinner";
 import { Vitrine } from "@/components/entrada/Vitrine";
-import { authClient } from "@/lib/auth-client";
 
 /* Tela de entrada no mesmo desenho do SAC Avodah: meia-lua com o formulário sobre o fundo animado. */
 
@@ -38,16 +37,23 @@ function LoginContent() {
         else localStorage.removeItem("crm_remembered_email");
       } catch { /* armazenamento indisponível */ }
 
-      const result = await authClient.signIn.email({ email: email.trim(), password });
-      if (result.error) {
-        setErrorMessage("E-mail ou senha inválidos. Confira seus dados e tente novamente.");
+      // Login central: o servidor confere no SAC Avodah e abre a sessão do CRM.
+      const response = await fetch("/api/auth-sac/entrar", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: email.trim(), password }),
+        credentials: "same-origin",
+      });
+      const result = (await response.json().catch(() => null)) as { token?: string; erro?: string } | null;
+      if (!response.ok) {
+        setErrorMessage(result?.erro ?? "E-mail ou senha inválidos. Confira seus dados e tente novamente.");
         return;
       }
 
       // Atrás de proxy/túnel o Better Auth pode não gravar o cookie de sessão sozinho.
-      if (result.data?.token) {
+      if (result?.token) {
         const secure = window.location.protocol === "https:" ? "; Secure" : "";
-        document.cookie = `better-auth.session_token=${result.data.token}; path=/; max-age=86400; SameSite=Lax${secure}`;
+        document.cookie = `better-auth.session_token=${result.token}; path=/; max-age=86400; SameSite=Lax${secure}`;
       }
 
       const callbackUrl = searchParams.get("callbackUrl");
@@ -86,7 +92,7 @@ function LoginContent() {
 
             <div>
               <h1 className="text-[21px] font-semibold tracking-tight text-av-ink">Entrar no CRM</h1>
-              <p className="mb-5 mt-1.5 text-[13px] leading-relaxed text-av-muted">Use o e-mail do seu cadastro no Grupo Avodah.</p>
+              <p className="mb-5 mt-1.5 text-[13px] leading-relaxed text-av-muted">Use o mesmo e-mail e senha do SAC.</p>
 
               <form className="flex flex-col gap-4" onSubmit={handleSubmit}>
                 <label className="flex flex-col gap-1.5">
@@ -152,7 +158,8 @@ function LoginContent() {
                 </button>
               </form>
 
-              <a href="/recuperar-senha" className="mt-4 inline-block text-[13px] text-av-muted underline-offset-4 hover:text-av-acento hover:underline">
+              {/* A senha é a do SAC: é lá que ela se recupera. */}
+              <a href="https://sac.avodahoptical.com.br/recuperar" target="_blank" rel="noopener noreferrer" className="mt-4 inline-block text-[13px] text-av-muted underline-offset-4 hover:text-av-acento hover:underline">
                 Esqueci minha senha
               </a>
             </div>

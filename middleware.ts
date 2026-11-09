@@ -2,7 +2,7 @@ import { getSessionCookie } from "better-auth/cookies";
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 
-const PUBLIC_PATHS = ["/login", "/recuperar-senha", "/redefinir-senha", "/api/auth", "/api/whatsapp/webhook", "/api/whatsapp/templates/image/","/api/chat/clock", "/api/contacts/sync", "/api/stores/sync", "/_next", "/favicon.ico", "/icon.png", "/brand"];
+const PUBLIC_PATHS = ["/login", "/recuperar-senha", "/redefinir-senha", "/api/auth-sac/entrar", "/api/auth","/api/whatsapp/webhook", "/api/whatsapp/templates/image/","/api/chat/clock", "/api/contacts/sync", "/api/stores/sync", "/_next", "/favicon.ico", "/icon.png", "/brand"];
 
 export function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;

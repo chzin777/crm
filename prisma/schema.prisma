@@ -23,6 +23,8 @@ model User {
   banned           Boolean    @default(false)
   banReason        String?
   banExpires       DateTime?
+  /// Pessoa do SAC Avodah que é dona deste login (login central). Nulo = conta só do CRM.
+  sacPessoaId      String?    @unique
   sessions         Session[]
   accounts         Account[]
   npsResponses     NpsResponse[]

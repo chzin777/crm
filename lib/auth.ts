@@ -39,7 +39,8 @@ export const auth = betterAuth({
   emailAndPassword: {
     enabled: true,
     disableSignUp: true,
-    minPasswordLength: 12,
+    // Mesma regra do SAC Avodah, que é a origem das senhas no login central.
+    minPasswordLength: 10,
     sendResetPassword: async ({ user, url }) => {
       // Sem await: evita revelar por tempo de resposta se o e-mail existe.
       void sendResetEmail(user.email, url).catch((error) => console.error("[auth] enviar e-mail de redefinição:", error));
