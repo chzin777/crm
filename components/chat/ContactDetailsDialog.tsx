@@ -14,7 +14,7 @@ import { STATUS_LABELS, type ContactNoteItem, type ContactProfile, type Conversa
 const COPIED_MS = 1500;
 const FOOTER_BUTTON = "inline-flex h-9 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg px-3 text-xs font-semibold transition-colors";
 const FOOTER_NEUTRAL = `${FOOTER_BUTTON} border border-slate-200 text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-white/5`;
-const FOOTER_PRIMARY = `${FOOTER_BUTTON} bg-av-lime text-av-ink hover:opacity-90`;
+const FOOTER_PRIMARY = `${FOOTER_BUTTON} bg-av-lime text-av-on-lime hover:opacity-90`;
 const CATEGORY_LABELS: Record<string, string> = { cliente: "Cliente", lead: "Lead", nps: "NPS", inativo: "Inativo" };
 
 type Tab = "cadastro" | "atendimento" | "anotacoes";
@@ -100,7 +100,7 @@ function Notes({ conversationId, notes, canWrite, onAdded }: { conversationId: s
           <textarea value={text} onChange={(event) => setText(event.target.value)} rows={2} maxLength={1000} aria-label="Nova nota interna" placeholder="Ex.: Prefere lentes de contato" className={`${fieldClass} resize-y leading-relaxed`} />
           <div className="mt-2 flex items-center justify-between gap-3">
             <p className="text-xs text-slate-500 dark:text-slate-400">Visível só para a equipe, nunca para o cliente.</p>
-            <button type="button" disabled={saving || !text.trim()} onClick={() => void add()} className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg bg-av-lime px-3 text-xs font-semibold text-av-ink hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50">
+            <button type="button" disabled={saving || !text.trim()} onClick={() => void add()} className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg bg-av-lime px-3 text-xs font-semibold text-av-on-lime hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50">
               <Send className="h-3.5 w-3.5" />{saving ? "Salvando..." : "Adicionar nota"}
             </button>
           </div>

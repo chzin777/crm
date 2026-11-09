@@ -151,7 +151,7 @@ export function ConversationList({ items, counts, tab, onTab, search, onSearch, 
         <div className="flex items-center gap-2">
           <h2 className="text-lg font-bold text-slate-900 dark:text-white">Conversas</h2>
           {counts.unread > 0 && (
-            <span title="Conversas não lidas" className="rounded-full bg-av-lime px-2 py-0.5 text-[11px] font-semibold text-av-ink">{counts.unread}</span>
+            <span title="Conversas não lidas" className="rounded-full bg-av-lime px-2 py-0.5 text-[11px] font-semibold text-av-on-lime">{counts.unread}</span>
           )}
           <div className="ml-auto flex shrink-0 items-center gap-2">{actions}</div>
         </div>
@@ -175,7 +175,7 @@ export function ConversationList({ items, counts, tab, onTab, search, onSearch, 
               onClick={() => onTab(id)}
               className={`whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-medium transition-colors cursor-pointer ${
                 tab === id
-                  ? "bg-av-lime text-av-ink"
+                  ? "bg-av-lime text-av-on-lime"
                   : "bg-transparent text-slate-500 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-white/5"
               }`}
             >
@@ -266,7 +266,7 @@ export function ConversationList({ items, counts, tab, onTab, search, onSearch, 
                         ) : preview(item)}
                       </p>
                       {item.unreadCount > 0 && (
-                        <span className="flex h-[18px] min-w-[18px] shrink-0 items-center justify-center rounded-full bg-av-lime px-1 text-[10px] font-bold text-av-ink">{item.unreadCount}</span>
+                        <span className="flex h-[18px] min-w-[18px] shrink-0 items-center justify-center rounded-full bg-av-lime px-1 text-[10px] font-bold text-av-on-lime">{item.unreadCount}</span>
                       )}
                     </div>
                     {hasTags && (

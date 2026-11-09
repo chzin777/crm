@@ -1,13 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Bell, CheckCircle2, Clock3, FileText, Image as ImageIcon, Pencil, Plus, RefreshCw, Search, Send, Trash2, X, XCircle } from "lucide-react";
+import { Bell, CheckCircle2, FileText, Image as ImageIcon, Pencil, Plus, RefreshCw, Search, Send, Trash2, X } from "lucide-react";
 import { useCrmTheme } from "@/hooks/useCrmTheme";
 import { EntityDialog } from "@/components/EntityDialog";
 import { useToast } from "@/components/ToastProvider";
 import Stepper, { Step } from "@/components/Stepper";
 import { WhatsAppBubble } from "@/components/WhatsAppBubble";
-import { TEMPLATE_EDIT_LIMITS, type ReservedTemplateName, type TemplateEditUsage } from "@/lib/template-edit-limits";
+import { type ReservedTemplateName, type TemplateEditUsage } from "@/lib/template-edit-limits";
 
 type TemplateButton = { type: "QUICK_REPLY" | "URL" | "PHONE_NUMBER"; text: string; url?: string; phone_number?: string };
 type ButtonDraft = { type: TemplateButton["type"]; text: string; value: string };
@@ -29,15 +29,11 @@ type Template = {
   rejectedReason?: string;
 };
 
-const EDIT_LIMIT_NOTICE = `Limite da Meta para modelos aprovados: ${TEMPLATE_EDIT_LIMITS.perDay} edição a cada 24 horas e ${TEMPLATE_EDIT_LIMITS.perMonth} em 30 dias. Rejeitados e pausados não têm limite. A contagem considera as edições feitas pelo CRM.`;
-
 const formatDateTime = (value: string) => new Date(value).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" });
-
-const editUsageLabel = ({ limited, used, limit }: TemplateEditUsage) => (limited ? `${used} de ${limit} edições em 30 dias` : "Edição sem limite");
 
 /** Motivo de não poder editar pelo CRM; null quando pode. */
 function editBlock(template: Template) {
-  if (!["APPROVED", "REJECTED", "PAUSED"].includes(template.status)) return "A Meta só permite editar modelos aprovados, rejeitados ou pausados.";
+  if (!["APPROVED", "REJECTED", "PAUSED"].includes(template.status)) return "Este modelo não pode ser editado.";
   if (template.editUsage.availableAt) return `Limite de edições atingido. Libera em ${formatDateTime(template.editUsage.availableAt)}.`;
   if (template.category === "AUTHENTICATION") return "Modelos de autenticação não são editados pelo CRM.";
   if (template.headerFormat && !["IMAGE", "TEXT"].includes(template.headerFormat)) return "Cabeçalho de vídeo ou documento: edite no WhatsApp Manager.";
@@ -47,7 +43,7 @@ function editBlock(template: Template) {
 
 type Filter = "Todos" | "Aprovados" | "Em análise" | "Rejeitados";
 
-const STATUS_LABEL: Record<string, string> = { APPROVED: "Aprovado", PENDING: "Em análise", REJECTED: "Rejeitado", PAUSED: "Pausado", DISABLED: "Desativado" };
+const STATUS_LABEL: Record<string, string> = { APPROVED: "Pronto", PENDING: "Em análise", REJECTED: "Rejeitado", PAUSED: "Pausado", DISABLED: "Desativado" };
 const STATUS_STYLE: Record<string, string> = {
   APPROVED: "bg-av-lime/25 text-av-ink dark:bg-av-acento/15 dark:text-av-acento",
   PENDING: "bg-av-warm/15 text-av-warm-ink dark:text-av-warm",
@@ -161,9 +157,8 @@ export default function ModelosPage() {
     const count = (status: string) => templates.filter((template) => template.status === status).length;
     return [
       { label: "Modelos", filter: "Todos" as Filter, value: templates.length, detail: "cadastrados na conta", icon: FileText, color: "bg-av-primary/10 text-av-ink dark:bg-white/10 dark:text-white" },
-      { label: "Aprovados", filter: "Aprovados" as Filter, value: count("APPROVED"), detail: "prontos para envio", icon: CheckCircle2, color: "bg-av-lime/20 text-av-ink dark:bg-av-acento/15 dark:text-av-acento" },
-      { label: "Em análise", filter: "Em análise" as Filter, value: count("PENDING"), detail: "aguardando a Meta", icon: Clock3, color: "bg-av-warm/15 text-av-warm-ink dark:text-av-warm" },
-      { label: "Rejeitados", filter: "Rejeitados" as Filter, value: count("REJECTED"), detail: "precisam de ajustes", icon: XCircle, color: "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300" },
+      // Pela Evolution não há análise da Meta: todo modelo salvo já pode ser enviado.
+      { label: "Prontos para envio", filter: "Aprovados" as Filter, value: count("APPROVED"), detail: "disponíveis no atendimento e nas campanhas", icon: CheckCircle2, color: "bg-av-lime/20 text-av-ink dark:bg-av-acento/15 dark:text-av-acento" },
     ];
   }, [templates]);
 
@@ -291,7 +286,7 @@ export default function ModelosPage() {
       const result = (await response.json().catch(() => ({}))) as { error?: string; availableAt?: string };
       if (result.availableAt) throw new Error(`${result.error} Libera em ${formatDateTime(result.availableAt)}.`);
       if (!response.ok) throw new Error(result.error ?? (editTarget ? "Não foi possível editar o modelo." : "Não foi possível criar o modelo."));
-      toast.success(editTarget ? "Alteração enviada à Meta" : "Modelo enviado para análise", "A Meta avalia o modelo antes de liberar o uso.");
+      toast.success(editTarget ? "Modelo atualizado" : "Modelo criado", "Já pode ser usado no atendimento e nas campanhas.");
       setIsCreateOpen(false);
       await load();
     } catch (err) {
@@ -338,7 +333,7 @@ export default function ModelosPage() {
       const response = await fetch(`/api/whatsapp/templates?${query}`, { method: "DELETE" });
       const result = (await response.json().catch(() => ({}))) as { error?: string; alreadyDeleted?: boolean };
       if (!response.ok) throw new Error(result.error ?? "Não foi possível excluir o modelo.");
-      toast.success("Modelo excluído", `"${deleteTarget.name}" ${result.alreadyDeleted ? "já não existia" : "foi removido"} na Meta.`);
+      toast.success("Modelo excluído", `"${deleteTarget.name}" ${result.alreadyDeleted ? "já não existia" : "foi removido"}.`);
       setDeleteTarget(null);
       await load();
     } catch (err) {
@@ -360,7 +355,7 @@ export default function ModelosPage() {
           <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
             <div>
               <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">Modelos de mensagem</h1>
-              <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Crie modelos do WhatsApp, acompanhe a aprovação da Meta e envie notificações.</p>
+              <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Crie modelos de mensagem do WhatsApp para o atendimento, campanhas e notificações.</p>
             </div>
             <div className="flex items-center gap-3">
               <button type="button" onClick={() => void load()} disabled={loading} className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-700 shadow-sm hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700 cursor-pointer">
@@ -411,7 +406,6 @@ export default function ModelosPage() {
               </div>
             </div>
 
-            <p role="note" className="border-b border-slate-100 bg-av-warm/10 px-4 py-2.5 text-[11px] text-slate-700 dark:border-slate-800 dark:text-slate-200 sm:px-5">{EDIT_LIMIT_NOTICE}</p>
 
             <div className="grid gap-4 p-4 sm:p-5 md:grid-cols-2 2xl:grid-cols-3">
               {loading && templates.length === 0 && <p className="col-span-full py-8 text-center text-xs text-slate-500">Carregando modelos...</p>}
@@ -433,9 +427,6 @@ export default function ModelosPage() {
                   </div>
                   <WhatsAppBubble image={template.headerFormat === "IMAGE" ? template.headerImageUrl || "" : null} body={template.body} footer={template.footer} buttons={template.buttons} />
                   {template.rejectedReason && <p className="text-[10px] text-av-warm-ink dark:text-av-warm">Motivo: {template.rejectedReason}</p>}
-                  {["APPROVED", "REJECTED", "PAUSED"].includes(template.status) && (
-                    <p className={`text-[10px] ${template.editUsage.availableAt ? "font-semibold text-av-warm-ink dark:text-av-warm" : "text-slate-400"}`}>{template.editUsage.availableAt ? `Edição liberada em ${formatDateTime(template.editUsage.availableAt)}` : editUsageLabel(template.editUsage)}</p>
-                  )}
                   <div className="mt-auto flex items-center justify-between gap-2">
                     <div className="flex items-center gap-1">
                       <button type="button" title={editBlock(template) ?? "Editar modelo"} aria-label={`Editar modelo ${template.name}`} disabled={Boolean(editBlock(template))} onClick={() => openEdit(template)} className="grid h-9 w-9 cursor-pointer place-items-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-av-acento disabled:cursor-not-allowed disabled:opacity-40 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-av-acento">
@@ -457,7 +448,7 @@ export default function ModelosPage() {
       </div>
 
       {isCreateOpen && (
-        <EntityDialog titleId="create-template-title" title={editTarget ? "Editar modelo" : "Novo modelo"} description={editTarget ? "A alteração passa por nova análise da Meta. Nome, idioma e categoria não mudam." : "O modelo é enviado para análise da Meta antes de poder ser usado."} onClose={() => setIsCreateOpen(false)}>
+        <EntityDialog titleId="create-template-title" title={editTarget ? "Editar modelo" : "Novo modelo"} description={editTarget ? "A alteração vale para os próximos envios. Nome, idioma e categoria não mudam." : "O modelo fica disponível para envio assim que for salvo."} onClose={() => setIsCreateOpen(false)}>
           <Stepper
             initialStep={1}
             onStepChange={() => setCreateError("")}
@@ -480,8 +471,7 @@ export default function ModelosPage() {
           >
             <Step title="Identificação" description="Nome e categoria">
               <div className="space-y-4">
-                <StepHeading title="Identifique o modelo" text="O nome é usado só internamente e na Meta; o cliente nunca o vê." />
-                {editTarget && <p role="note" className="rounded-lg bg-av-warm/10 px-3 py-2 text-[11px] text-slate-700 dark:text-slate-200">{editUsageLabel(editTarget.editUsage)}. {EDIT_LIMIT_NOTICE}</p>}
+                <StepHeading title="Identifique o modelo" text="O nome é usado só internamente; o cliente nunca o vê." />
               <label className={labelClass}>
                 Nome (minúsculas e underscore)
                 <input value={name} disabled={Boolean(editTarget)} onChange={(event) => setName(event.target.value.toLowerCase().replace(/[^a-z0-9_]/g, "_"))} placeholder="confirmacao_atendimento" className={`${inputClass} disabled:opacity-70`} />
@@ -586,7 +576,7 @@ export default function ModelosPage() {
             </Step>
             <Step title="Revisão" description="Confira antes de enviar">
               <div className="space-y-4">
-                <StepHeading title="Revise o modelo" text="Ao enviar, a Meta analisa o modelo antes de liberar o uso." />
+                <StepHeading title="Revise o modelo" text="Confira como o cliente vai receber a mensagem antes de salvar." />
                 {editTarget?.editUsage.limited && <p role="note" className="rounded-lg bg-av-warm/10 px-3 py-2 text-[11px] text-slate-700 dark:text-slate-200">Salvar usa 1 das edições disponíveis e bloqueia nova edição deste modelo por 24 horas.</p>}
                 <div className="grid gap-4 md:grid-cols-2">
                   <dl className="divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white px-4 dark:divide-slate-700 dark:border-slate-700 dark:bg-slate-800/50">
@@ -639,8 +629,7 @@ export default function ModelosPage() {
           <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pr-1">
             <WhatsAppBubble image={deleteTarget.headerFormat === "IMAGE" ? deleteTarget.headerImageUrl || "" : null} body={deleteTarget.body} footer={deleteTarget.footer} buttons={deleteTarget.buttons} />
             <ul className="list-disc space-y-1 rounded-lg border border-av-warm/50 bg-av-warm/10 py-3 pl-7 pr-4 text-xs text-slate-700 dark:text-slate-200">
-              <li>A exclusão na Meta não pode ser desfeita.</li>
-              {deleteTarget.status === "APPROVED" && <li>O nome {deleteTarget.name} fica indisponível por 30 dias.</li>}
+              <li>A exclusão não pode ser desfeita.</li>
               <li>Envios e campanhas que usam este modelo deixam de funcionar.</li>
             </ul>
             {deleteError && <p role="alert" className="text-xs font-medium text-av-warm-ink dark:text-av-warm">{deleteError}</p>}

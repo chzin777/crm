@@ -19,7 +19,7 @@ const FILTERS: { id: Filter; label: string; test: (agent: QueueAgent) => boolean
 function statusOf(agent: QueueAgent) {
   if (!agent.hasChatAccess) return { label: "Sem acesso", style: "bg-av-warm/20 text-av-warm-ink dark:text-av-warm" };
   if (agent.paused) return { label: "Pausado", style: "bg-av-warm/20 text-av-warm-ink dark:text-av-warm" };
-  if (agent.online) return { label: "Online", style: "bg-av-lime text-av-ink" };
+  if (agent.online) return { label: "Online", style: "bg-av-lime text-av-on-lime" };
   return { label: "Offline", style: "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300" };
 }
 

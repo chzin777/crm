@@ -21,9 +21,9 @@ function Delivery({ delivery, reason, onLime }: { delivery: ChatDelivery | null;
   if (delivery === "sending") return <Clock className="h-3.5 w-3.5" aria-label="Enviando" />;
   if (delivery === "sent") return <Check className="h-3.5 w-3.5" aria-label="Enviada" />;
   if (delivery === "delivered") return <CheckCheck className="h-3.5 w-3.5" aria-label="Entregue" />;
-  // No tema escuro o balão do atendente é lima: o check da mesma cor sumiria sobre ele.
-  if (delivery === "read") return <CheckCheck className={`h-3.5 w-3.5 text-av-lime ${onLime ? "dark:text-av-acento" : ""}`} aria-label="Lida" />;
-  if (delivery === "failed") return <span title={reason ?? "Falha no envio"}><AlertCircle className="h-3.5 w-3.5 text-red-400" aria-label="Falhou" /></span>;
+  // "Lida" em azul, como no WhatsApp: contrasta com o balão verde-água nos dois temas.
+  if (delivery === "read") return <CheckCheck className={`h-3.5 w-3.5 text-av-info ${onLime ? "" : "opacity-90"}`} aria-label="Lida" />;
+  if (delivery === "failed") return <span title={reason ?? "Falha no envio"}><AlertCircle className="h-3.5 w-3.5 text-av-critical" aria-label="Falhou" /></span>;
   return null;
 }
 
@@ -61,7 +61,7 @@ function MissingMedia({ kind, onRetry }: { kind: string; onRetry?: () => Promise
 
   return (
     <div className="flex items-center gap-1.5 text-sm">
-      <span title="O arquivo não pôde ser baixado da Meta." className="flex items-center gap-1.5 italic opacity-70">
+      <span title="O arquivo não pôde ser baixado do WhatsApp." className="flex items-center gap-1.5 italic opacity-70">
         <Icon className="h-4 w-4 shrink-0" />
         {label}
       </span>
@@ -304,10 +304,10 @@ export function MessageList({ conversationId, tick, onReply, listRef }: Props) {
                         message.internal
                           ? "rounded-br-sm border border-dashed border-av-warm bg-av-warm/15 text-slate-900 dark:text-white"
                           : message.author === "bot"
-                            ? "rounded-br-sm bg-av-acento text-white"
+                            ? "rounded-br-sm border border-dashed border-av-ai/40 bg-av-ai-ghost text-av-ai"
                             : fromUs
-                              ? "rounded-br-sm bg-av-primary text-white dark:bg-av-acento dark:text-av-on-acento"
-                              : "rounded-bl-sm border border-slate-200 bg-white text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                              ? "rounded-br-sm bg-[#cbe8e3] text-[#05302c] dark:bg-[#124742] dark:text-[#e6f6f3]"
+                              : "rounded-bl-sm border border-av-line bg-av-surface text-av-ink"
                       }`}
                     >
                       {(message.internal || message.author === "bot" || (fromUs && message.authorName)) && (
@@ -332,7 +332,7 @@ export function MessageList({ conversationId, tick, onReply, listRef }: Props) {
                         <span>{clockTime(message.createdAt)}</span>
                         {fromUs && !message.internal && <Delivery delivery={message.delivery} reason={message.failureReason} onLime={message.author === "agent"} />}
                       </div>
-                      {message.delivery === "failed" && <p className="mt-1 text-[10px] font-medium text-red-300">{message.failureReason ?? "Falha no envio"}</p>}
+                      {message.delivery === "failed" && <p className="mt-1 text-[10px] font-medium text-av-critical">{message.failureReason ?? "Falha no envio"}</p>}
                     </div>
                     {!fromUs && onReply && (
                       <button type="button" title="Responder" aria-label="Responder" onClick={() => onReply(message)} className="cursor-pointer rounded p-1 text-slate-400 opacity-0 transition-opacity hover:text-slate-600 group-hover:opacity-100 dark:hover:text-slate-200">

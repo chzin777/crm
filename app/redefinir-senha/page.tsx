@@ -42,7 +42,7 @@ function RedefinirSenhaForm() {
             <input type="password" required autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Nova senha (mínimo 12 caracteres)" className="h-11 w-full rounded-xl border border-white/15 bg-white/5 px-3 text-sm text-white outline-none placeholder:text-white/40 focus:border-av-lime" />
             <input type="password" required autoComplete="new-password" value={confirmation} onChange={(e) => setConfirmation(e.target.value)} placeholder="Confirme a nova senha" className="h-11 w-full rounded-xl border border-white/15 bg-white/5 px-3 text-sm text-white outline-none placeholder:text-white/40 focus:border-av-lime" />
             {error && <p className="text-xs font-medium text-av-warm">{error}</p>}
-            <button type="submit" disabled={isSubmitting} className="inline-flex h-11 w-full cursor-pointer items-center justify-center rounded-xl bg-av-lime px-4 text-sm font-bold text-av-ink hover:cursor-pointer hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-60">{isSubmitting ? "Salvando..." : "Salvar nova senha"}</button>
+            <button type="submit" disabled={isSubmitting} className="inline-flex h-11 w-full cursor-pointer items-center justify-center rounded-xl bg-av-lime px-4 text-sm font-bold text-av-on-lime hover:cursor-pointer hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-60">{isSubmitting ? "Salvando..." : "Salvar nova senha"}</button>
           </form>
         )}
         <a href="/login" className="block cursor-pointer text-center text-xs font-medium text-white/50 hover:cursor-pointer hover:text-av-lime">Ir para o login</a>

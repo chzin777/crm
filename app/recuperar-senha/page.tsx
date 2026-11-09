@@ -35,7 +35,7 @@ export default function RecuperarSenhaPage() {
             <p className="text-sm text-white/70">Informe o e-mail da sua conta para receber o link de redefinição.</p>
             <input type="email" required autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="seu@email.com.br" className="h-11 w-full rounded-xl border border-white/15 bg-white/5 px-3 text-sm text-white outline-none placeholder:text-white/40 focus:border-av-lime" />
             {error && <p className="text-xs font-medium text-av-warm">{error}</p>}
-            <button type="submit" disabled={isSubmitting} className="inline-flex h-11 w-full cursor-pointer items-center justify-center rounded-xl bg-av-lime px-4 text-sm font-bold text-av-ink hover:cursor-pointer hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-60">{isSubmitting ? "Enviando..." : "Enviar link"}</button>
+            <button type="submit" disabled={isSubmitting} className="inline-flex h-11 w-full cursor-pointer items-center justify-center rounded-xl bg-av-lime px-4 text-sm font-bold text-av-on-lime hover:cursor-pointer hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-60">{isSubmitting ? "Enviando..." : "Enviar link"}</button>
           </form>
         )}
         <a href="/login" className="block cursor-pointer text-center text-xs font-medium text-white/50 hover:cursor-pointer hover:text-av-lime">Voltar ao login</a>

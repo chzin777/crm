@@ -204,7 +204,7 @@ export function Composer({ conversation, agentName, canWrite, replyTo, onCancelR
               {WAVE_BARS.map((bar) => <span key={bar} style={{ animationDelay: `${(bar * 0.13) % 1.1}s` }} />)}
             </span>
           </div>
-          <button type="button" onClick={() => void sendRecording()} title="Parar e enviar" aria-label="Parar e enviar" className={`${roundButton} bg-av-lime text-av-ink hover:bg-av-acento-hover`}><Check className="h-5 w-5" /></button>
+          <button type="button" onClick={() => void sendRecording()} title="Parar e enviar" aria-label="Parar e enviar" className={`${roundButton} bg-av-lime text-av-on-lime hover:bg-av-acento-hover`}><Check className="h-5 w-5" /></button>
         </div>
       ) : (
         <div className="flex items-end gap-2">
@@ -254,7 +254,7 @@ export function Composer({ conversation, agentName, canWrite, replyTo, onCancelR
             className={`max-h-32 min-h-[42px] min-w-0 flex-1 resize-none overflow-y-auto scroll-smooth rounded-2xl px-4 py-[11px] text-sm leading-5 text-slate-900 outline-none transition-colors placeholder:text-slate-400 focus:ring-1 focus:ring-av-acento/30 dark:text-white dark:focus:ring-av-acento/40 ${internal ? "bg-av-warm/15!" : "bg-slate-100 dark:bg-slate-800/80!"}`}
           />
           {text.trim() || internal ? (
-            <button type="button" title="Enviar" aria-label="Enviar" onClick={() => void submit()} disabled={!text.trim() || sending} className={`${roundButton} bg-av-lime text-av-ink hover:bg-av-acento-hover`}>
+            <button type="button" title="Enviar" aria-label="Enviar" onClick={() => void submit()} disabled={!text.trim() || sending} className={`${roundButton} bg-av-lime text-av-on-lime hover:bg-av-acento-hover`}>
               <Send className="h-5 w-5" />
             </button>
           ) : (

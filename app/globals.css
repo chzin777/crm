@@ -30,6 +30,7 @@
   --color-av-acento-ghost: var(--av-acento-ghost);
   --color-av-on-acento: var(--av-on-acento);
   --color-av-lime: var(--av-lime);
+  --color-av-on-lime: var(--av-on-lime);
 
   --color-av-warm: var(--av-warm);
   --color-av-warm-ink: var(--av-warm-ink);
@@ -92,6 +93,7 @@
   --av-on-acento: #ffffff;
   /* Destaque para selos e preenchimentos: sempre com texto escuro por cima. */
   --av-lime: #4fd1c5;
+  --av-on-lime: #0d121c;
 
   --av-warm: #e5a03c;
   --av-warm-ink: #9a6206;
@@ -137,6 +139,7 @@
   --av-acento-ghost: #0d2725;
   --av-on-acento: #04211f;
   --av-lime: #4fd1c5;
+  --av-on-lime: #04211f;
 
   --av-warm: #e5b25c;
   --av-warm-ink: #e5b25c;

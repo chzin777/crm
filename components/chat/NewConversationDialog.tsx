@@ -340,7 +340,7 @@ export function NewConversationDialog({ onClose, onOpened, initialSearch = "" }:
             <div className="flex min-w-0 flex-col gap-2">
               {preview?.windowOpen ? (
                 <div role="radiogroup" aria-label="Tipo de mensagem" className="grid shrink-0 grid-cols-2 gap-2">
-                  {([{ id: "text", title: "Texto livre", hint: "Janela de 24h aberta.", icon: MessageSquareText }, { id: "template", title: "Modelo aprovado", hint: "Mensagem aprovada pela Meta.", icon: FileText }] as const).map(({ id, title, hint, icon: Icon }) => (
+                  {([{ id: "text", title: "Texto livre", hint: "Escreva a mensagem agora.", icon: MessageSquareText }, { id: "template", title: "Modelo", hint: "Use um modelo de mensagem salvo.", icon: FileText }] as const).map(({ id, title, hint, icon: Icon }) => (
                     <button key={id} type="button" role="radio" aria-checked={mode === id} onClick={() => { setMode(id); setError(""); }} className={`flex cursor-pointer items-start gap-2 rounded-lg border p-2.5 text-left transition-colors ${mode === id ? "border-av-acento bg-av-acento/5 dark:border-av-acento dark:bg-av-acento/10" : "border-slate-200 hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-white/5"}`}>
                       <Icon className="mt-0.5 h-4 w-4 shrink-0 text-av-acento dark:text-av-acento" />
                       <span><span className="block text-xs font-semibold text-slate-900 dark:text-white">{title}</span><span className="block text-[11px] text-slate-500 dark:text-slate-400">{hint}</span></span>

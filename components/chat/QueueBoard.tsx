@@ -21,7 +21,7 @@ export function Metric({ icon: Icon, label, value, alert = false, healthy = fals
   const good = healthy && !alert;
   return (
     <div className="flex items-center gap-3 rounded-xl border border-slate-100 bg-slate-50/60 px-4 py-3 dark:border-slate-800 dark:bg-white/5">
-      <Icon className={`shrink-0 ${alert ? "h-5 w-5 text-av-warm" : good ? "h-7 w-7 rounded-lg bg-av-lime p-1.5 text-av-ink" : "h-5 w-5 text-slate-400"}`} />
+      <Icon className={`shrink-0 ${alert ? "h-5 w-5 text-av-warm" : good ? "h-7 w-7 rounded-lg bg-av-lime p-1.5 text-av-on-lime" : "h-5 w-5 text-slate-400"}`} />
       <div className="min-w-0">
         <p className={`text-lg font-bold leading-tight ${good ? "text-av-ink dark:text-av-acento" : "text-slate-900 dark:text-white"}`}>{value}</p>
         <p className="truncate text-[11px] text-slate-500 dark:text-slate-400">{label}</p>
@@ -119,7 +119,7 @@ export function QueueBoard({ queues, agents, canManage, onEdit, act }: Props) {
               <input value={memberSearch} onChange={(event) => setMemberSearch(event.target.value)} placeholder="Buscar pessoa..." aria-label="Buscar pessoa na fila" className="h-9 w-44 rounded-lg border border-slate-200 bg-slate-50 px-3 text-sm outline-none focus:border-av-acento dark:border-slate-700 dark:bg-slate-800 dark:text-white dark:focus:border-av-acento" />
             )}
             {canManage && (
-              <button type="button" onClick={() => setAdding(true)} className="inline-flex h-9 cursor-pointer items-center gap-2 rounded-lg bg-av-lime px-3 text-sm font-semibold text-av-ink hover:bg-av-acento-hover"><UserPlus className="h-4 w-4" />Adicionar pessoas</button>
+              <button type="button" onClick={() => setAdding(true)} className="inline-flex h-9 cursor-pointer items-center gap-2 rounded-lg bg-av-lime px-3 text-sm font-semibold text-av-on-lime hover:bg-av-acento-hover"><UserPlus className="h-4 w-4" />Adicionar pessoas</button>
             )}
           </div>
         </div>
@@ -144,7 +144,7 @@ export function QueueBoard({ queues, agents, canManage, onEdit, act }: Props) {
                   <div className="min-w-44 flex-1">
                     <p className="flex items-center gap-2 text-sm font-semibold text-slate-900 dark:text-white">
                       <span className="truncate">{member.name}</span>
-                      {member.online && !member.paused && <span className="rounded bg-av-lime px-1.5 py-0.5 text-[10px] font-semibold text-av-ink">Online</span>}
+                      {member.online && !member.paused && <span className="rounded bg-av-lime px-1.5 py-0.5 text-[10px] font-semibold text-av-on-lime">Online</span>}
                       {member.paused && <span className="rounded bg-av-warm/20 px-1.5 py-0.5 text-[10px] font-semibold text-av-warm-ink dark:text-av-warm">Pausada</span>}
                     </p>
                     {agent && !agent.hasChatAccess ? (

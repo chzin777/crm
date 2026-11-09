@@ -364,7 +364,7 @@ function ChatWorkspace() {
             actions={(
               <>
                 {canWrite && (
-                  <button type="button" onClick={() => { setNewSearch(""); setShowNew(true); }} className="flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg bg-av-lime px-3 text-xs font-medium text-av-ink shadow-xs transition-opacity hover:opacity-90">
+                  <button type="button" onClick={() => { setNewSearch(""); setShowNew(true); }} className="flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg bg-av-lime px-3 text-xs font-medium text-av-on-lime shadow-xs transition-opacity hover:opacity-90">
                     <MessageSquarePlus className="h-4 w-4" />
                     Nova conversa
                   </button>

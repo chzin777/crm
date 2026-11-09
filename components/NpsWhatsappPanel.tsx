@@ -73,7 +73,7 @@ export function NpsWhatsappPanel() {
         <div className="flex flex-wrap items-center gap-2">
           <div role="group" aria-label="Período" className="inline-flex rounded-lg border border-slate-200 p-0.5 dark:border-slate-700">
             {PERIODS.map((item) => (
-              <button key={item.id} type="button" aria-pressed={period === item.id} onClick={() => setPeriod(item.id)} className={`h-8 cursor-pointer rounded-md px-3 text-xs font-semibold transition-colors ${period === item.id ? "bg-av-lime text-av-ink" : "text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200"}`}>{item.label}</button>
+              <button key={item.id} type="button" aria-pressed={period === item.id} onClick={() => setPeriod(item.id)} className={`h-8 cursor-pointer rounded-md px-3 text-xs font-semibold transition-colors ${period === item.id ? "bg-av-lime text-av-on-lime" : "text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200"}`}>{item.label}</button>
             ))}
           </div>
           <select aria-label="Atendente" value={attendantId} onChange={(event) => setAttendantId(event.target.value)} className="h-9 cursor-pointer rounded-lg border border-slate-200 bg-white px-2 text-xs text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200">

@@ -243,7 +243,7 @@ export default function ConfiguracoesPage() {
             type="button"
             onClick={saveSettings}
             disabled={settingsSaving}
-            className="inline-flex h-9 items-center gap-2 rounded-lg bg-av-lime px-5 text-sm font-bold text-av-ink shadow-sm transition-all hover:brightness-105 active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-60 cursor-pointer hover:cursor-pointer"
+            className="inline-flex h-9 items-center gap-2 rounded-lg bg-av-lime px-5 text-sm font-bold text-av-on-lime shadow-sm transition-all hover:brightness-105 active:scale-[0.97] disabled:cursor-not-allowed disabled:opacity-60 cursor-pointer hover:cursor-pointer"
           >
             <Save className="h-4 w-4" />
             {settingsSaving ? "Salvando..." : "Salvar alterações"}
