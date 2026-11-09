@@ -3,21 +3,18 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
-  LayoutDashboard,
   Kanban,
-  Users,
   Tags,
   Store,
-  MessageSquare,
-  ListOrdered,
+  Megaphone,
   FileText,
   Award,
   UserCog,
   Shield,
   KeyRound,
-  Settings,
   X,
 } from "lucide-react";
+import { IconeAjustes, IconeChat, IconeFila, IconeInicio, IconePessoas } from "@/components/kit/icones";
 
 interface TabDef {
   id: string;
@@ -27,20 +24,20 @@ interface TabDef {
 }
 
 const TABS: TabDef[] = [
-  { id: "painel", label: "Painel", href: "/painel", icon: LayoutDashboard },
+  { id: "painel", label: "Painel", href: "/painel", icon: IconeInicio },
   { id: "pipelines", label: "Pipelines", href: "/", icon: Kanban },
-  { id: "contatos", label: "Contatos", href: "/contatos", icon: Users },
+  { id: "contatos", label: "Contatos", href: "/contatos", icon: IconePessoas },
   { id: "segmentos", label: "Segmentos", href: "/segmentos", icon: Tags },
   { id: "lojas", label: "Lojas", href: "/lojas", icon: Store },
-  { id: "campanhas", label: "Campanhas", href: "/campanhas", icon: MessageSquare },
+  { id: "campanhas", label: "Campanhas", href: "/campanhas", icon: Megaphone },
   { id: "modelos", label: "Modelos", href: "/modelos", icon: FileText },
   { id: "nps", label: "NPS", href: "/nps", icon: Award },
   { id: "usuarios", label: "Usuários", href: "/usuarios", icon: UserCog },
   { id: "cargos", label: "Cargos", href: "/cargos", icon: Shield },
   { id: "permissoes", label: "Permissões", href: "/permissoes", icon: KeyRound },
-  { id: "chat", label: "Atendimento", href: "/chat", icon: MessageSquare },
-  { id: "filas", label: "Filas", href: "/filas", icon: ListOrdered },
-  { id: "configuracoes", label: "Configurações", href: "/configuracoes", icon: Settings },
+  { id: "chat", label: "Atendimento", href: "/chat", icon: IconeChat },
+  { id: "filas", label: "Filas", href: "/filas", icon: IconeFila },
+  { id: "configuracoes", label: "Configurações", href: "/configuracoes", icon: IconeAjustes },
 ];
 
 const STORAGE_KEY = "crm_tabs";

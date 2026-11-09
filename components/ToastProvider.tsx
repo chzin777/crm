@@ -1,8 +1,9 @@
 "use client";
 
-import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import SwipeToast from "@/components/SwipeToast";
+import { X } from "lucide-react";
+import { IconeAlerta, IconeCheck } from "@/components/kit/icones";
 
 type ToastKind = "success" | "error";
 
@@ -41,28 +42,52 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       {toasts.length > 0 && createPortal(
         <div className="pointer-events-none fixed bottom-6 right-4 z-[999999999] flex w-[356px] max-w-[calc(100vw-32px)] flex-col items-end sm:right-8">
           {toasts.map((toast) => (
-            <div key={toast.id} className="pointer-events-auto w-full rounded-xl shadow-lg ring-1 ring-slate-200 dark:ring-white/10">
-              <SwipeToast
-                inline
-                title={toast.title}
-                description={toast.description}
-                background={
-                  toast.dark
-                    ? toast.kind === "error" ? "#7f1d1d" : "#17171b"
-                    : toast.kind === "error" ? "#fef2f2" : "#ffffff"
-                }
-                color={toast.dark ? "#ffffff" : toast.kind === "error" ? "#7f1d1d" : "#0d121c"}
-                fuseColor={toast.kind === "error" ? "#e5a03c" : "#4fd1c5"}
-                duration={4000}
-                closeButton
-                onClose={() => setToasts((current) => current.filter((item) => item.id !== toast.id))}
-              />
-            </div>
+            <KitToast key={toast.id} toast={toast} onClose={() => setToasts((current) => current.filter((item) => item.id !== toast.id))} />
           ))}
         </div>,
         document.body,
       )}
     </ToastContext.Provider>
+  );
+}
+
+const TOAST_MS = 4000;
+
+/** Aviso do kit Avodah: cartão elevado, ícone num quadrado "ghost" da cor do evento. */
+function KitToast({ toast, onClose }: { toast: ToastItem; onClose: () => void }) {
+  const [paused, setPaused] = useState(false);
+  // O provedor recria onClose a cada aviso novo; o tempo de cada aviso não pode reiniciar por isso.
+  const close = useRef(onClose);
+  useEffect(() => {
+    close.current = onClose;
+  }, [onClose]);
+
+  useEffect(() => {
+    if (paused) return;
+    const timer = window.setTimeout(() => close.current(), TOAST_MS);
+    return () => window.clearTimeout(timer);
+  }, [paused]);
+
+  const error = toast.kind === "error";
+  const Icon = error ? IconeAlerta : IconeCheck;
+  return (
+    <div
+      role={error ? "alert" : "status"}
+      onMouseEnter={() => setPaused(true)}
+      onMouseLeave={() => setPaused(false)}
+      className="kit-toast-in pointer-events-auto mt-2 flex w-full items-start gap-3 rounded-xl border border-av-line bg-av-elevated px-3.5 py-3 shadow-[var(--av-pop)]"
+    >
+      <span className={`grid h-7 w-7 shrink-0 place-items-center rounded-lg ${error ? "bg-av-critical-ghost text-av-critical" : "bg-av-positive-ghost text-av-positive"}`}>
+        <Icon size={16} />
+      </span>
+      <div className="min-w-0 flex-1">
+        <b className="block text-[13px] font-semibold text-av-ink">{toast.title}</b>
+        {toast.description && <span className="block text-[12.5px] text-av-muted">{toast.description}</span>}
+      </div>
+      <button type="button" onClick={onClose} aria-label="Fechar aviso" className="grid h-6 w-6 shrink-0 cursor-pointer place-items-center rounded-md text-av-faint transition-colors hover:bg-av-sunken hover:text-av-ink">
+        <X className="h-3.5 w-3.5" />
+      </button>
+    </div>
   );
 }
 

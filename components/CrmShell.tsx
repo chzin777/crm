@@ -5,7 +5,8 @@ import { ChevronRight, ShieldOff } from "lucide-react";
 import { Sidebar } from "@/components/Sidebar";
 import { TabSystem } from "@/components/TabSystem";
 import { ThemeSwitch } from "@/components/ThemeSwitch";
-import { LoadingSpinner } from "@/components/LoadingSpinner";
+import { Traco } from "@/components/kit/carregamentos";
+import { BarraRotaNavegacao } from "@/components/kit/BarraRotaNavegacao";
 import { usePermissions } from "@/hooks/usePermissions";
 import { useCrmTheme } from "@/hooks/useCrmTheme";
 import { moduleForPath } from "@/lib/permissions";
@@ -36,7 +37,8 @@ export function CrmShell({ children }: { children: React.ReactNode }) {
           </button>
         </div>
 
-        <main className={`flex h-full min-w-0 flex-1 flex-col overflow-hidden rounded-[20px] border border-av-line bg-av-canvas/60 shadow-[var(--av-shadow)]`}>
+        <main className={`relative flex h-full min-w-0 flex-1 flex-col overflow-hidden rounded-[20px] border border-av-line bg-av-canvas/60 shadow-[var(--av-shadow)]`}>
+          <BarraRotaNavegacao className="!absolute inset-x-0 top-0 z-30 !bg-transparent" />
           {/* Topbar: abas abertas + tema, com o vidro fosco do kit */}
           <div className="z-20 flex h-[60px] shrink-0 items-end gap-3 border-b border-av-line bg-[color-mix(in_srgb,var(--av-surface)_70%,transparent)] px-3 backdrop-blur-[12px] sm:px-5">
             <TabSystem />
@@ -47,7 +49,12 @@ export function CrmShell({ children }: { children: React.ReactNode }) {
           <div className={`min-h-0 flex-1 ${isChat ? "overflow-hidden" : "overflow-y-auto"}`}>
             <div className={`mx-auto w-full max-w-[1680px] ${isChat ? "h-full overflow-hidden p-0" : "px-4 py-6 sm:px-6 sm:py-7 xl:px-8"}`}>
               {isLoading && moduleKey !== null ? (
-                <div className="flex h-64 items-center justify-center"><LoadingSpinner label="Verificando permissões..." /></div>
+                <div className="grid h-64 place-items-center" role="status" aria-label="Verificando permissões">
+                  <div className="grid justify-items-center gap-3">
+                    <Traco />
+                    <span className="av-eyebrow !text-av-muted">Verificando acesso</span>
+                  </div>
+                </div>
               ) : allowed ? (
                 children
               ) : (

@@ -449,7 +449,25 @@ export async function getConnectedNumber(): Promise<string | null> {
   }
 }
 
-const WEBHOOK_EVENTS = ["MESSAGES_UPSERT", "MESSAGES_UPDATE", "CONNECTION_UPDATE"];
+const WEBHOOK_EVENTS = ["MESSAGES_UPSERT", "MESSAGES_UPDATE", "CONNECTION_UPDATE", "PRESENCE_UPDATE"];
+
+const presenceSubscribed = new Map<string, number>();
+const PRESENCE_RESUBSCRIBE_MS = 5 * 60_000;
+
+/**
+ * O WhatsApp só avisa "digitando" de quem a conta assinou a presença.
+ * A Evolution assina ao enviar uma presença; "paused" é o estado normal, então nada muda para o cliente.
+ */
+export async function watchPresence(phone: string) {
+  const number = normalizePhone(phone);
+  const last = presenceSubscribed.get(number) ?? 0;
+  if (Date.now() - last < PRESENCE_RESUBSCRIBE_MS) return;
+  presenceSubscribed.set(number, Date.now());
+  await evolution(`/chat/sendPresence/${INSTANCE()}`, {
+    method: "POST",
+    body: JSON.stringify({ number, presence: "paused", delay: 0 }),
+  }).catch(() => presenceSubscribed.delete(number));
+}
 
 function webhookUrl() {
   const base = (process.env.WHATSAPP_WEBHOOK_BASE_URL || "").replace(/\/+$/, "");

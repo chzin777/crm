@@ -5,6 +5,7 @@ import { runAutomation } from "@/lib/chat/automation";
 import { notifyChatChange } from "@/lib/chat/events";
 import { recordInbound, type MetaInboundMessage } from "@/lib/chat/inbound";
 import { phoneVariants } from "@/lib/chat/phone";
+import { setPresence } from "@/lib/chat/presence";
 import { rememberInboundMedia } from "@/lib/whatsapp";
 
 /*
@@ -243,6 +244,18 @@ export async function POST(request: Request) {
       await updateMessageStatus(status).catch((failure) => console.error("[whatsapp/webhook] atualizar status:", failure));
     }
     notifyChatChange();
+    return NextResponse.json({ ok: true });
+  }
+
+  if (event === "PRESENCE_UPDATE") {
+    // { id: jid, presences: { [jid]: { lastKnownPresence: "composing" | "recording" | "paused" | ... } } }
+    for (const item of items as { id?: string; presences?: Record<string, { lastKnownPresence?: string }> }[]) {
+      for (const [jid, presence] of Object.entries(item.presences ?? {})) {
+        if (!/@s\.whatsapp\.net$/.test(jid) && !(item.id ?? "").endsWith("@s.whatsapp.net")) continue;
+        const source = /@s\.whatsapp\.net$/.test(jid) ? jid : item.id!;
+        setPresence(source.split("@")[0].split(":")[0], presence.lastKnownPresence ?? "");
+      }
+    }
     return NextResponse.json({ ok: true });
   }
 

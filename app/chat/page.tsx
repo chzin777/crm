@@ -2,8 +2,10 @@
 
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { ArrowLeft, ArrowRightLeft, Ban, Bell, BellOff, CheckCircle2, Hand, Mail, MessageSquare, MessageSquarePlus, MoreVertical, RotateCcw, Target, Trash2, UserRound } from "lucide-react";
+import { ArrowLeft, ArrowRightLeft, Ban, Bell, BellOff, CheckCircle2, Hand, Mail, MessageSquarePlus, MoreVertical, RotateCcw, Target, Trash2, UserRound } from "lucide-react";
 import { LoadingSpinner } from "@/components/LoadingSpinner";
+import { Vazio } from "@/components/kit/carregamentos";
+import { IconeWhats } from "@/components/kit/icones";
 import { useToast } from "@/components/ToastProvider";
 import { CampaignBadge } from "@/components/chat/CampaignBadge";
 import { ContactDetailsDialog } from "@/components/chat/ContactDetailsDialog";
@@ -420,14 +422,8 @@ function ChatWorkspace() {
           ) : selectedId ? (
             <div className="flex flex-1 items-center justify-center"><LoadingSpinner label="Abrindo conversa..." size={32} /></div>
           ) : (
-            <div className="hidden flex-1 flex-col items-center justify-center gap-4 md:flex">
-              <div className="flex h-20 w-20 items-center justify-center rounded-full bg-av-lime/25">
-  <MessageSquare className="h-10 w-10 text-av-ink dark:text-av-acento" />
-              </div>
-              <div className="text-center">
-                <h3 className="text-lg font-semibold text-slate-900 dark:text-white">Suas conversas do WhatsApp</h3>
-                <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">Selecione uma conversa na lista à esquerda para iniciar o atendimento</p>
-              </div>
+            <div className="hidden flex-1 items-center justify-center md:flex">
+              <Vazio icone={IconeWhats} titulo="Suas conversas do WhatsApp" texto="Selecione uma conversa na lista à esquerda para iniciar o atendimento." />
             </div>
           )}
         </div>

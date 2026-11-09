@@ -4,6 +4,8 @@ import { useCallback, useEffect, useState } from "react";
 import { Plus } from "lucide-react";
 import { EntityDialog } from "@/components/EntityDialog";
 import { LoadingSpinner } from "@/components/LoadingSpinner";
+import { Vazio } from "@/components/kit/carregamentos";
+import { IconeFila } from "@/components/kit/icones";
 import { useToast } from "@/components/ToastProvider";
 import { BlockedPanel } from "@/components/chat/BlockedPanel";
 import { MenuSettingsPanel } from "@/components/chat/MenuSettingsPanel";
@@ -110,7 +112,7 @@ export default function FilasPage() {
         <BlockedPanel />
       ) : view === "queues" ? (
         queues.length === 0 ? (
-          <p className="py-16 text-center text-sm text-slate-500 dark:text-slate-400">Nenhuma fila criada. Sem fila, as conversas ficam visíveis só para quem vê todas.</p>
+          <Vazio icone={IconeFila} titulo="Nenhuma fila criada" texto="Sem fila, as conversas ficam visíveis só para quem vê todas." className="py-14" />
         ) : (
           <QueueBoard queues={queues} agents={agents} canManage={canManage} onEdit={openForm} act={act} />
         )

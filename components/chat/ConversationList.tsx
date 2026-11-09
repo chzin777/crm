@@ -1,6 +1,8 @@
 "use client";
 import type { ReactNode } from "react";
-import { AlertCircle, Check, CheckCheck, ChevronDown, Clock, Megaphone, MessageSquare, Mic, Search, SearchX, Smile, Store, Trash2, User, X } from "lucide-react";
+import { AlertCircle, Check, CheckCheck, ChevronDown, Clock, Megaphone, Mic, Search, Smile, Store, Trash2, User, X } from "lucide-react";
+import { Vazio } from "@/components/kit/carregamentos";
+import { IconeAlerta, IconeBusca, IconeCaixa, IconeChat } from "@/components/kit/icones";
 import { FloatingMenu } from "@/components/chat/FloatingMenu";
 import { initials, relativeTime, waitingLabel } from "@/lib/chat/format";
 import { PRIORITY_LABELS, type ChatDelivery, type ChatPriority, type ChatTab, type ConversationItem } from "@/lib/chat/types";
@@ -67,16 +69,16 @@ function WaitBadge({ since }: { since: string | null }) {
 
 function ListSkeleton() {
   return (
-    <div role="status" aria-label="Carregando conversas" className="animate-pulse">
+    <div role="status" aria-label="Carregando conversas">
       {SKELETON_ROWS.map((row) => (
         <div key={row} className="mx-2 my-1 flex items-center gap-3 border-l-4 border-transparent px-3 py-3">
-          <div className="h-11 w-11 shrink-0 rounded-full bg-slate-200 dark:bg-slate-800" />
+          <div className="av-skeleton h-11 w-11 shrink-0" style={{ borderRadius: "50%" }} />
           <div className="min-w-0 flex-1 space-y-2">
             <div className="flex items-center justify-between gap-6">
-              <div className="h-3 w-2/5 rounded bg-slate-200 dark:bg-slate-800" />
-              <div className="h-2.5 w-8 rounded bg-slate-200 dark:bg-slate-800" />
+              <div className="av-skeleton h-3 w-2/5" />
+              <div className="av-skeleton h-2.5 w-8" />
             </div>
-            <div className="h-2.5 w-4/5 rounded bg-slate-200 dark:bg-slate-800" />
+            <div className="av-skeleton h-2.5 w-4/5" />
           </div>
         </div>
       ))}
@@ -217,16 +219,18 @@ export function ConversationList({ items, counts, tab, onTab, search, onSearch, 
           <ListSkeleton />
         ) : items.length === 0 ? (
           search.trim() && !error ? (
-            <div className="flex h-48 flex-col items-center justify-center gap-2 px-6 text-center text-slate-500 dark:text-slate-400">
-              <SearchX className="h-8 w-8 opacity-40" />
-              <p className="text-sm">Nenhuma conversa encontrada</p>
-              <button type="button" onClick={() => onSearch("")} className="cursor-pointer rounded-lg px-3 py-1.5 text-xs font-medium text-av-acento transition-colors hover:bg-slate-100 dark:text-av-acento dark:hover:bg-white/5">Limpar busca</button>
-            </div>
+            <Vazio
+              icone={IconeBusca}
+              titulo="Nenhuma conversa encontrada"
+              texto="Confira o nome ou o número digitado."
+              acao={<button type="button" onClick={() => onSearch("")} className="cursor-pointer rounded-lg border border-av-line-strong bg-av-surface px-3 py-1.5 text-xs font-medium text-av-ink transition-colors hover:bg-av-sunken">Limpar busca</button>}
+            />
+          ) : error ? (
+            <Vazio icone={IconeAlerta} titulo="Não foi possível carregar as conversas" texto="Tente de novo em instantes." />
+          ) : tab === "queue" ? (
+            <Vazio icone={IconeCaixa} titulo="Fila zerada" texto="Nenhum cliente aguardando. Bom trabalho, equipe!" />
           ) : (
-            <div className="flex h-40 flex-col items-center justify-center gap-2 text-center text-slate-500 dark:text-slate-400">
-              <MessageSquare className="h-8 w-8 opacity-40" />
-              <p className="text-sm">{error ? "Não foi possível carregar as conversas" : "Nenhuma conversa aqui"}</p>
-            </div>
+            <Vazio icone={IconeChat} titulo="Nenhuma conversa aqui" texto="As conversas desta aba aparecem aqui assim que chegarem." />
           )
         ) : (
           items.map((item) => {

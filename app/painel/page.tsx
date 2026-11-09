@@ -25,7 +25,7 @@ import {
   Star,
   Target,
 } from "lucide-react";
-import { LoadingSpinner } from "@/components/LoadingSpinner";
+import { Esqueleto, EsqueletoPainel } from "@/components/kit/carregamentos";
 import { useCrmTheme } from "@/hooks/useCrmTheme";
 import Link from "next/link";
 
@@ -166,7 +166,16 @@ export default function PainelPage() {
   const revenueColor = isDark ? "#4fd1c5" : "#12807d";
 
   if (isLoading) {
-    return <LoadingSpinner fullScreen label="Carregando dados reais do banco..." size={96} />;
+    return (
+      <div className="grid gap-5">
+        <div className="grid gap-2">
+          <Esqueleto className="h-7 w-40" />
+          <Esqueleto className="h-3.5 w-72 max-w-full" />
+        </div>
+        <EsqueletoPainel />
+        <EsqueletoPainel />
+      </div>
+    );
   }
 
   return (

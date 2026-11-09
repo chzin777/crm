@@ -1,7 +1,8 @@
 "use client";
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from "react";
-import { AlertCircle, Check, CheckCheck, Clock, CornerUpLeft, Download, FileIcon, MessageSquare, Mic, RotateCcw, Smile } from "lucide-react";
-import { LoadingSpinner } from "@/components/LoadingSpinner";
+import { AlertCircle, Check, CheckCheck, CornerUpLeft, Download, FileIcon, Mic, RotateCcw, Smile } from "lucide-react";
+import { Digitando, Esqueleto, Pontos, Vazio } from "@/components/kit/carregamentos";
+import { IconeChat } from "@/components/kit/icones";
 import { AudioPlayer } from "@/components/chat/AudioPlayer";
 import { MediaViewer } from "@/components/chat/MediaViewer";
 import { clockTime, dayLabel, fileSize } from "@/lib/chat/format";
@@ -18,7 +19,7 @@ export type MessageListHandle = {
 };
 
 function Delivery({ delivery, reason, onLime }: { delivery: ChatDelivery | null; reason: string | null; onLime: boolean }) {
-  if (delivery === "sending") return <Clock className="h-3.5 w-3.5" aria-label="Enviando" />;
+  if (delivery === "sending") return <Pontos pequeno />;
   if (delivery === "sent") return <Check className="h-3.5 w-3.5" aria-label="Enviada" />;
   if (delivery === "delivered") return <CheckCheck className="h-3.5 w-3.5" aria-label="Entregue" />;
   // "Lida" em azul, como no WhatsApp: contrasta com o balão verde-água nos dois temas.
@@ -236,6 +237,30 @@ export function MessageList({ conversationId, tick, onReply, listRef }: Props) {
     },
   }), [refresh]);
 
+  // "Digitando…" do cliente: consulta leve enquanto a conversa está aberta e a aba visível.
+  const [presence, setPresence] = useState<"composing" | "recording" | null>(null);
+  useEffect(() => {
+    let alive = true;
+    const check = async () => {
+      if (document.hidden) return;
+      const response = await fetch(`/api/chat/conversations/${conversationId}/presence`, { cache: "no-store" }).catch(() => null);
+      if (!alive || !response?.ok) return;
+      const data = (await response.json().catch(() => null)) as { presence?: "composing" | "recording" | null } | null;
+      setPresence(data?.presence ?? null);
+    };
+    void check();
+    const timer = window.setInterval(check, 3000);
+    return () => {
+      alive = false;
+      window.clearInterval(timer);
+      setPresence(null);
+    };
+  }, [conversationId]);
+
+  useEffect(() => {
+    if (presence && isNearBottom()) scroller.current?.scrollTo({ top: scroller.current.scrollHeight, behavior: "smooth" });
+  }, [presence]);
+
   const loadOlder = async () => {
     if (!cursor || loadingOlder) return;
     setLoadingOlder(true);
@@ -252,7 +277,14 @@ export function MessageList({ conversationId, tick, onReply, listRef }: Props) {
   };
 
   if (loading) {
-    return <div className="flex min-h-0 flex-1 items-center justify-center bg-slate-100/70 dark:bg-av-sunken"><LoadingSpinner label="Carregando mensagens..." size={32} /></div>;
+    return (
+      <div className="flex min-h-0 flex-1 flex-col justify-end gap-3 bg-slate-100/70 p-4 dark:bg-av-sunken" role="status" aria-label="Carregando mensagens">
+        <Esqueleto className="h-10 w-[46%]" />
+        <Esqueleto className="ml-auto h-14 w-[52%]" />
+        <Esqueleto className="h-8 w-[34%]" />
+        <Esqueleto className="ml-auto h-10 w-[40%]" />
+      </div>
+    );
   }
 
   return (
@@ -267,13 +299,12 @@ export function MessageList({ conversationId, tick, onReply, listRef }: Props) {
       className="absolute inset-0 z-10 overflow-y-auto p-4"
     >
       {messages.length === 0 ? (
-        <div className="flex h-full flex-col items-center justify-center gap-2 text-center text-slate-500 dark:text-slate-400">
-          <MessageSquare className="h-10 w-10 opacity-30" />
-          <p className="text-sm">Nenhuma mensagem nesta conversa</p>
+        <div className="flex h-full items-center justify-center">
+          <Vazio icone={IconeChat} titulo="Nenhuma mensagem ainda" texto="Quando o cliente escrever ou você enviar algo, a conversa aparece aqui." />
         </div>
       ) : (
         <div className="space-y-3">
-          {loadingOlder && <p className="text-center text-xs text-slate-500">Carregando...</p>}
+          {loadingOlder && <div className="flex justify-center py-1"><Pontos pequeno className="text-av-faint" /></div>}
           {messages.map((message, index) => {
             const newDay = index === 0 || dayLabel(messages[index - 1].createdAt) !== dayLabel(message.createdAt);
             const fromUs = message.author === "agent" || message.author === "bot";
@@ -344,6 +375,12 @@ export function MessageList({ conversationId, tick, onReply, listRef }: Props) {
               </div>
             );
           })}
+          {presence && (
+            <div className="flex items-center gap-2" aria-live="polite">
+              <Digitando />
+              <span className="text-[11px] text-av-faint">{presence === "recording" ? "gravando áudio…" : "digitando…"}</span>
+            </div>
+          )}
         </div>
       )}
       {viewing && (

@@ -6,18 +6,14 @@ import { useRouter } from "next/navigation";
 import { authClient } from "@/lib/auth-client";
 import { usePermissions } from "@/hooks/usePermissions";
 import { moduleForPath } from "@/lib/permissions";
+import { IconeAjustes, IconeChat, IconeFila, IconeInicio, IconePessoas } from "@/components/kit/icones";
 import {
   Kanban,
-  LayoutDashboard,
-  Users,
   Layers,
   Store,
-  MessageSquare,
-  ListOrdered,
   FileText,
   Award,
   UserCog,
-  Settings,
   ChevronDown,
   Megaphone,
   LogOut,
@@ -80,12 +76,12 @@ export function Sidebar({ collapsed }: { collapsed?: boolean }) {
   }
 
   const menuItems = [
-    { title: "Painel", href: "/painel", icon: LayoutDashboard },
+    { title: "Painel", href: "/painel", icon: IconeInicio },
     { title: "Pipelines", href: "/", icon: Kanban },
-    { title: "Contatos & Clientes", href: "/contatos", icon: Users },
+    { title: "Contatos & Clientes", href: "/contatos", icon: IconePessoas },
     { title: "Segmentos", href: "/segmentos", icon: Layers },
-    { title: "Atendimento", href: "/chat", icon: MessageSquare },
-    { title: "Filas", href: "/filas", icon: ListOrdered },
+    { title: "Atendimento", href: "/chat", icon: IconeChat },
+    { title: "Filas", href: "/filas", icon: IconeFila },
     { title: "Lojas", href: "/lojas", icon: Store },
     { title: "Campanhas", href: "/campanhas", icon: Megaphone },
     { title: "Modelos de mensagem", href: "/modelos", icon: FileText },
@@ -93,7 +89,7 @@ export function Sidebar({ collapsed }: { collapsed?: boolean }) {
     { title: "Usuários", href: "/usuarios", icon: UserCog },
     { title: "Cargos", href: "/cargos", icon: ShieldCheck },
     { title: "Permissões", href: "/permissoes", icon: KeyRound },
-    { title: "Configurações", href: "/configuracoes", icon: Settings },
+    { title: "Configurações", href: "/configuracoes", icon: IconeAjustes },
   ];
 
   const byHref = (href: string) => menuItems.find((item) => item.href === href)!;

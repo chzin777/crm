@@ -3,6 +3,7 @@ import dynamic from "next/dynamic";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Check, FileText, Image as ImageIcon, Lock, Mic, Paperclip, Search, Send, Smile, StickyNote, Trash2, X, Zap } from "lucide-react";
 import { LoadingSpinner } from "@/components/LoadingSpinner";
+import { BarraProgresso } from "@/components/kit/carregamentos";
 import { ComposerPopover } from "@/components/chat/ComposerPopover";
 import { FloatingMenu } from "@/components/chat/FloatingMenu";
 import { TemplatePicker, type TemplateChoice } from "@/components/chat/TemplatePicker";
@@ -263,8 +264,9 @@ export function Composer({ conversation, agentName, canWrite, replyTo, onCancelR
         </div>
       )}
       {uploadProgress !== null && (
-        <div className="mt-2 h-1 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700" role="progressbar" aria-label="Envio do arquivo" aria-valuenow={uploadProgress}>
-          <div className="h-full bg-av-acento transition-all dark:bg-av-acento" style={{ width: `${uploadProgress}%` }} />
+        <div className="mt-2 flex items-center gap-2">
+          <BarraProgresso valor={uploadProgress} className="flex-1" />
+          <span className="font-mono text-[10px] tabular-nums text-av-faint">{Math.round(uploadProgress)}%</span>
         </div>
       )}
       {(blocked || windowClosed) && (

@@ -7,6 +7,7 @@ import { FormSelect } from "@/components/FormSelect";
 import { FormMultiSelect } from "@/components/FormMultiSelect";
 import { BirthdayDatePicker } from "@/components/BirthdayDatePicker";
 import { LoadingSpinner } from "@/components/LoadingSpinner";
+import { EsqueletoLista } from "@/components/kit/carregamentos";
 import Stepper, { Step } from "@/components/Stepper";
 import { WhatsAppIcon } from "@/components/WhatsAppIcon";
 import type { Contact, ContactCategory } from "@/lib/contacts";
@@ -806,8 +807,8 @@ export default function ContatosPage() {
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                   {contactsLoading && (
-                    <tr><td colSpan={6} className="px-5 py-8">
-                      <LoadingSpinner label="Carregando contatos..." className="w-full justify-center" />
+                    <tr><td colSpan={6} className="px-1 py-1">
+                      <EsqueletoLista linhas={6} />
                     </td></tr>
                   )}
                   {!contactsLoading && contacts.map((contact) => (
