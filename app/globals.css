@@ -525,3 +525,76 @@ button, [role="button"], label, a {
     transition: none !important;
   }
 }
+
+/* ==========================================================================
+   Tela de entrada — a mesma do SAC Avodah: fundo animado (veu), meia-lua com
+   o formulario e a cena com o atendente e os pedacos da operacao flutuando.
+   ========================================================================== */
+
+:root { --veu-forca: 0.75; }
+.dark { --veu-forca: 1; }
+
+.fundo-veu__tela {
+  opacity: var(--veu-forca);
+  /* No claro o desenho e invertido: a area escura do veu viraria mancha preta
+     no branco. O giro de matiz devolve o ciano que a inversao trocaria. */
+  filter: invert(1) hue-rotate(180deg) saturate(1.15);
+  mix-blend-mode: multiply;
+}
+.dark .fundo-veu__tela {
+  mix-blend-mode: screen;
+  filter: saturate(1.1) brightness(1.35);
+}
+
+@keyframes onda-entrada {
+  0% { transform: scale(0.82); opacity: 0; }
+  35% { opacity: 0.85; }
+  100% { transform: scale(1.12); opacity: 0; }
+}
+@keyframes flutua {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-9px); }
+}
+.onda-entrada { animation: onda-entrada 7s ease-out infinite; }
+.onda-entrada--2 { animation-delay: 2.3s; }
+.onda-entrada--3 { animation-delay: 4.6s; }
+.flutua { animation: flutua 7.5s ease-in-out infinite; }
+.flutua--lento { animation-duration: 9.5s; animation-delay: 1.2s; }
+.flutua--tardio { animation-delay: 2.6s; }
+
+/* O formulario mora numa meia-lua colada na borda esquerda, em arco de circulo. */
+.meia-lua {
+  position: absolute;
+  left: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  display: flex;
+  align-items: center;
+  width: min(63vw, 1020px);
+  /* Mais alta que a tela: as pontas do arco saem por cima e por baixo. */
+  height: 138dvh;
+  padding: 48px clamp(64px, 9vw, 180px) 48px clamp(140px, 17vw, 340px);
+  border: 1px solid var(--av-line);
+  border-left: 0;
+  border-top-right-radius: 69dvh;
+  border-bottom-right-radius: 69dvh;
+  background: color-mix(in oklab, var(--av-surface) 84%, var(--av-canvas));
+  backdrop-filter: blur(26px) saturate(1.4);
+  -webkit-backdrop-filter: blur(26px) saturate(1.4);
+  box-shadow: var(--av-pop);
+}
+
+/* Tela estreita nao tem largura para a curva: vira cartao. */
+@media (max-width: 900px), (max-height: 640px) {
+  .meia-lua {
+    position: static;
+    transform: none;
+    width: 100%;
+    height: auto;
+    max-width: 440px;
+    margin: 0 auto;
+    padding: 28px 24px;
+    border-left: 1px solid var(--av-line);
+    border-radius: 28px;
+  }
+}
