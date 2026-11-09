@@ -10,7 +10,6 @@ import { IconeAjustes, IconeChat, IconeFila, IconeInicio, IconePessoas } from "@
 import {
   Kanban,
   Layers,
-  Store,
   FileText,
   Award,
   UserCog,
@@ -82,7 +81,6 @@ export function Sidebar({ collapsed }: { collapsed?: boolean }) {
     { title: "Segmentos", href: "/segmentos", icon: Layers },
     { title: "Atendimento", href: "/chat", icon: IconeChat },
     { title: "Filas", href: "/filas", icon: IconeFila },
-    { title: "Lojas", href: "/lojas", icon: Store },
     { title: "Campanhas", href: "/campanhas", icon: Megaphone },
     { title: "Modelos de mensagem", href: "/modelos", icon: FileText },
     { title: "Pesquisas NPS", href: "/nps", icon: Award },
@@ -97,7 +95,7 @@ export function Sidebar({ collapsed }: { collapsed?: boolean }) {
   const navGroups = [
     { id: "vendas", label: "Vendas", icon: TrendingUp, items: [byHref("/"), byHref("/contatos"), byHref("/segmentos"), byHref("/chat"), byHref("/filas")] },
     { id: "marketing", label: "Marketing", icon: Target, items: [byHref("/campanhas"), byHref("/modelos"), byHref("/nps")] },
-    { id: "gestao", label: "Gestão", icon: Building2, items: [byHref("/lojas"), byHref("/usuarios"), byHref("/cargos"), byHref("/permissoes")] },
+    { id: "gestao", label: "Gestão", icon: Building2, items: [byHref("/usuarios"), byHref("/cargos"), byHref("/permissoes")] },
   ]
     .map((group) => ({ ...group, items: group.items.filter((item) => canAccess(item.href)) }))
     .filter((group) => group.items.length > 0);

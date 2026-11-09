@@ -5,7 +5,6 @@ import { usePathname } from "next/navigation";
 import {
   Kanban,
   Tags,
-  Store,
   Megaphone,
   FileText,
   Award,
@@ -28,7 +27,6 @@ const TABS: TabDef[] = [
   { id: "pipelines", label: "Pipelines", href: "/", icon: Kanban },
   { id: "contatos", label: "Contatos", href: "/contatos", icon: IconePessoas },
   { id: "segmentos", label: "Segmentos", href: "/segmentos", icon: Tags },
-  { id: "lojas", label: "Lojas", href: "/lojas", icon: Store },
   { id: "campanhas", label: "Campanhas", href: "/campanhas", icon: Megaphone },
   { id: "modelos", label: "Modelos", href: "/modelos", icon: FileText },
   { id: "nps", label: "NPS", href: "/nps", icon: Award },
