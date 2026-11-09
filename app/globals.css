@@ -1,0 +1,415 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/*
+ * Identidade visual Avodah (kit "Avodah SAC · Assets").
+ * Os valores reais ficam nas variáveis --av-* de :root / .dark; o @theme inline
+ * só expõe essas variáveis como cores do Tailwind (bg-av-acento, text-av-ink…),
+ * resolvidas no próprio elemento para acompanhar o tema.
+ */
+@theme inline {
+  --font-sans: var(--font-geist), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
+
+  --color-av-canvas: var(--av-canvas);
+  --color-av-surface: var(--av-surface);
+  --color-av-elevated: var(--av-elevated);
+  --color-av-sunken: var(--av-sunken);
+  --color-av-line: var(--av-line);
+  --color-av-line-strong: var(--av-line-strong);
+  --color-av-ink: var(--av-ink);
+  --color-av-ink-soft: var(--av-ink-soft);
+  --color-av-muted: var(--av-ink-muted);
+  --color-av-faint: var(--av-ink-faint);
+
+  --color-av-primary: var(--av-primary);
+  --color-av-acento: var(--av-acento);
+  --color-av-acento-2: var(--av-acento-2);
+  --color-av-acento-hover: var(--av-acento-hover);
+  --color-av-acento-ghost: var(--av-acento-ghost);
+  --color-av-on-acento: var(--av-on-acento);
+  --color-av-lime: var(--av-lime);
+
+  --color-av-warm: var(--av-warm);
+  --color-av-warm-ink: var(--av-warm-ink);
+  --color-av-positive: var(--av-positive);
+  --color-av-positive-ghost: var(--av-positive-ghost);
+  --color-av-caution: var(--av-caution);
+  --color-av-caution-ghost: var(--av-caution-ghost);
+  --color-av-critical: var(--av-critical);
+  --color-av-critical-ghost: var(--av-critical-ghost);
+  --color-av-info: var(--av-info);
+  --color-av-info-ghost: var(--av-info-ghost);
+  --color-av-ai: var(--av-ai);
+  --color-av-ai-ghost: var(--av-ai-ghost);
+}
+
+/* Neutros da Avodah no lugar do slate/gray azulados do Tailwind. */
+@theme {
+  --color-slate-50: #f6f7f9;
+  --color-slate-100: #eef0f4;
+  --color-slate-200: #e1e4ea;
+  --color-slate-300: #c8ccd5;
+  --color-slate-400: #9ca1ad;
+  --color-slate-500: #6f7582;
+  --color-slate-600: #4f5562;
+  --color-slate-700: #2c2e35;
+  --color-slate-800: #1c1c21;
+  --color-slate-900: #121215;
+  --color-slate-950: #070708;
+
+  --color-gray-50: #f6f7f9;
+  --color-gray-100: #eef0f4;
+  --color-gray-200: #e1e4ea;
+  --color-gray-300: #c8ccd5;
+  --color-gray-400: #9ca1ad;
+  --color-gray-500: #6f7582;
+  --color-gray-600: #4f5562;
+  --color-gray-700: #2c2e35;
+  --color-gray-800: #1c1c21;
+  --color-gray-900: #121215;
+  --color-gray-950: #070708;
+}
+
+:root {
+  --av-canvas: #e9ebf0;
+  --av-surface: #ffffff;
+  --av-elevated: #ffffff;
+  --av-sunken: #f1f2f6;
+  --av-line: rgb(15 23 42 / 0.1);
+  --av-line-strong: rgb(15 23 42 / 0.2);
+  --av-ink: #0d121c;
+  --av-ink-soft: #2a3342;
+  --av-ink-muted: #49515f;
+  --av-ink-faint: #6a7180;
+
+  --av-primary: #0d6b6b;
+  --av-acento: #0d6b6b;
+  --av-acento-2: #12807d;
+  --av-acento-hover: #0a5858;
+  --av-acento-ghost: #dcefec;
+  --av-on-acento: #ffffff;
+  /* Destaque para selos e preenchimentos: sempre com texto escuro por cima. */
+  --av-lime: #4fd1c5;
+
+  --av-warm: #e5a03c;
+  --av-warm-ink: #9a6206;
+  --av-positive: #16794a;
+  --av-positive-ghost: #e2f4ea;
+  --av-caution: #9a6206;
+  --av-caution-ghost: #fdf0da;
+  --av-critical: #b3261e;
+  --av-critical-ghost: #fce9e7;
+  --av-info: #1f5fa8;
+  --av-info-ghost: #e6effa;
+  --av-ai: #5b3fbd;
+  --av-ai-ghost: #efeafc;
+
+  --av-glow: radial-gradient(900px 520px at 8% -10%, rgb(13 107 107 / 0.12), transparent 60%),
+    radial-gradient(700px 460px at 100% 0%, rgb(16 26 46 / 0.07), transparent 62%);
+  --av-shadow: 0 1px 2px rgb(13 18 28 / 0.05), 0 1px 3px rgb(13 18 28 / 0.04);
+  --av-pop: 0 12px 32px -8px rgb(13 18 28 / 0.18), 0 2px 8px rgb(13 18 28 / 0.06);
+
+  --background: var(--av-canvas);
+  --foreground: var(--av-ink);
+  --field-background: var(--av-sunken);
+  color-scheme: light;
+}
+
+.dark {
+  --av-canvas: #050506;
+  --av-surface: #0f0f12;
+  --av-elevated: #17171b;
+  --av-sunken: #1a1a1f;
+  --av-line: rgb(255 255 255 / 0.09);
+  --av-line-strong: rgb(255 255 255 / 0.17);
+  --av-ink: #ededf0;
+  --av-ink-soft: #d4d5dc;
+  --av-ink-muted: #a8aab5;
+  --av-ink-faint: #868892;
+
+  /* No escuro, o "primário" antigo fazia papel de superfície/texto sobre acento. */
+  --av-primary: #0f0f12;
+  --av-acento: #4fd1c5;
+  --av-acento-2: #7fded5;
+  --av-acento-hover: #37a9a0;
+  --av-acento-ghost: #0d2725;
+  --av-on-acento: #04211f;
+  --av-lime: #4fd1c5;
+
+  --av-warm: #e5b25c;
+  --av-warm-ink: #e5b25c;
+  --av-positive: #4ec98a;
+  --av-positive-ghost: #0f2a1d;
+  --av-caution: #e5b25c;
+  --av-caution-ghost: #2a2010;
+  --av-critical: #f2807a;
+  --av-critical-ghost: #2c1412;
+  --av-info: #6aa9f0;
+  --av-info-ghost: #0f1d2e;
+  --av-ai: #a58cf5;
+  --av-ai-ghost: #1b1530;
+
+  --av-glow: radial-gradient(900px 520px at 6% -12%, rgb(79 209 197 / 0.12), transparent 58%),
+    radial-gradient(760px 480px at 100% 0%, rgb(128 100 224 / 0.08), transparent 60%);
+  --av-shadow: 0 1px 0 rgb(255 255 255 / 0.03) inset, 0 1px 3px rgb(0 0 0 / 0.4);
+  --av-pop: 0 20px 50px -12px rgb(0 0 0 / 0.7);
+
+  --background: var(--av-canvas);
+  --foreground: var(--av-ink);
+  --field-background: var(--av-sunken);
+  color-scheme: dark;
+}
+
+html {
+  font-size: 16px;
+}
+
+body {
+  background: var(--av-canvas);
+  background-image: var(--av-glow);
+  background-attachment: fixed;
+  color: var(--av-ink-soft);
+  font-family: var(--font-geist), ui-sans-serif, system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  transition: background-color 0.3s ease, color 0.2s ease;
+}
+
+h1, h2, h3 {
+  letter-spacing: -0.022em;
+}
+
+.num, .mono {
+  font-family: var(--font-geist-mono), ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.av-eyebrow {
+  font-family: var(--font-geist-mono), ui-monospace, monospace;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--av-acento);
+}
+
+.av-card {
+  background: var(--av-surface);
+  border: 1px solid var(--av-line);
+  border-radius: 14px;
+  box-shadow: var(--av-shadow);
+}
+
+/* ---------- Carregamentos (kit Avodah) ---------- */
+
+.av-spin {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 2.5px solid var(--av-line-strong);
+  border-top-color: var(--av-acento);
+  animation: av-rot 0.8s linear infinite;
+}
+
+.av-arc circle {
+  fill: none;
+  stroke-width: 3;
+  stroke-linecap: round;
+}
+.av-arc .tr { stroke: var(--av-line-strong); }
+.av-arc .hd {
+  stroke: var(--av-acento);
+  stroke-dasharray: 30 120;
+  transform-origin: center;
+  animation: av-rot 1s cubic-bezier(0.5, 0.15, 0.5, 0.85) infinite;
+}
+
+.av-mark path {
+  fill: none;
+  stroke: var(--av-acento);
+  stroke-width: 5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 240;
+  animation: av-draw 2s cubic-bezier(0.65, 0, 0.35, 1) infinite;
+}
+
+.av-prog {
+  width: 100%;
+  height: 4px;
+  border-radius: 9px;
+  background: var(--av-sunken);
+  overflow: hidden;
+  position: relative;
+}
+.av-prog i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 40%;
+  border-radius: 9px;
+  background: var(--av-acento);
+  animation: av-indet 1.4s cubic-bezier(0.65, 0, 0.35, 1) infinite;
+}
+
+.av-skeleton {
+  background: linear-gradient(90deg, var(--av-sunken) 25%, color-mix(in srgb, var(--av-line-strong) 60%, var(--av-sunken)) 50%, var(--av-sunken) 75%);
+  background-size: 300% 100%;
+  animation: av-shim 1.4s infinite;
+  border-radius: 8px;
+}
+
+.av-breathe { animation: av-breathe 2.4s ease-in-out infinite; }
+
+.av-live-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+  animation: av-pulse 2s infinite;
+}
+
+@keyframes av-rot { to { transform: rotate(360deg); } }
+@keyframes av-draw {
+  0% { stroke-dashoffset: 240; }
+  50% { stroke-dashoffset: 0; }
+  100% { stroke-dashoffset: -240; }
+}
+@keyframes av-indet {
+  0% { left: -40%; }
+  100% { left: 100%; }
+}
+@keyframes av-shim {
+  from { background-position: 100% 0; }
+  to { background-position: 0 0; }
+}
+@keyframes av-breathe { 50% { opacity: 0.55; transform: scale(0.985); } }
+@keyframes av-pulse {
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, currentColor 60%, transparent); }
+  70% { box-shadow: 0 0 0 8px transparent; }
+  100% { box-shadow: 0 0 0 0 transparent; }
+}
+
+/* ---------- Campos ---------- */
+
+.dark :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), textarea, select) {
+  background-color: var(--field-background);
+}
+
+.dark select option {
+  background-color: var(--field-background);
+  color: var(--foreground);
+}
+
+:is(input, textarea, select):focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--av-acento) 22%, transparent);
+}
+
+.topbar-icon-button {
+  display: inline-flex;
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  border-radius: 10px;
+  border: 1px solid var(--av-line);
+  background: var(--av-surface);
+  color: var(--av-ink-muted);
+  transition: color 0.12s ease, background-color 0.12s ease;
+  cursor: pointer;
+}
+
+.topbar-icon-button:hover {
+  background: var(--av-sunken);
+  color: var(--av-ink);
+}
+
+.topbar-action-button {
+  display: inline-flex;
+  height: 34px;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  gap: 0.375rem;
+  border-radius: 10px;
+  padding: 0 0.875rem;
+  font-size: 0.8125rem;
+  line-height: 1rem;
+  font-weight: 500;
+  box-shadow: var(--av-shadow);
+  transition: color 0.12s ease, background-color 0.12s ease, box-shadow 0.12s ease;
+  cursor: pointer;
+}
+
+@keyframes notification-dropdown-enter {
+  from {
+    opacity: 0;
+    transform: translateY(-0.5rem) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.notification-dropdown-enter {
+  animation: notification-dropdown-enter 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  transform-origin: top right;
+}
+
+@keyframes recording-wave {
+  0%, 100% {
+    transform: scaleY(0.25);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+.recording-wave span {
+  width: 2px;
+  height: 100%;
+  flex: none;
+  border-radius: 9999px;
+  background: currentColor;
+  animation: recording-wave 1.1s ease-in-out infinite;
+}
+
+/* Regra global: todo elemento clicável com cursor pointer */
+button, [role="button"], label, a {
+  cursor: pointer;
+}
+
+/* Alternador de tema no formato segmentado do kit Avodah */
+.av-theme-toggle {
+  display: inline-flex;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--av-sunken);
+  border: 1px solid var(--av-line);
+}
+
+.av-theme-toggle button {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 24px;
+  border-radius: 999px;
+  color: var(--av-ink-muted);
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+.av-theme-toggle button[aria-pressed="true"] {
+  background: var(--av-acento);
+  color: var(--av-on-acento);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
