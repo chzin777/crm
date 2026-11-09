@@ -1,71 +1,75 @@
-import { S3Client, PutObjectCommand, DeleteObjectCommand, HeadBucketCommand, CreateBucketCommand, GetObjectCommand } from "@aws-sdk/client-s3";
-import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
-import { randomUUID } from "crypto";
+/**
+ * Armazenamento de arquivos do CRM (anexos do chat, campanhas, modelos, fotos).
+ *
+ * O CRM da Avodah roda num único servidor, então os arquivos ficam em disco, numa pasta
+ * montada como volume (STORAGE_DIR, padrão /app/storage → ./data/files no host).
+ * A interface é a mesma do antigo cliente S3/MinIO, para o restante do código não mudar.
+ */
+import "server-only";
+import { createReadStream } from "node:fs";
+import { mkdir, readFile as fsReadFile, rm, stat, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { Readable } from "node:stream";
+import { randomUUID } from "node:crypto";
 
-const client = new S3Client({
-  region: process.env.MINIO_REGION || "us-east-1",
-  endpoint: `http://${process.env.MINIO_ENDPOINT || "localhost"}:${process.env.MINIO_PORT || "9000"}`,
-  credentials: {
-    accessKeyId: process.env.MINIO_ACCESS_KEY || "",
-    secretAccessKey: process.env.MINIO_SECRET_KEY || "",
-  },
-  forcePathStyle: true,
-  // Com Range, o armazenamento devolve o checksum do objeto inteiro e a validação padrão quebra a leitura.
-  responseChecksumValidation: "WHEN_REQUIRED",
-});
+const ROOT = path.resolve(process.env.STORAGE_DIR || path.join(process.cwd(), "storage"));
 
-const BUCKET = process.env.MINIO_BUCKET || "crm-campaigns";
-const PUBLIC_URL = process.env.MINIO_PUBLIC_URL || "";
+/** URL interna (com sessão) que serve um arquivo guardado. */
+export const fileUrl = (key: string) => `/api/files/${key.split("/").map(encodeURIComponent).join("/")}`;
+
+/** Chave a partir de uma URL do próprio CRM (/api/files/...), ou null se for externa. */
+export function keyFromFileUrl(url: string): string | null {
+  const match = /^(?:https?:\/\/[^/]+)?\/api\/files\/(.+)$/.exec(url);
+  return match ? match[1].split("/").map(decodeURIComponent).join("/") : null;
+}
+
+function resolveKey(key: string) {
+  const full = path.resolve(ROOT, key);
+  if (full !== ROOT && !full.startsWith(ROOT + path.sep)) throw new Error("Caminho de arquivo inválido.");
+  return full;
+}
+
+const cleanName = (name: string) => name.replace(/[\\/]/g, "_").replace(/^\.+/, "_").slice(0, 180) || "arquivo";
 
 export async function ensureBucket(): Promise<void> {
-  try {
-    await client.send(new HeadBucketCommand({ Bucket: BUCKET }));
-  } catch {
-    await client.send(new CreateBucketCommand({ Bucket: BUCKET }));
-  }
+  await mkdir(ROOT, { recursive: true });
 }
 
 export async function uploadFile(
   buffer: Buffer,
   fileName: string,
-  contentType: string,
+  _contentType: string,
   prefix = "campaigns"
 ): Promise<{ key: string; url: string }> {
-  const key = `${prefix}/${randomUUID()}/${fileName}`;
-  await client.send(
-    new PutObjectCommand({
-      Bucket: BUCKET,
-      Key: key,
-      Body: buffer,
-      ContentType: contentType,
-    })
-  );
-  const url = PUBLIC_URL ? `${PUBLIC_URL}/${BUCKET}/${key}` : "";
-  return { key, url };
+  const key = `${prefix}/${randomUUID()}/${cleanName(fileName)}`;
+  const full = resolveKey(key);
+  await mkdir(path.dirname(full), { recursive: true });
+  await writeFile(full, buffer);
+  return { key, url: fileUrl(key) };
 }
 
-export async function getPresignedUrl(key: string, expiresIn = 3600): Promise<string> {
-  const command = new GetObjectCommand({ Bucket: BUCKET, Key: key });
-  return getSignedUrl(client, command, { expiresIn });
+export async function getPresignedUrl(key: string): Promise<string> {
+  return fileUrl(key);
 }
 
 export function getPublicUrl(key: string): string {
-  if (PUBLIC_URL) return `${PUBLIC_URL}/${BUCKET}/${key}`;
-  return "";
+  return fileUrl(key);
 }
 
 export async function readFile(key: string): Promise<Buffer> {
-  const object = await client.send(new GetObjectCommand({ Bucket: BUCKET, Key: key }));
-  if (!object.Body) throw new Error("Arquivo vazio no armazenamento.");
-  return Buffer.from(await object.Body.transformToByteArray());
+  return fsReadFile(resolveKey(key));
 }
 
 export async function readFileStream(key: string, range?: string) {
-  const object = await client.send(new GetObjectCommand({ Bucket: BUCKET, Key: key, ...(range ? { Range: range } : {}) }));
-  if (!object.Body) throw new Error("Arquivo vazio no armazenamento.");
-  return { stream: object.Body.transformToWebStream(), contentLength: object.ContentLength };
+  const full = resolveKey(key);
+  const { size } = await stat(full);
+  const match = range ? /^bytes=(\d+)-(\d*)$/.exec(range) : null;
+  const start = match ? Number(match[1]) : 0;
+  const end = match && match[2] ? Math.min(Number(match[2]), size - 1) : size - 1;
+  const stream = Readable.toWeb(createReadStream(full, { start, end })) as ReadableStream<Uint8Array>;
+  return { stream, contentLength: end - start + 1 };
 }
 
 export async function deleteFile(key: string): Promise<void> {
-  await client.send(new DeleteObjectCommand({ Bucket: BUCKET, Key: key }));
+  await rm(resolveKey(key), { force: true });
 }

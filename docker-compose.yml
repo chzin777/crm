@@ -1,5 +1,5 @@
 # CRM da Avodah — roda no mesmo servidor do SAC, mas totalmente separado dele:
-# banco, cache e arquivos próprios, sem portas abertas para a internet.
+# banco, cache e arquivos próprios (em ./data), sem portas abertas para a internet.
 # O app só escuta em 127.0.0.1:3100 (acesso por túnel SSH ou, depois, pelo nginx).
 services:
   postgres:
@@ -35,19 +35,6 @@ services:
       timeout: 5s
       retries: 5
 
-  minio:
-    image: minio/minio:RELEASE.2025-04-22T22-12-26Z
-    container_name: avodah-crm-minio
-    restart: unless-stopped
-    command: server /data
-    environment:
-      MINIO_ROOT_USER: ${MINIO_ACCESS_KEY}
-      MINIO_ROOT_PASSWORD: ${MINIO_SECRET_KEY}
-    volumes:
-      - ./data/minio:/data
-    networks:
-      - crm
-
   app:
     build:
       context: .
@@ -59,8 +46,6 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
-      minio:
-        condition: service_started
     env_file:
       - .env
     environment:
@@ -70,8 +55,10 @@ services:
       DB_HOST: postgres
       DB_PORT: 5432
       REDIS_URL: redis://redis:6379/0
-      MINIO_ENDPOINT: minio
-      MINIO_PORT: 9000
+      # Anexos, fotos e imagens de modelos (o usuário do container tem o mesmo uid 1001 do "sac").
+      STORAGE_DIR: /app/storage
+    volumes:
+      - ./data/files:/app/storage
     ports:
       - "127.0.0.1:3100:3000"
     networks:

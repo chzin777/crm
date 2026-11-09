@@ -12,7 +12,7 @@
  */
 import "server-only";
 import { prisma } from "@/lib/prisma";
-import { ensureBucket, readFile, uploadFile } from "@/lib/minio";
+import { ensureBucket, keyFromFileUrl, readFile, uploadFile } from "@/lib/minio";
 
 const INSTANCE = () => process.env.EVOLUTION_INSTANCE || "avodah-crm";
 
@@ -143,6 +143,9 @@ const preparedUploads = (globalUploads.__waUploads ??= new Map());
 async function toBase64(file: MediaFile) {
   if (file.base64) return file.base64;
   if (!file.url) throw new Error("Arquivo sem base64 ou URL.");
+  // Arquivo guardado pelo próprio CRM: lê direto do disco, sem passar pela rota com sessão.
+  const ownKey = keyFromFileUrl(file.url);
+  if (ownKey) return (await readFile(ownKey)).toString("base64");
   const response = await fetch(file.url, { cache: "no-store" });
   if (!response.ok) throw new Error(`Falha ao baixar mídia de ${file.url}`);
   return Buffer.from(await response.arrayBuffer()).toString("base64");

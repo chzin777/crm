@@ -17,8 +17,8 @@ parar, perguntar e fazer backup (`pg_dump`).
 - Código: `~/apps/avodah-crm` (checkout do repositório bare `~/repos/avodah-crm.git`).
 - Deploy: `git push origin main` → hook `post-receive` faz checkout e `docker compose up -d --build app`.
   Log do último deploy: `~/apps/avodah-crm/deploy.log`.
-- Containers: `avodah-crm-app` (127.0.0.1:3100), `avodah-crm-postgres`, `avodah-crm-redis`, `avodah-crm-minio`.
-  Dados persistentes em `~/apps/avodah-crm/data/`.
+- Containers: `avodah-crm-app` (127.0.0.1:3100), `avodah-crm-postgres`, `avodah-crm-redis`.
+  Dados persistentes em `~/apps/avodah-crm/data/` (`postgres/`, `redis/`, `files/` = anexos; `lib/minio.ts` grava em disco).
 - `.env` só existe no servidor (modelo em `.env.example`).
 - Schema: `docker compose run --rm tools npx prisma db push` (sem `--accept-data-loss`).
 - Cron do usuário `sac` chama `/api/chat/clock` a cada minuto.
