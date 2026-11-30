@@ -647,6 +647,29 @@ model AttendanceSaleAttributionAudit {
   @@map("attendance_sale_attribution_audit")
 }
 
+/// Funil de envio das pesquisas NPS: uma linha por tentativa; o webhook da Meta avança o status (sent → delivered → read).
+model NpsDispatch {
+  id            String    @id @default(cuid())
+  feedbackId    String?   @unique
+  surveyType    String
+  source        String    @default("chat")
+  contactId     String?
+  phone         String?
+  chatMessageId String?
+  externalId    String?   @unique
+  status        String    @default("sent")
+  failureReason String?
+  sentAt        DateTime? @db.Timestamptz(6)
+  deliveredAt   DateTime? @db.Timestamptz(6)
+  readAt        DateTime? @db.Timestamptz(6)
+  failedAt      DateTime? @db.Timestamptz(6)
+  createdAt     DateTime  @default(now()) @db.Timestamptz(6)
+  updatedAt     DateTime  @updatedAt @db.Timestamptz(6)
+
+  @@index([createdAt, surveyType])
+  @@map("nps_dispatches")
+}
+
 /// Meta mensal individual do atendente (/atendentes); premiação própria opcional (senão vale a regra geral).
 model AttendantGoal {
   id            String   @id @default(cuid())

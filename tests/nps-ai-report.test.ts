@@ -11,9 +11,10 @@ vi.mock("@/lib/prisma", () => ({
     npsFeedback: {
       count: async ({ where }: { where: { responderType?: string; OR?: unknown[]; attendantId?: string } }) =>
         rows.filter((row) => where.responderType ? row.responderType === where.responderType : where.OR ? row.responderType === "human" : where.attendantId ? row.attendantId === where.attendantId : true).length,
-      findMany: async ({ where }: { where: { responderType?: string; OR?: unknown[]; attendantId?: string } }) =>
-        rows.filter((row) => where.responderType ? row.responderType === where.responderType : where.OR ? row.responderType === "human" : where.attendantId ? row.attendantId === where.attendantId : true),
+      findMany: async ({ where }: { where: { responderType?: string; OR?: unknown[]; attendantId?: string; status?: string } }) =>
+        rows.filter((row) => (!where.status || row.status === where.status) && (where.responderType ? row.responderType === where.responderType : where.OR ? row.responderType === "human" : where.attendantId ? row.attendantId === where.attendantId : true)),
     },
+    npsDispatch: { findMany: async () => [] },
     user: { findMany: async () => [{ id: "u1", name: "Humano" }] },
   },
 }));

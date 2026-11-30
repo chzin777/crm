@@ -1,24 +1,32 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Award, Bot, MessageCircleHeart, MessageSquareText, Send, Star, Store, UserRound, Users, type LucideIcon } from "lucide-react";
+import { AlertTriangle, Award, Bot, CheckCheck, Eye, MessageCircleHeart, MessageSquareText, Send, Star, Store, UserRound, Users, type LucideIcon } from "lucide-react";
 import { LoadingSpinner } from "@/components/LoadingSpinner";
-import { NPS_BANDS, NPS_BAND_BADGE, NPS_SURVEY_LABELS, NPS_SURVEY_TYPES, isNpsSurveyType, npsBand, type NpsMetrics, type NpsSurveyType } from "@/lib/nps-scale";
+import { NPS_BANDS, NPS_BAND_BADGE, NPS_SURVEY_LABELS, isNpsSurveyType, npsBand, type NpsMetrics, type NpsSurveyType } from "@/lib/nps-scale";
+import { NPS_STEP_LABELS, type FunnelCounts, type ScoreView } from "@/lib/nps-funnel";
 
 type Period = "today" | "7d" | "30d" | "90d";
-type TypeFilter = "" | NpsSurveyType;
 type Ranked = NpsMetrics & { name: string };
 
 type Report = {
-  summary: { sent: number; answered: number; responseRate: number; average: number | null; sum: number; nps: number | null; promoters: number; neutral: number; detractors: number; withComment: number };
+  view: ScoreView;
+  summary: { sent: number; answered: number; customers: number; responseRate: number; average: number | null; sum: number; nps: number | null; promoters: number; neutral: number; detractors: number; promotersCount: number; neutralCount: number; detractorsCount: number; withComment: number };
   byType: (NpsMetrics & { type: NpsSurveyType })[];
+  funnel: { total: FunnelCounts; byType: (FunnelCounts & { type: NpsSurveyType; failures: { reason: string; count: number }[] })[]; failures: { reason: string; count: number }[] };
   distribution: { score: number; count: number }[];
   latest: { id: string; score: number; comment: string | null; answeredAt: string; surveyType: string; source: string; orderKey: string | null; store: string | null; seller: string | null; contact: { name: string }; attendant: { name: string; isAi: boolean } | null; queue: { name: string } | null }[];
   stores: Ranked[];
   people: Ranked[];
-  customers: { contactId: string; name: string; count: number; sum: number; average: number; latest: Partial<Record<NpsSurveyType, number>>; lastAnsweredAt: string }[];
+  customers: { contactId: string; name: string; note1: number | null; note2: number | null; composite: number; note1Pending: boolean; note2Pending: boolean; lastAnsweredAt: string }[];
   attendants: { id: string; name: string }[];
 };
+
+const VIEWS: { id: ScoreView; label: string; hint: string }[] = [
+  { id: "composite", label: "Média consolidada", hint: "média do cliente: (Nota 1 + Nota 2) / 2, ou a nota respondida" },
+  { id: "note1", label: "Somente Nota 1", hint: "só a pesquisa de 30 minutos (atendimento)" },
+  { id: "note2", label: "Somente Nota 2", hint: "só a pesquisa de 30 dias (produto)" },
+];
 
 const PERIODS: { id: Period; label: string }[] = [
   { id: "today", label: "Hoje" },
@@ -54,6 +62,39 @@ function Metric({ icon: Icon, label, value, detail }: { icon: LucideIcon; label:
   );
 }
 
+/** Funil de envio de uma pesquisa: enviadas → recebidas → lidas, e falhas com o motivo no tooltip. */
+function FunnelCard({ title, detail, counts, failures }: { title: string; detail: string; counts: FunnelCounts; failures?: { reason: string; count: number }[] }) {
+  const tip = failures?.length ? failures.map((item) => `${item.count}× ${item.reason}`).join("\n") : counts.failed ? "Motivos no detalhe de cada envio" : "Nenhuma falha";
+  const steps: { icon: LucideIcon; label: string; value: number; extra: string; tone: string; title?: string }[] = [
+    { icon: Send, label: "Enviadas", value: counts.sent, extra: "aceitas pela Meta", tone: "text-[#002187] dark:text-[#C4D600]" },
+    { icon: CheckCheck, label: "Recebidas", value: counts.delivered, extra: counts.deliveryRate === null ? "—" : `${number(counts.deliveryRate)}% entregues`, tone: "text-slate-700 dark:text-slate-200" },
+    { icon: Eye, label: "Lidas", value: counts.read, extra: counts.readRate === null ? "—" : `${number(counts.readRate)}% lidas`, tone: "text-emerald-600 dark:text-emerald-300" },
+    { icon: AlertTriangle, label: "Falhas", value: counts.failed, extra: counts.failed ? "passe o mouse: motivo" : "nenhuma", tone: counts.failed ? "text-red-600 dark:text-red-300" : "text-slate-400", title: tip },
+  ];
+  return (
+    <article className={card}>
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h3 className="text-xs font-bold uppercase text-slate-500 dark:text-slate-400">{title}</h3>
+        <span className="text-[10px] text-slate-400">{detail}</span>
+      </div>
+      <dl className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
+        {steps.map((step) => (
+          <div key={step.label} title={step.title} className={`min-w-0 rounded-lg bg-slate-50 p-2 dark:bg-slate-800/60 ${step.title ? "cursor-help" : ""}`}>
+            <dt className="flex items-center gap-1 text-[10px] font-semibold uppercase text-slate-500 dark:text-slate-400"><step.icon className={`h-3 w-3 ${step.tone}`} />{step.label}</dt>
+            <dd className={`mt-1 text-xl font-bold tabular-nums ${step.tone}`}>{step.value.toLocaleString("pt-BR")}</dd>
+            <dd className="break-words text-[10px] text-slate-400">{step.extra}</dd>
+          </div>
+        ))}
+      </dl>
+    </article>
+  );
+}
+
+function NoteCell({ value, pending }: { value: number | null; pending: boolean }) {
+  if (value !== null) return <NpsScoreBadge score={value} />;
+  return pending ? <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-500 dark:bg-slate-800 dark:text-slate-400">Aguardando</span> : <span className="text-slate-400">—</span>;
+}
+
 function Ranking({ icon: Icon, title, rows, empty }: { icon: LucideIcon; title: string; rows: Ranked[]; empty: string }) {
   return (
     <article className={card}>
@@ -77,10 +118,11 @@ function Ranking({ icon: Icon, title, rows, empty }: { icon: LucideIcon; title: 
 
 export function NpsWhatsappPanel() {
   const [period, setPeriod] = useState<Period>("30d");
-  const [type, setType] = useState<TypeFilter>("");
+  const [view, setView] = useState<ScoreView>("composite");
   const [attendantId, setAttendantId] = useState("");
   const [loaded, setLoaded] = useState<{ query: string; report: Report | null; error: string } | null>(null);
-  const query = new URLSearchParams({ period, ...(type ? { type } : {}), ...(attendantId ? { attendantId } : {}) }).toString();
+  const query = new URLSearchParams({ period, view, ...(attendantId ? { attendantId } : {}) }).toString();
+  const viewHint = VIEWS.find((item) => item.id === view)?.hint ?? "";
 
   useEffect(() => {
     const controller = new AbortController();
@@ -106,14 +148,14 @@ export function NpsWhatsappPanel() {
       <div className="flex flex-col justify-between gap-3 lg:flex-row lg:items-end">
         <div>
           <h2 className="text-sm font-bold text-slate-900 dark:text-white">NPS no WhatsApp (0 a 10)</h2>
-          <p className="mt-1 text-[11px] text-slate-400">Encerramento do atendimento, 20 minutos após a compra (atendimento) e 30 dias após a compra (produto e adaptação). 0 a 6 baixa, 7 e 8 boa, 9 e 10 excelente.</p>
+          <p className="mt-1 text-[11px] text-slate-400">Nota 1: atendimento (pesquisa de 30 minutos). Nota 2: produto e adaptação (pesquisa de 30 dias). 0 a 6 baixa, 7 e 8 boa, 9 e 10 excelente.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <div role="group" aria-label="Período" className="inline-flex rounded-lg border border-slate-200 p-0.5 dark:border-slate-700">
             {PERIODS.map((item) => <button key={item.id} type="button" aria-pressed={period === item.id} onClick={() => setPeriod(item.id)} className={segmentButton(period === item.id)}>{item.label}</button>)}
           </div>
-          <div role="group" aria-label="Pesquisa" className="inline-flex rounded-lg border border-slate-200 p-0.5 dark:border-slate-700">
-            {([["", "Todas"], ...NPS_SURVEY_TYPES.map((item) => [item, NPS_SURVEY_LABELS[item]])] as [TypeFilter, string][]).map(([id, label]) => <button key={id || "all"} type="button" aria-pressed={type === id} onClick={() => setType(id)} className={segmentButton(type === id)}>{label}</button>)}
+          <div role="group" aria-label="Base dos indicadores" className="inline-flex max-w-full overflow-x-auto rounded-lg border border-slate-200 p-0.5 dark:border-slate-700">
+            {VIEWS.map((item) => <button key={item.id} type="button" title={item.hint} aria-pressed={view === item.id} onClick={() => setView(item.id)} className={`${segmentButton(view === item.id)} whitespace-nowrap`}>{item.label}</button>)}
           </div>
           <select aria-label="Atendente" value={attendantId} onChange={(event) => setAttendantId(event.target.value)} className="h-9 cursor-pointer rounded-lg border border-slate-200 bg-white px-2 text-xs text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200">
             <option value="">Todos os atendentes</option>
@@ -131,18 +173,32 @@ export function NpsWhatsappPanel() {
       ) : summary && report && (
         <div className={`space-y-4 transition-opacity ${loading ? "opacity-60" : ""}`}>
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-            <Metric icon={Award} label="NPS" value={number(summary.nps, 0)} detail={`${summary.promoters}% promotores · ${summary.neutral}% neutros · ${summary.detractors}% detratores`} />
-            <Metric icon={Star} label="Nota média" value={summary.average === null ? "—" : `${number(summary.average)}/10`} detail={`soma das notas: ${summary.sum}`} />
+            <Metric icon={Award} label="Score NPS" value={number(summary.nps, 0)} detail={`${summary.promotersCount} promotores (${summary.promoters}%) · ${summary.neutralCount} neutros (${summary.neutral}%) · ${summary.detractorsCount} detratores (${summary.detractors}%)`} />
+            <Metric icon={Star} label="Média" value={summary.average === null ? "—" : `${number(summary.average)}/10`} detail={`${summary.customers} clientes · ${viewHint}`} />
             <Metric icon={MessageCircleHeart} label="Taxa de resposta" value={summary.sent ? `${summary.responseRate}%` : "—"} detail={`${summary.answered} respondidas de ${summary.sent} enviadas`} />
             <Metric icon={MessageSquareText} label="Com comentário" value={String(summary.withComment)} detail="clientes que deixaram um comentário" />
+          </div>
+
+          <div className="space-y-3">
+            <h3 className="flex items-center gap-1.5 text-xs font-bold text-slate-900 dark:text-white"><Send className="h-3.5 w-3.5 text-[#002187] dark:text-[#C4D600]" />Funil de envio</h3>
+            <div className="grid gap-3 xl:grid-cols-3">
+              {report.funnel.byType.map((item) => <FunnelCard key={item.type} title={NPS_STEP_LABELS[item.type].long} detail={NPS_STEP_LABELS[item.type].note} counts={item} failures={item.failures} />)}
+              <FunnelCard title="Total" detail="as duas pesquisas" counts={report.funnel.total} failures={report.funnel.failures} />
+            </div>
+            {report.funnel.failures.length > 0 && (
+              <details className="rounded-lg border border-red-100 bg-red-50/60 px-3 py-2 text-[11px] text-red-700 dark:border-red-500/20 dark:bg-red-500/10 dark:text-red-300">
+                <summary className="cursor-pointer font-semibold">Motivos das falhas ({report.funnel.total.failed})</summary>
+                <ul className="mt-2 space-y-1">{report.funnel.failures.map((item) => <li key={item.reason} className="break-words"><span className="font-bold tabular-nums">{item.count}×</span> {item.reason}</li>)}</ul>
+              </details>
+            )}
           </div>
 
           <div className="grid gap-3 md:grid-cols-2">
             {report.byType.map((item) => (
               <article key={item.type} className={card}>
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
-                  <h3 className="text-xs font-bold uppercase text-slate-500 dark:text-slate-400">NPS {NPS_SURVEY_LABELS[item.type]}</h3>
-                  <span className="text-[10px] text-slate-400">{item.type === "ATENDIMENTO" ? "encerramento e 20 min após a compra" : "30 dias após a compra"}</span>
+                  <h3 className="text-xs font-bold uppercase text-slate-500 dark:text-slate-400">{item.type === "ATENDIMENTO" ? "Nota 1" : "Nota 2"} · {NPS_SURVEY_LABELS[item.type]}</h3>
+                  <span className="text-[10px] text-slate-400">{item.type === "ATENDIMENTO" ? "pesquisa de 30 minutos" : "pesquisa de 30 dias"}</span>
                 </div>
                 <div className="mt-2 flex flex-wrap items-end gap-x-6 gap-y-2">
                   <p className="text-3xl font-extrabold text-slate-900 dark:text-white">{number(item.nps, 0)}</p>
@@ -209,8 +265,8 @@ export function NpsWhatsappPanel() {
 
           <article className="min-w-0 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-[#07194f]">
             <div className="flex items-center justify-between gap-3 border-b border-slate-100 p-4 dark:border-slate-800">
-              <h3 className="flex items-center gap-1.5 text-xs font-bold text-slate-900 dark:text-white"><Users className="h-3.5 w-3.5 text-[#002187] dark:text-[#C4D600]" />Notas por cliente (soma e média)</h3>
-              <span className="text-[10px] text-slate-400">Clientes que responderam no período · histórico completo na escala 0 a 10</span>
+              <h3 className="flex items-center gap-1.5 text-xs font-bold text-slate-900 dark:text-white"><Users className="h-3.5 w-3.5 text-[#002187] dark:text-[#C4D600]" />Notas por cliente</h3>
+              <span className="text-[10px] text-slate-400">Clientes que responderam no período · última nota de cada pesquisa</span>
             </div>
             {report.customers.length === 0 ? (
               <p className="p-6 text-center text-sm text-slate-500 dark:text-slate-400">Nenhum cliente respondeu no período.</p>
@@ -218,17 +274,16 @@ export function NpsWhatsappPanel() {
               <div className="max-h-96 overflow-auto">
                 <table className="w-full min-w-[640px] text-left text-xs">
                   <thead className="sticky top-0 bg-white text-slate-500 dark:bg-[#07194f] dark:text-slate-400">
-                    <tr>{["Cliente", "Atendimento", "Produto e adaptação", "Soma", "Média", "Respostas"].map((title) => <th key={title} scope="col" className="px-4 py-2 font-semibold">{title}</th>)}</tr>
+                    <tr>{["Cliente", "Nota 1 (30 min)", "Nota 2 (30 dias)", "Média do cliente", "Última resposta"].map((title) => <th key={title} scope="col" className="px-4 py-2 font-semibold">{title}</th>)}</tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                     {report.customers.map((item) => (
                       <tr key={item.contactId} className="text-slate-700 dark:text-slate-200">
                         <td className="px-4 py-2 font-medium">{item.name}</td>
-                        <td className="px-4 py-2">{item.latest.ATENDIMENTO === undefined ? "—" : <NpsScoreBadge score={item.latest.ATENDIMENTO} />}</td>
-                        <td className="px-4 py-2">{item.latest.PRODUTO_ADAPTACAO === undefined ? "—" : <NpsScoreBadge score={item.latest.PRODUTO_ADAPTACAO} />}</td>
-                        <td className="px-4 py-2 font-semibold tabular-nums">{item.sum}</td>
-                        <td className="px-4 py-2"><NpsScoreBadge score={item.average} /></td>
-                        <td className="px-4 py-2 tabular-nums">{item.count}</td>
+                        <td className="px-4 py-2"><NoteCell value={item.note1} pending={item.note1Pending} /></td>
+                        <td className="px-4 py-2"><NoteCell value={item.note2} pending={item.note2Pending} /></td>
+                        <td className="px-4 py-2"><NpsScoreBadge score={item.composite} /></td>
+                        <td className="whitespace-nowrap px-4 py-2 tabular-nums">{new Date(item.lastAnsweredAt).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" })}</td>
                       </tr>
                     ))}
                   </tbody>

@@ -9,6 +9,7 @@ import { NPS_LEGACY_SCALES, NPS_SCALE_TEXT, NPS_SCORE_EMOJIS, NPS_SCORE_LABELS a
 import { NPS_LIST_FOOTER, NPS_SCALE, buildNpsList, npsListText, parseNps10, type NpsSurveyType } from "@/lib/nps-scale";
 import type { ChatInteractiveList } from "@/lib/chat/types";
 import { npsAttribution } from "@/lib/chat/nps-attribution";
+import { recordNpsDispatch } from "@/lib/nps-dispatch";
 
 /** Prazo para responder a nota: pesquisa do encerramento (janela aberta) e pesquisa pós-compra por modelo. */
 const SURVEY_HOURS = 24;
@@ -57,10 +58,15 @@ const expirePending = (phone: string) =>
 async function openSurvey(conversation: ChatConversation, attendantId: string | null) {
   const attribution = await npsAttribution(conversation, attendantId);
   await expirePending(conversation.phone);
-  await prisma.npsFeedback.create({
+  return prisma.npsFeedback.create({
     data: { conversationId: conversation.id, contactId: conversation.contactId, ...attribution, queueId: conversation.queueId, phone: conversation.phone, scale: NPS_SCALE, surveyType: "ATENDIMENTO", source: "chat" },
+    select: { id: true },
   });
 }
+
+/** Funil da pesquisa do encerramento (Nota 1): enviada (com o id da Meta) ou falha com o motivo. */
+const trackChatSurvey = (conversation: Pick<ChatConversation, "contactId" | "phone">, sent: { id: string; externalId: string | null; delivery: string | null; failureReason: string | null }, feedbackId?: string) =>
+  recordNpsDispatch({ surveyType: "ATENDIMENTO", source: "chat", contactId: conversation.contactId, phone: conversation.phone, feedbackId, chatMessageId: sent.id, externalId: sent.externalId, failed: sent.delivery === "failed", failureReason: sent.failureReason });
 
 type NpsList = ReturnType<typeof buildNpsList>;
 const interactiveOf = (list: NpsList): ChatInteractiveList => ({ type: "list", body: list.body, footer: list.footer, button: list.button, sections: [{ rows: list.rows }] });
@@ -88,8 +94,13 @@ export async function sendSatisfactionSurvey(conversation: ChatConversation, att
     if (!(await firstDispatch(`nps-close:${conversation.id}:${closed.closedAt.toISOString()}`))) return;
     const list = buildNpsList("ATENDIMENTO", await contactName(conversation.contactId), npsPrompt(settings));
     const sent = await sendNpsList(conversation, list);
-    if (!sent || sent.delivery === "failed") return;
-    await openSurvey(conversation, attendantId);
+    if (!sent) return;
+    if (sent.delivery === "failed") {
+      await trackChatSurvey(conversation, sent);
+      return;
+    }
+    const feedback = await openSurvey(conversation, attendantId);
+    await trackChatSurvey(conversation, sent, feedback.id);
   } catch (error) {
     console.error("[chat] falha ao enviar pesquisa de satisfação:", error);
   }
@@ -102,7 +113,12 @@ export async function resendSurvey(message: { id: string; text: string }, conver
     ? () => sendList(conversation.phone, buildNpsList("ATENDIMENTO", null, questionOf(message.text)))
     : scale !== NPS_SCALE_TEXT ? legacySurveyList(conversation.phone, questionOf(message.text)) : () => sendText(conversation.phone, message.text);
   const sent = await resendAutomatic(message.id, send);
-  if (sent?.delivery === "sent") await openSurvey(conversation, conversation.assigneeId);
+  if (sent?.delivery === "sent") {
+    const feedback = await openSurvey(conversation, conversation.assigneeId);
+    await trackChatSurvey(conversation, sent, feedback.id);
+  } else if (sent?.delivery === "failed") {
+    await trackChatSurvey(conversation, sent);
+  }
   return sent;
 }
 

@@ -18,6 +18,7 @@ import { sendTemplate, sendText, sendTypingIndicator } from "@/lib/meta-whatsapp
 import { chatPhone, recordDispatchInChat, renderTemplateText } from "@/lib/chat/dispatch-history";
 import { downloadMedia, storeDispatchMedia } from "@/lib/chat/dispatch-media";
 import { attachSurveyConversation, releaseAutomationSurvey, reserveAutomationSurvey, sendNpsList } from "@/lib/chat/nps";
+import { recordNpsDispatch } from "@/lib/nps-dispatch";
 import { NPS_SURVEY_LABELS, buildNpsList, npsDeliveryMode } from "@/lib/nps-scale";
 import { changeScore } from "@/lib/scoring-db";
 import { rfvpVars } from "@/lib/rfvp";
@@ -205,6 +206,7 @@ export function databasePorts(flowId: string): EnginePorts {
           notifyChatChange();
           if (sent && sent.delivery !== "failed") {
             await attachSurveyConversation(survey.id, conversation.id);
+            await recordNpsDispatch({ surveyType: input.surveyType, source: "automacao", contactId: state.contactId, phone, feedbackId: survey.id, chatMessageId: sent.id, externalId: sent.externalId });
             if (state.currentNodeId) await prisma.automationMessageTouch.create({ data: { flowId: state.flowId, nodeId: state.currentNodeId, executionId: state.id, contactId: state.contactId, conversationId: conversation.id, externalId: sent.externalId ?? null } }).catch(() => undefined);
             return `${label} por lista interativa (janela de 24 h aberta)`;
           }
@@ -213,9 +215,12 @@ export function databasePorts(flowId: string): EnginePorts {
         if (!input.template) throw new Error("Janela de 24 h fechada: vincule o modelo oficial de NPS aprovado pela Meta.");
         const { externalId, conversationId } = await sendTemplateTo(state, input.template);
         await attachSurveyConversation(survey.id, conversationId);
+        await recordNpsDispatch({ surveyType: input.surveyType, source: "automacao", contactId: state.contactId, phone, feedbackId: survey.id, externalId });
         if (state.currentNodeId) await prisma.automationMessageTouch.create({ data: { flowId: state.flowId, nodeId: state.currentNodeId, executionId: state.id, contactId: state.contactId, conversationId, externalId } }).catch(() => undefined);
       } catch (error) {
         await releaseAutomationSurvey(survey.id);
+        // Falha no envio também entra no funil (Falhas), com o motivo para auditoria.
+        await recordNpsDispatch({ surveyType: input.surveyType, source: "automacao", contactId: state.contactId, phone, failed: true, failureReason: error instanceof Error ? error.message : "Falha no envio" });
         throw error;
       }
       return `${label} pelo modelo oficial`;
