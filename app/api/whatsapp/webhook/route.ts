@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { runAutomation } from "@/lib/chat/automation";
 import { notifyChatChange } from "@/lib/chat/events";
-import { isCustomerMessage, recordEcho, recordInbound, type MetaInboundMessage } from "@/lib/chat/inbound";
+import { isCustomerMessage, recordEcho, recordInbound, recordReaction, type MetaInboundMessage } from "@/lib/chat/inbound";
 import { phoneVariants } from "@/lib/chat/phone";
 import { markBulkItemFailed } from "@/lib/bulk-dispatch";
 import { detectOptOutCommand, OPT_IN_REPLY, OPT_OUT_REPLY, type OptOutCommand } from "@/lib/marketing-opt-out";
@@ -227,6 +227,20 @@ export async function POST(request: Request) {
           );
         }
         for (const msg of change.value?.messages ?? []) {
+          // Reação (❤️ numa mensagem): aparece na conversa citando a original, sem abrir atendimento nem acionar IA.
+          if (msg.type === "reaction") {
+            const reaction = await recordReaction(msg).catch((failure) => {
+              console.error("[whatsapp/webhook] gravar reação:", failure);
+              return null;
+            });
+            console.log(`[whatsapp/webhook] reação ${msg.reaction?.emoji || "(removida)"} de ${msg.from} ${reaction ? `gravada na conversa ${reaction.conversationId}` : "ignorada (repetida ou sem conversa)"} (${msg.id})`);
+            continue;
+          }
+          // "unsupported": registra o motivo da Meta para diagnóstico (o texto legível vai para a conversa).
+          if (msg.type === "unsupported") {
+            const error = msg.errors?.[0];
+            console.log(`[whatsapp/webhook] mensagem unsupported de ${msg.from} (${msg.id}): ${error?.code ?? "sem código"} ${error?.title ?? ""}${error?.error_data?.details ? ` | ${error.error_data.details}` : ""}`);
+          }
           if (!isCustomerMessage(msg.type)) {
             console.log(`[whatsapp/webhook] evento de protocolo ${msg.type ?? "sem tipo"} de ${msg.from} ignorado (${msg.id})`);
             continue;

@@ -25,6 +25,7 @@ const reportLoadError = (error: unknown) => {
 const CACHED_MESSAGES = 40;
 import type { ChatDelivery, ChatMessageItem, ScheduledMessageItem } from "@/lib/chat/types";
 import { describeFailure } from "@/lib/chat/meta-failure";
+import { displayInboundText } from "@/lib/chat/inbound-content";
 import { isHandoffBriefNote } from "@/lib/commercial/insights";
 
 /** add/replace/remove levam a conversa de origem: se a tela já trocou de conversa, a chamada é ignorada. */
@@ -86,6 +87,25 @@ const MISSING_MEDIA: Record<string, { icon: typeof Mic; label: string }> = {
 /** Quando o download falha, a mensagem fica gravada só com o rótulo do tipo, sem arquivo. */
 /** Registros antigos de aviso de protocolo da Meta gravados como se fossem do cliente. */
 const LEGACY_PROTOCOL_TEXT = "[Mensagem do tipo system]";
+
+const URL_PATTERN = /(https?:\/\/[^\s]+)/g;
+/** Texto com links clicáveis (ex.: localização do cliente abre no Google Maps). */
+function LinkedText({ text }: { text: string }) {
+  const parts = text.split(URL_PATTERN);
+  return (
+    <>
+      {parts.map((part, index) =>
+        index % 2 === 1 ? (
+          <a key={index} href={part} target="_blank" rel="noreferrer" className="cursor-pointer break-all underline underline-offset-2">
+            {/maps\.google\.com|google\.com\/maps/.test(part) ? "Abrir no Google Maps" : part}
+          </a>
+        ) : (
+          part
+        ),
+      )}
+    </>
+  );
+}
 
 const LABEL_KINDS: Record<string, string> = {
   "[Áudio]": "audio",
@@ -594,7 +614,11 @@ export function MessageList({ conversationId, tick, onReply, listRef, scheduled,
                       {missing && <MissingMedia kind={missing} onRetry={message.pendingMedia && onReply ? () => retryMedia(message.id) : undefined} />}
                       {message.interactive ? (
                         <InteractiveListBubble list={message.interactive} messageId={message.id} />
-                      ) : message.text && !(missing && LABEL_KINDS[message.text]) && <p className={`whitespace-pre-wrap break-words text-sm leading-relaxed ${inset}`}>{message.text}</p>}
+                      ) : message.text && !(missing && LABEL_KINDS[message.text]) && (
+                        <p className={`whitespace-pre-wrap break-words text-sm leading-relaxed ${inset}`}>
+                          <LinkedText text={message.author === "customer" ? displayInboundText(message.text) : message.text} />
+                        </p>
+                      )}
                       {!pill && <div className={sticker ? "absolute bottom-1 right-1 flex items-center gap-1 rounded-full bg-black/45 px-1.5 py-0.5 text-[10px] text-white shadow-sm" : `mt-1 flex items-center gap-1 text-[10px] opacity-70 ${inset} ${fromUs || voice || media ? "justify-end" : "justify-start"}`}>
                         <span>{clockTime(message.createdAt)}</span>
                         {fromUs && !message.internal && <Delivery delivery={message.delivery} reason={message.failureReason} onLime={message.author === "agent"} />}

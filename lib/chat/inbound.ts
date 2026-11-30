@@ -14,7 +14,8 @@ import { transcribeMessageAudio } from "@/lib/chat/transcription";
 import { classifyNoise } from "@/lib/chat/noise";
 import { absorbNoise, campaignReplyContext, classifyCampaignReply, openEngagement, triageImage } from "@/lib/chat/noise-db";
 
-import { isCustomerMessage, MEDIA_LABELS, mediaFailureReason, readContent, type MetaInboundMessage, type MetaMedia } from "@/lib/chat/inbound-content";
+import { isCustomerMessage, MEDIA_LABELS, mediaFailureReason, reactionText, readContent, type MetaInboundMessage, type MetaMedia } from "@/lib/chat/inbound-content";
+import { notifyChatChange } from "@/lib/chat/events";
 
 export { isCustomerMessage, type MetaInboundMessage };
 
@@ -99,6 +100,41 @@ async function findQuoted(externalId: string | undefined) {
   const original = await prisma.chatMessage.findUnique({ where: { externalId }, select: { id: true, author: true, text: true, authorName: true } });
   if (!original) return null;
   return { author: original.authorName ?? (original.author === "customer" ? "Cliente" : "Atendimento"), text: original.text.slice(0, 300), messageId: original.id };
+}
+
+/**
+ * Reação do cliente (❤️ numa mensagem): entra na conversa da mensagem reagida como linha leve do cliente, citando a
+ * original. Não abre atendimento, não aciona IA/menu/timer. Idempotente pelo wamid (externalId único).
+ */
+export async function recordReaction(message: MetaInboundMessage) {
+  if (message.type !== "reaction" || !message.id || !message.from) return null;
+  if (await prisma.chatMessage.findUnique({ where: { externalId: message.id }, select: { id: true } })) return null;
+  const target = message.reaction?.message_id
+    ? await prisma.chatMessage.findUnique({ where: { externalId: message.reaction.message_id }, select: { conversationId: true } })
+    : null;
+  const conversationId = target?.conversationId
+    ?? (await prisma.chatConversation.findFirst({ where: { phone: { in: phoneVariants(message.from) } }, orderBy: { createdAt: "desc" }, select: { id: true } }))?.id;
+  if (!conversationId) return null;
+  const quoted = await findQuoted(message.reaction?.message_id);
+  try {
+    const created = await prisma.chatMessage.create({
+      data: {
+        conversationId,
+        author: "customer",
+        text: reactionText(message.reaction?.emoji, quoted?.text ?? null),
+        externalId: message.id,
+        createdAt: message.timestamp ? new Date(Number(message.timestamp) * 1000) : new Date(),
+        ...(quoted ? { replyTo: quoted as Prisma.InputJsonValue } : {}),
+      },
+      select: { id: true },
+    });
+    notifyChatChange();
+    return { conversationId, messageId: created.id };
+  } catch (error) {
+    // Mesmo wamid reenviado pela Meta em paralelo: já gravado.
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") return null;
+    throw error;
+  }
 }
 
 export type RecordedInbound = {
