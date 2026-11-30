@@ -302,16 +302,21 @@ export function FilterSelect({ icon: Icon, value, options, onChange, label, allL
       setOpen(false);
     };
     const escape = (event: KeyboardEvent) => { if (event.key === "Escape") setOpen(false); };
-    const reposition = () => setOpen(false);
+    const dismiss = () => setOpen(false);
+    // Rolar a própria lista (roda, barra ou arraste no celular) não fecha; só a rolagem da página fecha.
+    const scrolled = (event: Event) => {
+      if (panelRef.current?.contains(event.target as Node)) return;
+      setOpen(false);
+    };
     document.addEventListener("mousedown", close);
     document.addEventListener("keydown", escape);
-    window.addEventListener("resize", reposition);
-    window.addEventListener("scroll", reposition, true);
+    window.addEventListener("resize", dismiss);
+    window.addEventListener("scroll", scrolled, true);
     return () => {
       document.removeEventListener("mousedown", close);
       document.removeEventListener("keydown", escape);
-      window.removeEventListener("resize", reposition);
-      window.removeEventListener("scroll", reposition, true);
+      window.removeEventListener("resize", dismiss);
+      window.removeEventListener("scroll", scrolled, true);
     };
   }, [open]);
 
@@ -351,7 +356,13 @@ export function FilterSelect({ icon: Icon, value, options, onChange, label, allL
                   <input autoFocus value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Buscar..." className="w-full bg-transparent text-sm text-slate-900 outline-none placeholder:text-slate-400 dark:text-white" />
                 </div>
               )}
-              <ul role="listbox" aria-label={label} className="custom-scrollbar max-h-72 overflow-auto p-1.5">
+              <ul
+                role="listbox"
+                aria-label={label}
+                onWheel={(event) => event.stopPropagation()}
+                onTouchMove={(event) => event.stopPropagation()}
+                className="custom-scrollbar max-h-64 touch-pan-y overflow-y-auto overscroll-contain p-1.5"
+              >
                 {filtered.map((option) => {
                   const active = option.value === value;
                   return (
