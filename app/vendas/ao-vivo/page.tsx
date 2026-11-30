@@ -4,7 +4,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { Bar, CartesianGrid, Cell, ComposedChart, Area, AreaChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import {
-  Activity, BadgeCheck, BadgeDollarSign, Bell, BellOff, CalendarDays, Check, ChevronLeft, ChevronRight, CreditCard, Expand, Eye, Glasses, Hash, LayoutList, Loader2, MessageCircle, Minimize, Package, Pencil,
+  Activity, ArrowDown, ArrowUp, BadgeCheck, BadgeDollarSign, Bell, BellOff, CalendarDays, Check, ChevronLeft, ChevronRight, CreditCard, Expand, Eye, Glasses, Hash, LayoutList, Loader2, MessageCircle, Minimize, Package, Pencil,
   Receipt, RefreshCw, Search, ShoppingBag, Store, Sun, Tags, Target, TrendingUp, Trophy, UserRound, Users, WifiOff, X, Zap,
 } from "lucide-react";
 import { EntityDialog } from "@/components/EntityDialog";
@@ -21,6 +21,7 @@ import {
   KIND_LABEL, MAX_PERIOD_DAYS, crmShare, dailySeries, dayKpis, dayOfInstant, formatMoney, hourlySeries, isNewSale, mergeOrders, mixByKind, mixByPayment, paginate, periodRange, returnsByStore, saleWhen, validPeriod,
   type CategoryKind, type HourPoint, type LiveEvent, type LiveOrder, type LiveSnapshot, type PeriodPreset, type SalesGoal, type StoreReturn,
 } from "@/lib/sales-live/feed";
+import { lastYearLabel, lastYearRange, ordersUntil, yoyDelta } from "@/lib/sales-live/yoy";
 
 type Status = "connecting" | "live" | "polling" | "offline" | "period";
 type MobileTab = "feed" | "rank" | "chart";
@@ -50,6 +51,8 @@ const PAYMENT_COLORS = ["#002187", LIME, "#F7915E", "#0ea5e9", "#8b5cf6", "#94a3
 const compactMoney = (value: number) => (value >= 1000 ? `R$ ${(value / 1000).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} mil` : formatMoney(value));
 const percent = (value: number) => `${value.toLocaleString("pt-BR", { maximumFractionDigits: value < 10 ? 1 : 0 })}%`;
 const brHour = (now: Date) => Number(new Intl.DateTimeFormat("pt-BR", { hour: "2-digit", hour12: false, timeZone: "America/Sao_Paulo" }).format(now)) % 24;
+/** HH:MM de Brasília (recorte do comparativo YoY em "Hoje"). */
+const brClock = (now: Date) => new Intl.DateTimeFormat("pt-BR", { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "America/Sao_Paulo" }).format(now);
 
 /** Número que sobe suavemente até o novo valor (faturamento a cada venda). */
 function useAnimatedNumber(target: number) {
@@ -577,6 +580,25 @@ export default function LiveSalesPage() {
     };
   }, [isLive, rangeValid, rangeFrom, rangeTo, reloadKey]);
 
+  // Mesmo período do ano passado (YoY): mesma rota e mesma regra líquida; os filtros da tela são aplicados abaixo.
+  const lastYear = useMemo(() => lastYearRange(period, range), [period, range]);
+  const [lyData, setLyData] = useState<{ key: string; orders: LiveOrder[]; returns: StoreReturn[] } | null>(null);
+  const lyKey = `${lastYear.from}:${lastYear.to}`;
+  useEffect(() => {
+    if (!rangeValid || !validPeriod(lastYear.from, lastYear.to)) return;
+    const controller = new AbortController();
+    void (async () => {
+      try {
+        const response = await fetch(`/api/vendas/ao-vivo?from=${lastYear.from}&to=${lastYear.to}`, { cache: "no-store", signal: controller.signal });
+        const body = (await response.json().catch(() => ({}))) as { data?: LiveSnapshot };
+        if (response.ok && body.data) setLyData({ key: `${lastYear.from}:${lastYear.to}`, orders: body.data.orders, returns: body.data.returns ?? [] });
+      } catch {
+        // Sem comparativo: o bloco mostra "—" e a tela segue normal.
+      }
+    })();
+    return () => controller.abort();
+  }, [rangeValid, lastYear.from, lastYear.to, reloadKey]);
+
   const choosePeriod = (next: PeriodPreset) => {
     if (next === period) return;
     if (next === "custom" && (!customFrom || !customTo)) {
@@ -607,6 +629,17 @@ export default function LiveSalesPage() {
   const scopedReturns = useMemo(() => (selectedStores.length ? itemReturns.filter((item) => selectedStores.includes(item.store)) : itemReturns), [itemReturns, selectedStores]);
   const kpis = useMemo(() => dayKpis(scoped, scopedReturns), [scoped, scopedReturns]);
   const allKpis = useMemo(() => dayKpis(itemOrders, itemReturns), [itemOrders, itemReturns]);
+  // YoY com os mesmos filtros (Lojas, Categoria, Marca, Produto); em "Hoje", só até a mesma hora de agora.
+  const lyCutoff = isLive ? brClock(now) : null;
+  const lyKpis = useMemo(() => {
+    if (!lyData || lyData.key !== lyKey) return null;
+    const byTime = lyCutoff ? ordersUntil(lyData.orders, lyCutoff) : lyData.orders;
+    const lyOrders = ordersInStores(filterOrdersByItems(byTime, itemFilter), selectedStores);
+    const lyItemReturns = filterReturnsByItems(lyData.returns, itemFilter);
+    const lyReturns = selectedStores.length ? lyItemReturns.filter((item) => selectedStores.includes(item.store)) : lyItemReturns;
+    return dayKpis(lyOrders, lyReturns);
+  }, [lyData, lyKey, lyCutoff, itemFilter, selectedStores]);
+  const yoy = lyKpis ? yoyDelta(kpis.revenue, lyKpis.revenue) : null;
   const itemTotal = useMemo(() => itemTotals(scoped, scopedReturns), [scoped, scopedReturns]);
   const itemOptions = useMemo(() => itemFilterOptions(storeOrders, itemFilter), [storeOrders, itemFilter]);
   const allStores = useMemo(() => {
@@ -847,6 +880,26 @@ export default function LiveSalesPage() {
                 <p className="min-w-0 truncate text-[10px] tabular-nums text-white/60">{compactMoney(crm.revenue)} · {crm.orders} ped.</p>
               </div>
             </div>
+            {rangeValid && (
+              <div
+                className="mt-2 flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-2xl bg-white/[0.07] px-3 py-2 ring-1 ring-white/10"
+                title={isLive ? "Mesmo dia do ano passado, até a mesma hora de agora, com os mesmos filtros e devoluções abatidas." : "Mesmo período do ano passado, com os mesmos filtros e devoluções abatidas."}
+              >
+                <div className="min-w-0">
+                  <p className="truncate text-[10px] font-medium uppercase tracking-wide text-white/60">Ano passado · {lastYearLabel(period, lastYear, lyCutoff)}</p>
+                  <p className="truncate whitespace-nowrap text-sm font-bold tabular-nums">{lyKpis ? formatMoney(lyKpis.revenue) : <Loader2 className="inline h-3.5 w-3.5 animate-spin text-white/60" />}</p>
+                </div>
+                {yoy && (
+                  <span
+                    className={`inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-1 text-sm font-bold tabular-nums ${yoy.kind === "up" ? "bg-emerald-400/15 text-emerald-300" : yoy.kind === "down" ? "bg-red-400/15 text-red-300" : "bg-white/10 text-white/70"}`}
+                    aria-label={yoy.kind === "up" ? `Alta de ${yoy.text} sobre o ano passado` : yoy.kind === "down" ? `Queda de ${yoy.text} sobre o ano passado` : "Sem base no ano passado"}
+                  >
+                    {yoy.kind === "up" ? <ArrowUp className="h-4 w-4" /> : yoy.kind === "down" ? <ArrowDown className="h-4 w-4" /> : null}
+                    {yoy.text}
+                  </span>
+                )}
+              </div>
+            )}
           </div>
         </section>
 
