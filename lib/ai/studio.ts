@@ -150,7 +150,7 @@ export type AiSkillInput = Partial<Omit<AiSkill, "id" | "builtin">>;
 export const SKILL_TOOLS: Record<SkillKey, { tools: string[]; flows: string }> = {
   estoque_cidade: { tools: ["consultarEstoqueProduto", "buscarDetalhesProdutoWeb"], flows: "Consulta de estoque VMSet e vitrine com fotos" },
   leitura_receita: { tools: [], flows: "Leitura de receita em foto/PDF e receituário do cliente" },
-  calculo_lentes: { tools: [], flows: "Módulo de orientação de lentes pelos graus" },
+  calculo_lentes: { tools: ["consultar_pedido_unilentes"], flows: "Módulo de orientação de lentes pelos graus e pedidos de laboratório Unilentes" },
   crediario_aprovacao: { tools: [], flows: "Consulta de parcelas com card de aprovação no /chat" },
   pipeline_automatico: { tools: [], flows: "Criação/avanço automático da oportunidade no funil" },
   transbordo_humano: { tools: [], flows: "Transbordo por reclamação, compra, dúvida ou documento" },

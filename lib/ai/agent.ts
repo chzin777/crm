@@ -60,6 +60,7 @@ import { asksStorePlace, consultarLojas, CONSULTAR_LOJAS_TOOL, guardBusinessRepl
 import { contactFirstName } from "@/lib/ai/staff-request";
 import { anchoredStoreMatch, deliverLocation, findStores, resolveStoreMatch, resolveStoreRequest, LOCATION_TOOL, locationText, storeLocation, type SessionStore, type StoreLocation } from "@/lib/ai/store-location";
 import { isCourtesyClosing } from "@/lib/ai/closing";
+import { CONSULTAR_PEDIDO_UNILENTES_TOOL, runConsultarPedidoUnilentes } from "@/lib/unilentes/ai-tool";
 import { AI_FAREWELL, aiCloseDecision, CLOSE_BLOCK_LABELS, CLOSE_TOOL, runAiClose, type CloseDecision } from "@/lib/ai/ai-close";
 import { sendSatisfactionSurvey } from "@/lib/chat/nps";
 import { applySkillsToSettings, filterToolsBySkills, photoSkillState, skillEnabled } from "@/lib/ai/studio";
@@ -1114,6 +1115,11 @@ Este modelo já foi mostrado nesta conversa (foto/ficha): responda só em texto,
       return consultarLojas(await storeDirectory(), { cidade: text("cidade"), bairro: text("bairro"), termo: text("termo") ?? (text("cidade") || text("bairro") ? undefined : input.pendingText) });
     },
   };
+  // consultar_pedido_unilentes: consulta status de produção, romaneio/envio para loja e notas de pedidos de lentes/laboratório.
+  const unilentesTool = {
+    definition: CONSULTAR_PEDIDO_UNILENTES_TOOL,
+    run: async (args: Record<string, unknown>) => runConsultarPedidoUnilentes(args),
+  };
   // Localização pedida: resolvida antes do modelo (sessão → CRM → ERP); ele confirma com as próprias palavras e o
   // pin sai logo depois da resposta. Mais de uma unidade possível: o modelo pergunta qual, pela ferramenta.
   const missingCity = asksStorePlace(input.pendingText) ? await cityWithoutStore().catch(() => null) : null;
@@ -1138,7 +1144,7 @@ Este modelo já foi mostrado nesta conversa (foto/ficha): responda só em texto,
   const trace: AiCallTrace = { toolCalls: [] };
   const decision = await aiJson<AgentDecision>(
     system ? [{ role: "system", content: system }, userMessage] : [userMessage],
-    { ...input.meta, trace, plainText: !wantsJson(system), maxTokens: 700, temperature: conversationTemperature(settings), tools: [...filterToolsBySkills([...(photoQuery ? [] : [preset ? { ...stockTool, run: async () => preset } : stockTool, detailsTool]), locationTool, closeTool], skills), storesTool, ...(await contactFieldTools(input.contactId))] },
+    { ...input.meta, trace, plainText: !wantsJson(system), maxTokens: 700, temperature: conversationTemperature(settings), tools: [...filterToolsBySkills([...(photoQuery ? [] : [preset ? { ...stockTool, run: async () => preset } : stockTool, detailsTool]), locationTool, closeTool, unilentesTool], skills), storesTool, ...(await contactFieldTools(input.contactId))] },
   );
   let outcome = interpretDecision(decision);
   // Transferência já decidida (pessoa pelo nome, documento lido): a confirmação é a que o modelo escreveu; a frase
