@@ -1,7 +1,7 @@
 import "server-only";
 import { prisma } from "@/lib/prisma";
 import {
-  brDayOf, parseConditions, planNps, planOrders, type LedgerNet, type NpsAnswer, type PlannedEntry, type PointsOrder, type PointsRule,
+  attendanceReference, brDayOf, parseConditions, planAttendance, planNps, planOrders, type LedgerNet, type NpsAnswer, type PlannedEntry, type PointsOrder, type PointsRule,
 } from "@/lib/brasil-points/rules";
 
 /**
@@ -151,6 +151,44 @@ async function applyPlans(plans: PlannedEntry[]) {
   return posted;
 }
 
+/**
+ * Auditoria de /atendentes: atendimento aprovado credita (regras "attendance_approved" ativas) e reprovado estorna o
+ * que já foi creditado. Idempotente: a chave attendance_sale:<id> + regra + sequência nunca entra duas vezes.
+ */
+export async function syncAttendancePoints(attributionIds: string[], now = new Date()) {
+  if (!attributionIds.length) return 0;
+  const rules = (await prisma.brasilPointsRule.findMany({ where: { eventKey: "attendance_approved" } })).map(toRule);
+  if (!rules.length) return 0;
+  const rows = await prisma.attendanceSaleAttribution.findMany({
+    where: { id: { in: attributionIds }, saleKey: { not: null }, manualDecision: { not: null } },
+    select: { id: true, attendantId: true, manualDecision: true, netAmount: true, store: true, customerName: true, orderNumber: true },
+  });
+  const references = rows.map((row) => attendanceReference(row.id));
+  const ledger = references.length
+    ? await prisma.brasilPointsLedger.findMany({ where: { referenceType: "attendance", referenceId: { in: references } }, select: { referenceId: true, ruleId: true, points: true } })
+    : [];
+  const nets = new Map<string, LedgerNet>();
+  for (const entry of ledger) {
+    const key = `${entry.referenceId}|${entry.ruleId}`;
+    const net = nets.get(key) ?? { points: 0, entries: 0 };
+    net.points += entry.points;
+    net.entries += 1;
+    nets.set(key, net);
+  }
+  const plans = planAttendance(
+    rows.map((row) => ({
+      id: row.id, userId: row.attendantId, approved: row.manualDecision === true, netAmount: row.netAmount === null ? 0 : Number(row.netAmount), store: row.store,
+      label: `atendimento de ${row.customerName ?? "cliente"}${row.orderNumber ? `, pedido ${row.orderNumber}` : ""}${row.store ? ` (loja ${row.store})` : ""}`,
+    })),
+    rules,
+    (reference, ruleId) => nets.get(`${reference}|${ruleId}`) ?? { points: 0, entries: 0 },
+    brDayOf(now),
+  );
+  let posted = 0;
+  for (const plan of plans) if (await postEntry({ ...plan, createdBy: "system" })) posted += 1;
+  return posted;
+}
+
 export async function syncSales(now = new Date()) {
   const rules = (await prisma.brasilPointsRule.findMany({ where: { eventKey: { in: ["sale_completed", "sale_high_ticket", "whatsapp_sale", "sale_canceled_refund"] } } })).map(toRule);
   const today = brDayOf(now);
@@ -210,7 +248,13 @@ export function scheduleBrasilPoints(now = Date.now()) {
 export async function runBrasilPoints(now = new Date()) {
   const sales = await syncSales(now);
   const nps = await syncNps(now);
-  return { sales, nps };
+  // Rede de segurança: revisões da auditoria dos últimos dias cujo lançamento falhou no momento da decisão.
+  const recent = await prisma.attendanceSaleAttribution.findMany({
+    where: { manualDecision: { not: null }, reviewedAt: { gte: new Date(now.getTime() - SYNC_WINDOW_DAYS * 86_400_000) } },
+    select: { id: true },
+  });
+  const attendance = await syncAttendancePoints(recent.map((row) => row.id), now);
+  return { sales, nps, attendance };
 }
 
 /** Lançamento manual da gestão (bônus ou desconto) com justificativa obrigatória. */

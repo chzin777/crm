@@ -9,6 +9,7 @@ import {
 import { EntityDialog } from "@/components/EntityDialog";
 import { ChartTooltip, DateRange, EmptyState, FilterSelect, KpiCard, Pagination, PanelHeader, RefreshButton, SegmentedControl, cardClass, chartTheme } from "@/components/dashboard/DashboardKit";
 import { useCrmTheme } from "@/hooks/useCrmTheme";
+import { useToast } from "@/components/ToastProvider";
 import { remainingLabel, type GoalStatus, type ItemCategory } from "@/lib/attendants/performance";
 
 type RewardRule = { mode: "sale" | "percentage"; value: number };
@@ -166,6 +167,11 @@ export function AttendantDashboard() {
   const [syncing, setSyncing] = useState(false);
   const [goalOpen, setGoalOpen] = useState(false);
   const [rulesOpen, setRulesOpen] = useState(false);
+  const toast = useToast();
+  const [selected, setSelected] = useState<Set<string>>(() => new Set());
+  const [bulkNote, setBulkNote] = useState("");
+  const [bulkBusy, setBulkBusy] = useState<"approve" | "reject" | null>(null);
+  const [confirmReject, setConfirmReject] = useState(false);
 
   const load = useCallback(async (quiet = false) => {
     if (!quiet) setLoading(true);
@@ -205,6 +211,44 @@ export function AttendantDashboard() {
     return term ? tabs[tab].filter((item) => [item.customerName, item.attendantName, item.store, item.seller, item.orderNumber].some((value) => value?.toLocaleLowerCase("pt-BR").includes(term))) : tabs[tab];
   }, [tabs, tab, search]);
   const paged = visible.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+  // Seleção em massa (só gestor): vale apenas para vendas atribuídas (com pedido) visíveis no filtro atual.
+  const selectable = useMemo(() => (manager ? visible.filter((item) => item.saleKey) : []), [manager, visible]);
+  const selectedItems = useMemo(() => selectable.filter((item) => selected.has(item.id)), [selectable, selected]);
+  const selectedTotal = selectedItems.reduce((sum, item) => sum + (item.netAmount ?? 0), 0);
+  const allSelected = selectable.length > 0 && selectedItems.length === selectable.length;
+  const clearSelection = () => { setSelected(new Set()); setConfirmReject(false); setBulkNote(""); };
+  const toggleOne = (id: string) => setSelected((current) => {
+    const next = new Set(current);
+    if (next.has(id)) next.delete(id); else next.add(id);
+    return next;
+  });
+  const toggleAll = () => setSelected(allSelected ? new Set() : new Set(selectable.map((item) => item.id)));
+
+  async function bulkReview(approved: boolean) {
+    if (!selectedItems.length) return;
+    if (!approved && !confirmReject) { setConfirmReject(true); return; }
+    setBulkBusy(approved ? "approve" : "reject");
+    try {
+      const response = await fetch("/api/atendentes/attributions/bulk-review", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ids: selectedItems.map((item) => item.id), approved, note: bulkNote }),
+      });
+      const payload = await response.json() as { data?: { updated: number; points: number }; error?: string };
+      if (!response.ok || !payload.data) throw new Error(payload.error ?? "Não foi possível salvar a revisão em lote.");
+      const { updated, points } = payload.data;
+      toast.success(
+        `${updated} atendimento${updated === 1 ? "" : "s"} ${approved ? "aprovado" : "reprovado"}${updated === 1 ? "" : "s"} com sucesso`,
+        points ? `Brasil Points: ${points} lançamento${points === 1 ? "" : "s"} ${approved ? "de crédito" : "de estorno"}.` : "Meta, faturamento e premiação já atualizados.",
+      );
+      clearSelection();
+      await load(true);
+    } catch (reason) {
+      toast.error("Revisão em lote não concluída", reason instanceof Error ? reason.message : "Tente novamente.");
+    } finally {
+      setBulkBusy(null);
+    }
+  }
 
   const choosePreset = (value: RangePreset) => {
     setPreset(value);
@@ -336,7 +380,7 @@ export function AttendantDashboard() {
 
           <section className={`${cardClass} min-w-0 p-4 sm:p-5`}>
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-              <SegmentedControl<Tab> label="Lista" value={tab} onChange={(value) => { setTab(value); setPage(1); }} options={[
+              <SegmentedControl<Tab> label="Lista" value={tab} onChange={(value) => { setTab(value); setPage(1); clearSelection(); }} options={[
                 { value: "sales", label: `Vendas confirmadas (${tabs.sales.length})` },
                 { value: "negotiation", label: `Em negociação (${tabs.negotiation.length})` },
                 { value: "audit", label: `Auditoria IA / descartados (${tabs.audit.length})` },
@@ -351,14 +395,49 @@ export function AttendantDashboard() {
                 : tab === "negotiation" ? "Clientes atendidos que ainda não compraram: faça o follow-up para converter dentro da janela de atribuição."
                   : "Conversas que não contaram como atendimento qualificado e o motivo apontado pela IA ou pelo gestor."}
             </p>
+            {selectable.length > 0 && paged.length > 0 && (
+              <label className="mb-1 flex min-h-11 cursor-pointer items-center gap-3 rounded-xl px-2 text-xs font-semibold text-slate-600 hover:bg-slate-50 dark:text-slate-300 dark:hover:bg-white/[0.03]">
+                <input type="checkbox" checked={allSelected} ref={(node) => { if (node) node.indeterminate = selectedItems.length > 0 && !allSelected; }} onChange={toggleAll} className="h-5 w-5 shrink-0 cursor-pointer rounded accent-[#002187] dark:accent-[#C4D600]" />
+                Selecionar todos do filtro ({selectable.length})
+              </label>
+            )}
             {paged.length ? (
               <ul className="divide-y divide-slate-100 dark:divide-white/5">
-                {paged.map((item) => <ItemRow key={item.id} item={item} tab={tab} showAttendant={manager && !data.scope.attendantId} opening={opening === item.id} onOpen={() => void openDetail(item)} />)}
+                {paged.map((item) => (
+                  <ItemRow
+                    key={item.id}
+                    item={item}
+                    tab={tab}
+                    showAttendant={manager && !data.scope.attendantId}
+                    opening={opening === item.id}
+                    onOpen={() => void openDetail(item)}
+                    selection={manager && item.saleKey ? { checked: selected.has(item.id), onToggle: () => toggleOne(item.id) } : undefined}
+                  />
+                ))}
               </ul>
             ) : (
               <EmptyState icon={tab === "sales" ? BadgeCheck : tab === "negotiation" ? Handshake : ShieldAlert} title="Nada por aqui" text={search ? "Nenhum item corresponde à busca." : "Sem registros nesta aba para o período e filtros escolhidos."} />
             )}
             {visible.length > PAGE_SIZE && <Pagination page={page} pageSize={PAGE_SIZE} total={visible.length} noun="itens" onChange={setPage} />}
+            {selectedItems.length > 0 && (
+              // Barra de ações em massa: fica presa no rodapé da tela enquanto a lista está visível (desktop e celular).
+              <div role="region" aria-label="Ações em massa" className="sticky bottom-3 z-20 mt-4 flex flex-col gap-2 rounded-2xl border border-slate-200 bg-white/95 p-3 shadow-2xl backdrop-blur sm:flex-row sm:flex-wrap sm:items-center dark:border-white/10 dark:bg-[#07194f]/95">
+                <p className="min-w-0 flex-1 text-sm text-slate-700 dark:text-slate-200">
+                  <strong className="text-[#051647] dark:text-white">{selectedItems.length} atendimento{selectedItems.length === 1 ? "" : "s"} selecionado{selectedItems.length === 1 ? "" : "s"}</strong>
+                  <span className="block text-xs tabular-nums text-slate-500 dark:text-slate-400">{money(selectedTotal)} líquidos</span>
+                </p>
+                <input value={bulkNote} onChange={(event) => setBulkNote(event.target.value)} maxLength={500} placeholder={confirmReject ? "Motivo da reprovação (opcional)" : "Justificativa (opcional)"} aria-label="Justificativa" className="h-11 min-w-0 rounded-lg border border-slate-200 bg-white px-3 text-sm outline-none focus:border-[#002187] sm:w-56 dark:border-white/10 dark:bg-white/5 dark:text-white" />
+                <div className="grid grid-cols-2 gap-2 sm:flex">
+                  <button type="button" onClick={() => void bulkReview(true)} disabled={bulkBusy !== null} className="inline-flex h-11 cursor-pointer items-center justify-center gap-2 rounded-lg bg-emerald-600 px-4 text-sm font-bold text-white hover:bg-emerald-700 disabled:opacity-60">
+                    {bulkBusy === "approve" ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}Aprovar selecionados
+                  </button>
+                  <button type="button" onClick={() => void bulkReview(false)} disabled={bulkBusy !== null} className="inline-flex h-11 cursor-pointer items-center justify-center gap-2 rounded-lg bg-rose-600 px-4 text-sm font-bold text-white hover:bg-rose-700 disabled:opacity-60">
+                    {bulkBusy === "reject" ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <X className="h-4 w-4" />}{confirmReject ? "Confirmar reprovação" : "Reprovar selecionados"}
+                  </button>
+                  <button type="button" onClick={clearSelection} disabled={bulkBusy !== null} className="col-span-2 inline-flex h-11 cursor-pointer items-center justify-center rounded-lg border border-slate-200 px-4 text-sm font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-60 dark:border-white/10 dark:text-slate-300 dark:hover:bg-white/5">Limpar seleção</button>
+                </div>
+              </div>
+            )}
           </section>
         </>
       ) : null}
@@ -482,11 +561,16 @@ function EvolutionChart({ data, isDark }: { data: Payload["evolution"]; isDark: 
 /* Lista                                                               */
 /* ------------------------------------------------------------------ */
 
-function ItemRow({ item, tab, showAttendant, opening, onOpen }: { item: Item; tab: Tab; showAttendant: boolean; opening: boolean; onOpen: () => void }) {
+function ItemRow({ item, tab, showAttendant, opening, onOpen, selection }: { item: Item; tab: Tab; showAttendant: boolean; opening: boolean; onOpen: () => void; selection?: { checked: boolean; onToggle: () => void } }) {
   const state = verdict(item);
   return (
-    <li>
-      <button type="button" onClick={onOpen} className="flex w-full min-w-0 cursor-pointer items-start gap-3 rounded-xl px-2 py-3 text-left transition-colors hover:bg-slate-50 dark:hover:bg-white/[0.03]">
+    <li className={`flex min-w-0 items-start gap-1 ${selection?.checked ? "rounded-xl bg-[#002187]/[0.04] dark:bg-[#C4D600]/[0.06]" : ""}`}>
+      {selection && (
+        <label className="grid h-11 w-11 shrink-0 cursor-pointer place-items-center self-center">
+          <input type="checkbox" checked={selection.checked} onChange={selection.onToggle} aria-label={`Selecionar ${item.customerName}`} className="h-5 w-5 cursor-pointer rounded accent-[#002187] dark:accent-[#C4D600]" />
+        </label>
+      )}
+      <button type="button" onClick={onOpen} className="flex w-full min-w-0 flex-1 cursor-pointer items-start gap-3 rounded-xl px-2 py-3 text-left transition-colors hover:bg-slate-50 dark:hover:bg-white/[0.03]">
         <div className="min-w-0 flex-1">
           <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
             <p className="min-w-0 truncate font-semibold text-[#051647] dark:text-white">{item.customerName}</p>

@@ -7,12 +7,12 @@
 export const RULE_TYPES = ["earn", "penalty"] as const;
 export const TRIGGER_TYPES = ["automatic", "manual"] as const;
 export const EVENT_KEYS = [
-  "sale_completed", "sale_high_ticket", "whatsapp_sale", "sale_canceled_refund", "nps_promoter", "nps_detractor", "sla_breach", "manual_bonus", "manual_penalty",
+  "sale_completed", "sale_high_ticket", "whatsapp_sale", "sale_canceled_refund", "nps_promoter", "nps_detractor", "attendance_approved", "sla_breach", "manual_bonus", "manual_penalty",
 ] as const;
 export type EventKey = (typeof EVENT_KEYS)[number];
 
 /** Eventos que o motor calcula sozinho hoje. sla_breach fica só manual até existir a medição de SLA por vendedor. */
-export const AUTOMATIC_EVENTS: readonly EventKey[] = ["sale_completed", "sale_high_ticket", "whatsapp_sale", "sale_canceled_refund", "nps_promoter", "nps_detractor"];
+export const AUTOMATIC_EVENTS: readonly EventKey[] = ["sale_completed", "sale_high_ticket", "whatsapp_sale", "sale_canceled_refund", "nps_promoter", "nps_detractor", "attendance_approved"];
 const SALE_EVENTS: readonly string[] = ["sale_completed", "sale_high_ticket", "whatsapp_sale"];
 
 export const EVENT_LABELS: Record<EventKey, string> = {
@@ -22,6 +22,7 @@ export const EVENT_LABELS: Record<EventKey, string> = {
   sale_canceled_refund: "Venda devolvida ou cancelada",
   nps_promoter: "NPS promotor (9 ou 10)",
   nps_detractor: "NPS detrator (0 a 6)",
+  attendance_approved: "Atendimento/venda aprovado na auditoria (/atendentes)",
   sla_breach: "Estouro de SLA / abandono",
   manual_bonus: "Bônus manual",
   manual_penalty: "Desconto manual",
@@ -232,6 +233,82 @@ export function planNps(answers: NpsAnswer[], rules: PointsRule[], netOf: (refer
       const due = duePointsForNps(answer, rule);
       const plan = planAdjustment({ userId: answer.userId, rule, due, net, referenceType: "nps", referenceId: answer.id, store: answer.store, describe: (delta) => npsReason(rule, answer, delta) });
       if (plan) plans.push(plan);
+    }
+  }
+  return plans;
+}
+
+/* ------------------------------------------------------------------ */
+/* Atendimento aprovado/reprovado na auditoria (/atendentes)           */
+/* ------------------------------------------------------------------ */
+
+/** Chave idempotente do atendimento no extrato (reference_id). */
+export const attendanceReference = (attributionId: string) => `attendance_sale:${attributionId}`;
+export const ATTENDANCE_REJECTED_REASON = "Atendimento/venda reprovado na auditoria";
+
+export type AttendanceReview = {
+  id: string;
+  /** Atendente (usuário) que recebe os pontos; sem atendente não há lançamento. */
+  userId: string | null;
+  approved: boolean;
+  netAmount: number;
+  store: string | null;
+  /** "cliente X, pedido Y" para o extrato. */
+  label: string;
+};
+
+export type AttendancePlan = {
+  userId: string;
+  ruleId: string;
+  type: "earn" | "penalty";
+  points: number;
+  reason: string;
+  referenceType: "attendance";
+  referenceId: string;
+  eventKey: string;
+  store: string | null;
+};
+
+/** Pontos devidos pela venda aprovada nesta regra (valor fixo ou proporcional ao líquido, com mínimo/máximo). */
+export function duePointsForAttendance(review: AttendanceReview, rule: PointsRule) {
+  if (!review.approved || rule.eventKey !== "attendance_approved") return 0;
+  const amount = Math.max(0, review.netAmount);
+  if (rule.conditions.minOrderAmount !== undefined && amount < rule.conditions.minOrderAmount) return 0;
+  if (rule.conditions.maxOrderAmount !== undefined && amount > rule.conditions.maxOrderAmount) return 0;
+  const base = signedPoints(rule.type, rule.pointsAmount);
+  return rule.conditions.pointsPerAmount ? Math.floor(amount / rule.conditions.pointsPerAmount) * base : base;
+}
+
+/**
+ * Aprovar = credita o devido nas regras ativas (uma vez: o que já foi lançado conta); reprovar = estorna o saldo
+ * líquido já lançado para o atendimento (mesmo de regra hoje desligada). Re-aprovar depois de estornar volta a creditar.
+ */
+export function planAttendance(reviews: AttendanceReview[], rules: PointsRule[], netOf: (reference: string, ruleId: string) => LedgerNet, today: string): AttendancePlan[] {
+  const plans: AttendancePlan[] = [];
+  const attendanceRules = rules.filter((rule) => rule.eventKey === "attendance_approved");
+  for (const review of reviews) {
+    if (!review.userId) continue;
+    const reference = attendanceReference(review.id);
+    for (const rule of attendanceRules) {
+      const net = netOf(reference, rule.id);
+      if (review.approved && !inForce(rule, today)) continue;
+      if (!review.approved && net.entries === 0) continue;
+      const due = review.approved ? duePointsForAttendance(review, rule) : 0;
+      const delta = due - net.points;
+      if (delta === 0) continue;
+      plans.push({
+        userId: review.userId,
+        ruleId: rule.id,
+        type: delta > 0 ? "earn" : "penalty",
+        points: delta,
+        reason: review.approved
+          ? `${rule.title}: ${review.label} aprovado na auditoria.`
+          : `${ATTENDANCE_REJECTED_REASON}: ${review.label} (estorno de "${rule.title}").`,
+        referenceType: "attendance",
+        referenceId: reference,
+        eventKey: `rule:${rule.id}#${net.entries}`,
+        store: review.store,
+      });
     }
   }
   return plans;

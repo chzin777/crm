@@ -1,6 +1,7 @@
 import { requireModule } from "@/lib/api-auth";
 import { canManageAttendanceAttributions } from "@/lib/attendants/access";
 import { prisma } from "@/lib/prisma";
+import { reviewAttributions } from "@/lib/attendants/review";
 
 type Context = { params: Promise<{ id: string }> };
 
@@ -126,25 +127,10 @@ export async function PATCH(request: Request, context: Context) {
 
   const { id } = await context.params;
   try {
-    const row = await prisma.attendanceSaleAttribution.findUnique({ where: { id }, select: { id: true, saleKey: true, manualDecision: true } });
-    if (!row || !row.saleKey) return Response.json({ error: "Venda atribuída não encontrada." }, { status: 404 });
-    const updated = await prisma.$transaction(async (tx) => {
-      const attribution = await tx.attendanceSaleAttribution.update({
-        where: { id },
-        data: { manualDecision: approved, reviewNote: note || null, reviewedById: guard.user.id, reviewedAt: new Date() },
-        select: { id: true, manualDecision: true, reviewNote: true, reviewedAt: true },
-      });
-      await tx.attendanceSaleAttributionAudit.create({
-        data: {
-          attributionId: id,
-          actorId: guard.user.id,
-          previousDecision: row.manualDecision,
-          decision: approved,
-          note: note || null,
-        },
-      });
-      return attribution;
-    });
+    // Mesmo caminho da revisão em lote: trava manual, trilha de auditoria e Brasil Points (crédito/estorno).
+    const result = await reviewAttributions({ ids: [id], approved, note: note || null, actorId: guard.user.id });
+    if (!result.reviewed.length) return Response.json({ error: "Venda atribuída não encontrada." }, { status: 404 });
+    const updated = await prisma.attendanceSaleAttribution.findUniqueOrThrow({ where: { id }, select: { id: true, manualDecision: true, reviewNote: true, reviewedAt: true } });
     return Response.json({ data: { ...updated, reviewedAt: updated.reviewedAt?.toISOString() ?? null } });
   } catch (error) {
     console.error("[atendentes] falha ao registrar revisão:", error);

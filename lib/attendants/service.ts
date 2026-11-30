@@ -340,8 +340,9 @@ async function classifyNextConversation() {
   if (!claimed) return false;
   try {
     const verdict = await classifyConversation(claimed.conversationId);
+    // Trava manual: venda já aprovada/reprovada pelo gestor nunca recebe o veredito da IA por cima.
     await prisma.attendanceSaleAttribution.updateMany({
-      where: { conversationId: claimed.conversationId },
+      where: { conversationId: claimed.conversationId, manualDecision: null },
       data: {
         aiStatus: "completed",
         aiQualified: verdict.is_qualified_attendance,
@@ -355,7 +356,7 @@ async function classifyNextConversation() {
   } catch (error) {
     const message = error instanceof Error ? error.message.slice(0, 500) : "Falha inesperada na classificação";
     await prisma.attendanceSaleAttribution.updateMany({
-      where: { conversationId: claimed.conversationId },
+      where: { conversationId: claimed.conversationId, manualDecision: null },
       data: { aiStatus: "failed", aiError: message },
     });
     console.error(`[atendentes] falha ao classificar ${claimed.conversationId}:`, error);
