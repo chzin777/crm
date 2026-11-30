@@ -6,12 +6,13 @@ import { ChevronLeft, ChevronRight, CopyPlus, Hash, RefreshCw, Save, Search, Sto
 import { useToast } from "@/components/ToastProvider";
 import { Pagination, SegmentedControl, cardClass } from "@/components/dashboard/DashboardKit";
 import { LoadingSpinner } from "@/components/LoadingSpinner";
+import { NetworkGoalPanel } from "@/components/vendas/NetworkGoalPanel";
 import { MoneyInput, QuantityInput } from "@/components/NumericInputs";
 import { formatGoal, goalMonthKey, goalProgress, monthLabel, paginate, shiftMonth, storeGoals, storeLabel, type GoalMetric, type GoalSeller } from "@/lib/seller-goals-shared";
 
 type BrandRow = { key: string; label: string; goal: number; goalQty: number; soldAmount: number; soldQty: number; sales90d: number };
 type MonthData = { month: string; company: { global: number; brands: BrandRow[] }; sellers: GoalSeller[]; total: number; syncedAt: string | null };
-type View = "vendedores" | "marcas";
+type View = "geral" | "vendedores" | "marcas";
 type Draft = { amount?: number; quantity?: number };
 
 const PAGE_SIZES = [10, 15, 25, 50];
@@ -39,7 +40,7 @@ function SellerGoals() {
   const params = useSearchParams();
   const [month, setMonth] = useState(() => goalMonthKey(params.get("mes")));
   const [metric, setMetric] = useState<GoalMetric>(() => (params.get("tipo") === "quantidade" ? "QUANTIDADE" : "VALOR"));
-  const [view, setView] = useState<View>(() => (params.get("ver") === "marcas" ? "marcas" : "vendedores"));
+  const [view, setView] = useState<View>(() => (params.get("ver") === "marcas" ? "marcas" : params.get("ver") === "geral" ? "geral" : "vendedores"));
   const [query, setQuery] = useState(() => params.get("q") ?? "");
   const [page, setPage] = useState(() => Math.max(1, Number(params.get("page")) || 1));
   const [perPage, setPerPage] = useState(() => (PAGE_SIZES.includes(Number(params.get("por"))) ? Number(params.get("por")) : 15));
@@ -59,7 +60,7 @@ function SellerGoals() {
     if (perPage !== 15) next.set("por", String(perPage));
     if (query.trim()) next.set("q", query.trim());
     if (metric === "QUANTIDADE") next.set("tipo", "quantidade");
-    if (view === "marcas") next.set("ver", "marcas");
+    if (view === "marcas" || view === "geral") next.set("ver", view);
     if (month !== goalMonthKey(null)) next.set("mes", month);
     const search = next.toString();
     if (`?${search}` !== window.location.search && !(search === "" && window.location.search === "")) window.history.replaceState(null, "", `${window.location.pathname}${search ? `?${search}` : ""}`);
@@ -253,6 +254,8 @@ function SellerGoals() {
         </div>
       </header>
 
+      <NetworkGoalPanel month={month} full={view === "geral"} />
+
       <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-[auto_1.3fr_1fr_1fr]">
         <div className={`${cardClass} flex flex-col justify-center gap-2 p-2`}>
           <div className="flex items-center justify-between gap-2">
@@ -265,7 +268,7 @@ function SellerGoals() {
           </div>
         </div>
         <div className="rounded-2xl bg-gradient-to-br from-[#07163B] to-[#0D255E] p-4 text-white shadow">
-          <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-white/70">{metric === "QUANTIDADE" ? <Hash className="h-4 w-4 text-[#C4D600]" /> : <Target className="h-4 w-4 text-[#C4D600]" />}Meta global da empresa</p>
+          <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-white/70">{metric === "QUANTIDADE" ? <Hash className="h-4 w-4 text-[#C4D600]" /> : <Target className="h-4 w-4 text-[#C4D600]" />}Soma das metas das lojas</p>
           <p className="mt-1 text-2xl font-extrabold tabular-nums">{fmt(company.target)}</p>
           <p className="mt-0.5 text-[11px] text-white/70">Soma das lojas · realizado {fmt(company.done)}{company.target > 0 ? ` (${company.percent}%)` : ""}</p>
           {company.target > 0 && <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-white/15"><div className="h-full rounded-full bg-[#C4D600]" style={{ width: `${Math.min(100, company.percent)}%` }} /></div>}
@@ -281,7 +284,8 @@ function SellerGoals() {
       </section>
 
       <div className="flex flex-wrap items-center gap-2">
-        <SegmentedControl<View> label="Metas de" value={view} onChange={(value) => { setView(value); resetPage(); }} options={[{ value: "vendedores", label: "Vendedores & lojas" }, { value: "marcas", label: `Marcas${brandTotal > 0 ? ` · ${formatGoal(metric, brandTotal, "un.")}` : ""}` }]} />
+        <SegmentedControl<View> label="Metas de" value={view} onChange={(value) => { setView(value); resetPage(); }} options={[{ value: "geral", label: "Meta Geral (Rede)" }, { value: "vendedores", label: "Por loja & vendedor" }, { value: "marcas", label: `Marcas${brandTotal > 0 ? ` · ${formatGoal(metric, brandTotal, "un.")}` : ""}` }]} />
+        {view !== "geral" && <>
         <label className="relative min-w-[220px] flex-1">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
           <input value={query} onChange={(event) => { setQuery(event.target.value); resetPage(); }} placeholder={view === "marcas" ? "Buscar marca..." : "Buscar vendedor ou loja..."} aria-label={view === "marcas" ? "Buscar marca" : "Buscar vendedor ou loja"} className="h-10 w-full rounded-xl border border-slate-200 bg-white pl-9 pr-3 text-sm outline-none focus:border-[#002187] dark:border-white/10 dark:bg-white/[0.04] dark:text-white" />
@@ -289,12 +293,13 @@ function SellerGoals() {
         <button type="button" onClick={() => void copyPrevious()} disabled={copying || loading} title="Preenche quem está sem meta com a meta do mês anterior" className={`${button} border border-slate-200 text-slate-700 hover:bg-slate-50 dark:border-white/10 dark:text-slate-200 dark:hover:bg-white/5`}>
           <CopyPlus className="h-4 w-4" />Copiar do mês anterior
         </button>
+        </>}
         {data?.syncedAt && <span className="text-[11px] text-slate-400">Vendedores do VMSET atualizados em {new Date(data.syncedAt).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}</span>}
       </div>
 
       {error && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-500/20 dark:bg-red-500/10 dark:text-red-300">{error}</p>}
 
-      {loading && !data ? (
+      {view === "geral" ? null : loading && !data ? (
         <div className="flex justify-center py-16"><LoadingSpinner label="Carregando metas..." size={32} /></div>
       ) : view === "vendedores" && sellers.length === 0 ? (
         <p className={`${cardClass} p-8 text-center text-sm text-slate-500`}>Nenhum vendedor cadastrado ainda. Clique em &quot;Atualizar vendedores&quot; para trazer os vendedores ativos do VMSET.</p>

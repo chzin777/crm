@@ -1625,3 +1625,26 @@ model BillingTitleCall {
   @@index([dispatchId])
   @@map("billing_title_calls")
 }
+
+/// Meta Geral (Rede): meta consolidada da empresa sem loja nem vendedor (scope = "global"). /vendas/metas e /vendas/ao-vivo.
+model NetworkGoal {
+  id            String   @id @default(cuid())
+  scope         String   @default("global")
+  storeId       String?
+  sellerId      String?
+  /// day | month | range | daily_default
+  periodType    String
+  startDate     String
+  endDate       String
+  amount        Decimal  @db.Decimal(14, 2)
+  ordersTarget  Int?
+  ticketTarget  Decimal? @db.Decimal(14, 2)
+  updatedById   String?
+  updatedByName String?
+  createdAt     DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt     DateTime @updatedAt @db.Timestamptz(6)
+
+  @@unique([scope, periodType, startDate, endDate])
+  @@index([startDate, endDate])
+  @@map("network_goals")
+}

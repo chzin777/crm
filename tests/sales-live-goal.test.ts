@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { store, session, access, broadcast } = vi.hoisted(() => ({
-  store: new Map<string, unknown>(),
+const { session, access, broadcast, holder } = vi.hoisted(() => ({
+  holder: {} as { db: ReturnType<typeof import("./helpers/memory-network-goals").memoryNetworkGoalDb> },
   session: { current: { id: "u-a", name: "Gestora A", email: "a@x" } as { id: string; name: string; email: string } | null },
   access: new Map<string, { isAdmin: boolean; modules: Record<string, boolean>; permissions: Record<string, boolean> }>(),
   broadcast: vi.fn(),
@@ -16,19 +16,11 @@ vi.mock("@/lib/api-auth", () => ({
   },
   getUserAccess: async (id: string) => access.get(id) ?? null,
 }));
-vi.mock("@/lib/prisma", () => ({
-  prisma: {
-    crmWorkspaceData: {
-      findUnique: async ({ where }: { where: { key: string } }) => (store.has(where.key) ? { value: store.get(where.key) } : null),
-      upsert: async ({ where, create, update }: { where: { key: string }; create: { value: unknown }; update: { value: unknown } }) => {
-        store.set(where.key, store.has(where.key) ? update.value : create.value);
-      },
-      deleteMany: async ({ where }: { where: { key: string } }) => {
-        store.delete(where.key);
-      },
-    },
-  },
-}));
+vi.mock("@/lib/sales-goals/network-db", async () => {
+  const { memoryNetworkGoalDb } = await import("./helpers/memory-network-goals");
+  holder.db = memoryNetworkGoalDb();
+  return { networkGoalDb: holder.db, storeGoalsSum: async () => 0, networkRealized: async () => ({ amount: 0, orders: 0 }) };
+});
 vi.mock("@/lib/sales-live/live-db", () => ({ broadcastGoal: broadcast }));
 
 import { GET, PUT } from "@/app/api/vendas/ao-vivo/meta/route";
@@ -40,9 +32,9 @@ const as = (id: string, name: string) => {
 const put = (amount: unknown) => PUT(new Request("http://x/api/vendas/ao-vivo/meta", { method: "PUT", body: JSON.stringify({ amount }) }));
 const get = async () => (await (await GET(new Request("http://x/api/vendas/ao-vivo/meta"))).json()) as { data: { goal: { amount: number; updatedBy: string } | null; canEdit: boolean } };
 
-describe("Meta do Dia global no /vendas/ao-vivo", () => {
+describe("Meta do Dia global no /vendas/ao-vivo (Meta Diária Padrão da Meta Geral)", () => {
   beforeEach(() => {
-    store.clear();
+    holder.db.clear();
     broadcast.mockClear();
     access.clear();
     access.set("u-a", { isAdmin: false, modules: { metas: true, vendas: true }, permissions: { "vendas.metaEditar": true } });
@@ -71,7 +63,7 @@ describe("Meta do Dia global no /vendas/ao-vivo", () => {
     as("u-b", "Vendedor B");
     expect((await put(50000)).status).toBe(403);
     expect((await get()).data.canEdit).toBe(false);
-    expect(store.size).toBe(0);
+    expect(holder.db.rows.size).toBe(0);
     access.set("u-c", { isAdmin: true, modules: {}, permissions: { "vendas.metaEditar": true } });
     as("u-c", "Admin");
     expect((await put(50000)).status).toBe(200);

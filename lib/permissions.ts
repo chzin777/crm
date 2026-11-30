@@ -52,6 +52,7 @@ export type ChatCapabilities = Record<ChatCapability, boolean>;
 /** Ações por tela (o módulo abre a tela; a ação libera o que altera dados). */
 export const ACTION_PERMISSIONS = [
   { key: "vendas.metaEditar", module: "vendas", label: "Definir a Meta do Dia", description: "Altera a meta do /vendas/ao-vivo (ver é do módulo)" },
+  { key: "metas.geral", module: "metas", label: "Definir Meta Geral da rede", description: "Criar, editar e excluir a meta consolidada da empresa (dia, mês ou período)" },
   { key: "atendentes.auditar", module: "atendentes", label: "Auditar atendimentos", description: "Ver a equipe toda e aprovar/reprovar (individual e em massa)" },
   { key: "atendentes.configurar", module: "atendentes", label: "Configurar metas e regras", description: "Metas e regras de atribuição dos atendentes" },
   { key: "brasil_points.regras", module: "brasil_points", label: "Gerenciar regras e prêmios", description: "Regras de pontos, catálogo de prêmios e recálculo" },
@@ -102,6 +103,7 @@ const DEFAULTS: Partial<Record<PermissionKey, (raw: Raw) => boolean>> = {
   "chat.reopen": (raw) => on(raw, "chat.close"),
   "chat.vmset": (raw) => on(raw, "chat"),
   "vendas.metaEditar": (raw) => on(raw, "metas"),
+  "metas.geral": (raw) => on(raw, "metas", "vendas.metaEditar"),
   "atendentes.auditar": (raw) => on(raw, "chat.viewAll"),
   "atendentes.configurar": (raw) => on(raw, "chat.viewAll"),
   "brasil_points.regras": (raw) => on(raw, "brasil_points", "metas", "usuarios"),
