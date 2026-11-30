@@ -1,52 +1,76 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { periodRange } from "@/lib/sales-live/feed";
-import { clockOf, cutoffGap, formatPct, ordersUntil, sameWeekdayLastYear, shiftYear, weekdayOf, yoyChange, yoyLabel, yoyRange } from "@/lib/sales-live/yoy";
+import {
+  clockOf, cutoffGap, formatPct, ordersUntil, sameWeekdayLastYear, shiftYear, weekdayOccurrence, weekdayOf, yoyChange, yoyLabel, yoyPairs, yoyPairsDetail, yoyRange,
+} from "@/lib/sales-live/yoy";
 
 const weekday = (day: string) => new Date(`${day}T12:00:00Z`).getUTCDay();
 
 describe("intervalo do ano passado (YoY)", () => {
   const today = "2026-11-30";
 
-  it("Hoje: mesmo dia da semana do ano passado (segunda contra segunda, nunca contra domingo)", () => {
-    // 30/11/2026 é segunda; 30/11/2025 foi domingo: a referência é a segunda 01/12/2025.
+  it("Hoje: seg 30/11/2026 (5ª segunda) pareia com a última segunda de nov/2025 (24/11), sem vazar para 01/12/2025", () => {
     expect(weekdayOf(today)).toBe("Seg");
-    expect(weekdayOf("2025-11-30")).toBe("Dom");
-    expect(yoyRange("today", periodRange("today", today))).toEqual({ from: "2025-12-01", to: "2025-12-01" });
-    // Todo dia do ano cai no mesmo dia da semana e a no máximo 2 dias da mesma data (ano bissexto incluído).
+    expect(weekdayOccurrence(today)).toBe(5);
+    const last = yoyRange("today", periodRange("today", today));
+    expect(last).toMatchObject({ from: "2025-11-24", to: "2025-11-24", lastOfTo: "2025-11-24", days: ["2025-11-24"] });
+    expect(last.from).not.toBe("2025-12-01");
+    expect(yoyLabel("today", last, "11:40")).toBe("vs. Seg, 24/11/2025 até 11:40");
+  });
+
+  it("mesma ocorrência no mês (4 x 5 semanas): 1ª com 1ª, 4ª com 4ª, 5ª sem par vira a última", () => {
+    expect(sameWeekdayLastYear("2026-11-02")).toBe("2025-11-03"); // 1ª segunda
+    expect(sameWeekdayLastYear("2026-11-23")).toBe("2025-11-24"); // 4ª segunda
+    expect(sameWeekdayLastYear("2026-12-31")).toBe("2025-12-25"); // 5ª quinta de dez/26; dez/25 só tem 4 quintas (4..25)
+    expect(sameWeekdayLastYear("2026-12-29")).toBe("2025-12-30"); // 5ª terça existe em dez/25 (2..30)
+    expect(sameWeekdayLastYear("2028-02-29")).toBe("2027-02-23"); // 5ª terça de fev bissexto → última terça de fev/27 (2, 9, 16, 23)
+    // Varredura de dois anos (com bissexto): sempre o mesmo dia da semana e sempre no mesmo mês.
     const noon = (value: string) => Date.parse(`${value}T12:00:00Z`);
     for (let day = "2027-01-01"; day <= "2028-12-31"; day = new Date(noon(day) + 86_400_000).toISOString().slice(0, 10)) {
       const last = sameWeekdayLastYear(day);
       expect(weekday(last)).toBe(weekday(day));
-      expect(Math.abs((noon(shiftYear(day)) - noon(last)) / 86_400_000)).toBeLessThanOrEqual(2);
+      expect(last.slice(5, 7)).toBe(day.slice(5, 7));
+      expect(Number(last.slice(0, 4))).toBe(Number(day.slice(0, 4)) - 1);
+      expect(Math.min(weekdayOccurrence(day), Math.ceil(Number(last.slice(8, 10)) / 7))).toBe(weekdayOccurrence(last));
     }
   });
 
-  it("Esta semana: mesma semana do calendário (mesmo dia da semana no início e no fim)", () => {
-    const range = periodRange("week", today); // segunda 30/11/2026
-    const last = yoyRange("week", range);
-    expect(last).toEqual({ from: "2025-12-01", to: "2025-12-01" });
-    expect(weekday(last.from)).toBe(weekday(range.from));
-    const wed = periodRange("week", "2026-11-25");
-    const lastWed = yoyRange("week", wed);
-    expect(lastWed).toEqual({ from: "2025-11-24", to: "2025-11-26" });
-    expect(weekday(lastWed.to)).toBe(weekday(wed.to));
+  it("Esta semana: cada dia pareia no próprio mês (semana que cruza nov/dez não mistura)", () => {
+    const wed = yoyRange("week", periodRange("week", "2026-11-25"));
+    expect(wed).toMatchObject({ from: "2025-11-24", to: "2025-11-26" });
+    expect(wed.pairs.map((item) => item.last)).toEqual(["2025-11-24", "2025-11-25", "2025-11-26"]);
+    // Seg 30/11/2026 a Qua 02/12/2026: novembro pareia em novembro, dezembro em dezembro.
+    const cross = yoyRange("week", { from: "2026-11-30", to: "2026-12-02" });
+    expect(cross.pairs).toEqual([
+      { day: "2026-11-30", last: "2025-11-24" },
+      { day: "2026-12-01", last: "2025-12-02" },
+      { day: "2026-12-02", last: "2025-12-03" },
+    ]);
+    expect(cross.days).toEqual(["2025-11-24", "2025-12-02", "2025-12-03"]);
+    for (const item of cross.pairs) {
+      expect(item.last.slice(5, 7)).toBe(item.day.slice(5, 7));
+      expect(weekday(item.last)).toBe(weekday(item.day));
+    }
+    expect(yoyPairsDetail(cross.pairs)).toBe("Seg 30/11/2026 ↔ Seg 24/11/2025\nTer 01/12/2026 ↔ Ter 02/12/2025\nQua 02/12/2026 ↔ Qua 03/12/2025");
   });
 
-  it("Este mês: mesmo mês do ano passado até o mesmo dia", () => {
-    expect(yoyRange("month", periodRange("month", today))).toEqual({ from: "2025-11-01", to: "2025-11-30" });
-  });
-
-  it("Personalizado: início e fim −1 ano; 29/02 vira 28/02", () => {
-    expect(yoyRange("custom", { from: "2026-11-01", to: "2026-11-15" })).toEqual({ from: "2025-11-01", to: "2025-11-15" });
+  it("Este mês e Personalizado: mesma data −1 ano, dia a dia, sem sair do mês; 29/02 vira 28/02", () => {
+    const month = yoyRange("month", periodRange("month", today));
+    expect(month).toMatchObject({ from: "2025-11-01", to: "2025-11-30", lastOfTo: "2025-11-30" });
+    expect(month.pairs).toHaveLength(30);
+    expect(month.pairs.every((item) => item.last.slice(5, 7) === "11")).toBe(true);
+    expect(yoyRange("custom", { from: "2026-11-01", to: "2026-11-15" })).toMatchObject({ from: "2025-11-01", to: "2025-11-15" });
     expect(shiftYear("2028-02-29")).toBe("2027-02-28");
+    expect(yoyPairs("custom", { from: "2028-02-28", to: "2028-03-01" }).map((item) => item.last)).toEqual(["2027-02-28", "2027-02-28", "2027-03-01"]);
   });
 
   it("rótulos explícitos", () => {
-    expect(yoyLabel("today", { from: "2025-12-01", to: "2025-12-01" }, "11:40")).toBe("vs. Seg, 01/12/2025 até 11:40");
+    expect(yoyLabel("today", { from: "2025-11-24", to: "2025-11-24" }, "11:40")).toBe("vs. Seg, 24/11/2025 até 11:40");
+    expect(yoyLabel("week", { from: "2025-11-24", to: "2025-11-24" }, null)).toBe("vs. Seg, 24/11/2025");
     expect(yoyLabel("month", { from: "2025-11-01", to: "2025-11-30" }, null)).toBe("vs. 11/2025");
     expect(yoyLabel("month", { from: "2025-11-01", to: "2025-11-15" }, "10:00")).toBe("vs. 11/2025 (até dia 15 até 10:00)");
-    expect(yoyLabel("week", { from: "2025-11-24", to: "2025-11-26" }, null)).toBe("vs. mesma semana/2025 (Seg 24/11 a Qua 26/11)");
+    expect(yoyLabel("week", { from: "2025-11-24", to: "2025-11-26" }, null)).toBe("vs. mesmos dias/2025 (Seg 24/11 a Qua 26/11)");
     expect(yoyLabel("custom", { from: "2025-11-01", to: "2025-11-15" }, null)).toBe("vs. 01/11/2025 a 15/11/2025");
   });
 

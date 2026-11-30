@@ -12,22 +12,56 @@ export function shiftYear(day: string, years = -1) {
   return `${year}-${String(m).padStart(2, "0")}-${String(Math.min(d, last)).padStart(2, "0")}`;
 }
 
-/** Mesmo dia da semana do ano passado, o mais próximo da mesma data (−52 semanas = −364 dias: segunda com segunda). */
-export const sameWeekdayLastYear = (day: string) => shiftDay(day, -364);
-
 const WEEKDAYS = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
+const weekdayIndex = (day: string) => new Date(`${day}T12:00:00Z`).getUTCDay();
 /** "Seg", "Dom"... do dia AAAA-MM-DD. */
-export const weekdayOf = (day: string) => WEEKDAYS[new Date(`${day}T12:00:00Z`).getUTCDay()];
+export const weekdayOf = (day: string) => WEEKDAYS[weekdayIndex(day)];
+
+/** Ocorrência do dia da semana no mês: dias 1–7 = 1ª, 8–14 = 2ª ... 29–31 = 5ª. */
+export const weekdayOccurrence = (day: string) => Math.ceil(Number(day.slice(8, 10)) / 7);
 
 /**
- * Intervalo equivalente do ano passado:
- * Hoje = mesmo dia da semana mais próximo da data (−364 dias; nunca segunda contra domingo);
- * Esta semana = mesma semana do calendário (−52 semanas, mesmo dia da semana);
- * Este mês e Personalizado = início e fim deslocados em −1 ano.
+ * Mesmo dia da semana DENTRO DO MESMO MÊS do ano passado (nunca vaza para o mês vizinho):
+ * a mesma ocorrência (ex.: 2ª segunda de novembro → 2ª segunda de novembro do ano anterior); se o mês do ano
+ * anterior não tem essa ocorrência (5ª segunda num mês com só 4), vale a ÚLTIMA ocorrência daquele dia no mês.
+ * Ex.: seg 30/11/2026 (5ª segunda) → seg 24/11/2025 (última segunda de nov/2025), e não 01/12/2025.
  */
+export function sameWeekdayLastYear(day: string) {
+  const [y, m] = day.split("-").map(Number);
+  const year = y - 1;
+  const firstWeekday = new Date(Date.UTC(year, m - 1, 1)).getUTCDay();
+  const daysInMonth = new Date(Date.UTC(year, m, 0)).getUTCDate();
+  let date = 1 + ((weekdayIndex(day) - firstWeekday + 7) % 7) + (weekdayOccurrence(day) - 1) * 7;
+  while (date > daysInMonth) date -= 7;
+  return `${year}-${String(m).padStart(2, "0")}-${String(date).padStart(2, "0")}`;
+}
+
+export type YoyPair = { day: string; last: string };
+
+/**
+ * Dia a dia, qual dia do ano passado é comparado (card, tooltip e barras do gráfico usam o mesmo pareamento):
+ * Hoje e Esta semana = mesmo dia da semana no mesmo mês (sameWeekdayLastYear; cada dia fica no próprio mês);
+ * Este mês e Personalizado = mesma data (−1 ano; 29/02 → 28/02), que também nunca sai do mês.
+ */
+export function yoyPairs(preset: PeriodPreset, range: { from: string; to: string }): YoyPair[] {
+  const pair = preset === "today" || preset === "week" ? sameWeekdayLastYear : (day: string) => shiftYear(day);
+  const pairs: YoyPair[] = [];
+  for (let day = range.from, guard = 0; day <= range.to && guard < 400; day = shiftDay(day, 1), guard += 1) pairs.push({ day, last: pair(day) });
+  return pairs;
+}
+
+/** Intervalo a buscar no ano passado (do menor ao maior dia pareado) + os dias que realmente entram na comparação. */
 export function yoyRange(preset: PeriodPreset, range: { from: string; to: string }) {
-  if (preset === "today" || preset === "week") return { from: sameWeekdayLastYear(range.from), to: sameWeekdayLastYear(range.to) };
-  return { from: shiftYear(range.from), to: shiftYear(range.to) };
+  const pairs = yoyPairs(preset, range);
+  const lastDays = pairs.map((item) => item.last).sort();
+  return { from: lastDays[0], to: lastDays[lastDays.length - 1], days: [...new Set(lastDays)], pairs, lastOfTo: pairs[pairs.length - 1].last };
+}
+
+/** Detalhe do tooltip: cada dia comparado com o seu par ("Seg 30/11/2026 ↔ Seg 24/11/2025"). */
+export function yoyPairsDetail(pairs: YoyPair[], max = 10) {
+  const line = (item: YoyPair) => `${weekdayOf(item.day)} ${br(item.day)} ↔ ${weekdayOf(item.last)} ${br(item.last)}`;
+  const lines = pairs.slice(0, max).map(line);
+  return pairs.length > max ? [...lines, `… e mais ${pairs.length - max} dia(s)`].join("\n") : lines.join("\n");
 }
 
 const br = (day: string) => `${day.slice(8, 10)}/${day.slice(5, 7)}/${day.slice(0, 4)}`;
@@ -36,7 +70,8 @@ const br = (day: string) => `${day.slice(8, 10)}/${day.slice(5, 7)}/${day.slice(
 export function yoyLabel(preset: PeriodPreset, last: { from: string; to: string }, cutoff: string | null) {
   const until = cutoff ? ` até ${cutoff}` : "";
   if (preset === "today") return `vs. ${weekdayOf(last.from)}, ${br(last.from)}${until}`;
-  if (preset === "week") return `vs. mesma semana/${last.from.slice(0, 4)} (${weekdayOf(last.from)} ${br(last.from).slice(0, 5)} a ${weekdayOf(last.to)} ${br(last.to).slice(0, 5)}${until})`;
+  if (preset === "week" && last.from === last.to) return `vs. ${weekdayOf(last.from)}, ${br(last.from)}${until}`;
+  if (preset === "week") return `vs. mesmos dias/${last.from.slice(0, 4)} (${weekdayOf(last.from)} ${br(last.from).slice(0, 5)} a ${weekdayOf(last.to)} ${br(last.to).slice(0, 5)}${until})`;
   if (preset === "month") return `vs. ${last.from.slice(5, 7)}/${last.from.slice(0, 4)}${last.to.slice(8, 10) !== lastDayOfMonth(last.to) ? ` (até dia ${Number(last.to.slice(8, 10))}${until})` : ""}`;
   return `vs. ${br(last.from)} a ${br(last.to)}${until}`;
 }

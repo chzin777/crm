@@ -7,7 +7,7 @@ import {
   Activity, BadgeCheck, BadgeDollarSign, Bell, BellOff, CalendarDays, Check, ChevronLeft, ChevronRight, CreditCard, Expand, Eye, Glasses, Hash, LayoutList, Loader2, MessageCircle, Minimize, Package, Pencil,
   Receipt, RefreshCw, Search, ShoppingBag, Store, Sun, Tags, Target, TrendingUp, Trophy, UserRound, Users, WifiOff, X, Zap, ArrowDownRight, ArrowUpRight, History,
 } from "lucide-react";
-import { clockOf, cutoffGap, formatPct, ordersUntil, yoyChange, yoyLabel, yoyRange } from "@/lib/sales-live/yoy";
+import { clockOf, cutoffGap, formatPct, ordersUntil, weekdayOf, yoyChange, yoyLabel, yoyPairsDetail, yoyRange } from "@/lib/sales-live/yoy";
 import { goalTitle } from "@/lib/sales-goals/network";
 import { EntityDialog } from "@/components/EntityDialog";
 import { useToast } from "@/components/ToastProvider";
@@ -34,6 +34,8 @@ const SOUND_KEY = "crm_vendas_ao_vivo_alerta";
 const GOAL_KEY = "crm_vendas_ao_vivo_meta";
 /** Meta do card de faturamento: origem (Meta Geral ou soma das lojas) e período vêm da API. */
 type LiveGoal = SalesGoal & { source?: "global" | "stores"; label?: string };
+/** Ponto do gráfico de ritmo + o dia pareado do ano passado (valor e "Seg, 24/11/2025" no tooltip). */
+type ChartPoint = HourPoint & { day?: string; lastYear?: number; lastYearLabel?: string };
 const LIME = "#C4D600";
 const PAGE_SIZE = 30;
 const PERIOD_REFRESH_MS = 60_000;
@@ -54,7 +56,7 @@ const PAYMENT_COLORS = ["#002187", LIME, "#F7915E", "#0ea5e9", "#8b5cf6", "#94a3
 const compactMoney = (value: number) => (value >= 1000 ? `R$ ${(value / 1000).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} mil` : formatMoney(value));
 
 /** Comparativo com o mesmo período do ano passado, dentro do card de faturamento (fundo azul-escuro). */
-function YoyCompare({ current, previous, fullDay, period, label, error }: { current: number; previous: number | null; fullDay: number | null; period: PeriodPreset; label: string; error: string }) {
+function YoyCompare({ current, previous, fullDay, period, label, pairs, error }: { current: number; previous: number | null; fullDay: number | null; period: PeriodPreset; label: string; pairs: string; error: string }) {
   const change = previous === null ? null : yoyChange(current, previous);
   const up = change?.direction === "up";
   const down = change?.direction === "down";
@@ -64,7 +66,7 @@ function YoyCompare({ current, previous, fullDay, period, label, error }: { curr
   const fullLabel = period === "today" ? "Dia inteiro" : "Período inteiro";
   const detail = gap ? `${fullLabel} no ano passado: ${formatMoney(fullDay!)} (+${formatMoney(gap)} depois deste horário)` : "";
   return (
-    <div className="mt-2 flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-2xl bg-white/[0.07] px-3 py-2 ring-1 ring-white/10" title={detail ? `${label}\n${detail}` : label}>
+    <div className="mt-2 flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-2xl bg-white/[0.07] px-3 py-2 ring-1 ring-white/10" title={[label, detail, `Dias comparados:\n${pairs}`].filter(Boolean).join("\n")}>
       <div className="min-w-0">
         <p className="flex min-w-0 items-center gap-1 text-[10px] font-medium uppercase tracking-wide text-white/60"><History className="h-3.5 w-3.5 shrink-0" /><span className="truncate">Ano passado · {label}</span></p>
         <p className="mt-0.5 truncate text-sm font-bold tabular-nums text-white">
@@ -212,7 +214,8 @@ function HeroSpark({ data }: { data: HourPoint[] }) {
   );
 }
 
-const HourlyChart = memo(function HourlyChart({ data, currentHour, isDark }: { data: HourPoint[]; currentHour: number; isDark: boolean }) {
+const HourlyChart = memo(function HourlyChart({ data, currentHour, isDark }: { data: ChartPoint[]; currentHour: number; isDark: boolean }) {
+  const withLastYear = data.some((point) => point.lastYearLabel);
   const theme = chartTheme(isDark);
   const bar = isDark ? "#3b5bdb" : "#002187";
   return (
@@ -226,10 +229,17 @@ const HourlyChart = memo(function HourlyChart({ data, currentHour, isDark }: { d
         <XAxis dataKey="label" axisLine={false} tickLine={false} tick={{ fill: theme.tick, fontSize: 11 }} dy={6} interval="preserveStartEnd" />
         <YAxis yAxisId="money" axisLine={false} tickLine={false} tick={{ fill: theme.tick, fontSize: 11 }} width={58} tickFormatter={(value: number) => (value >= 1000 ? `${(value / 1000).toLocaleString("pt-BR", { maximumFractionDigits: 0 })} mil` : String(value))} />
         <YAxis yAxisId="orders" orientation="right" allowDecimals={false} axisLine={false} tickLine={false} tick={{ fill: theme.tick, fontSize: 11 }} width={28} />
-        <Tooltip content={<ChartTooltip format={(item) => (item.dataKey === "revenue" ? formatMoney(Number(item.value ?? 0)) : `${item.value} pedidos`)} />} cursor={{ fill: theme.cursor, radius: 8 }} />
+        <Tooltip
+          content={<ChartTooltip format={(item) => {
+            if (item.dataKey === "lastYear") return `${formatMoney(Number(item.value ?? 0))} · ${(item as { payload?: ChartPoint }).payload?.lastYearLabel ?? ""}`;
+            return item.dataKey === "revenue" ? formatMoney(Number(item.value ?? 0)) : `${item.value} pedidos`;
+          }} />}
+          cursor={{ fill: theme.cursor, radius: 8 }}
+        />
         <Bar yAxisId="money" dataKey="revenue" name="Faturamento" radius={[8, 8, 0, 0]} maxBarSize={34} animationDuration={500}>
           {data.map((point) => <Cell key={point.hour} fill={point.hour === currentHour ? "url(#hour-now)" : "url(#hour-bar)"} />)}
         </Bar>
+        {withLastYear && <Line yAxisId="money" type="monotone" dataKey="lastYear" name="Ano passado" stroke={isDark ? "#94a3b8" : "#64748b"} strokeWidth={2} strokeDasharray="5 4" dot={false} activeDot={{ r: 3 }} animationDuration={600} />}
         <Line yAxisId="orders" type="monotone" dataKey="orders" name="Pedidos" stroke="#F7915E" strokeWidth={2} dot={false} activeDot={{ r: 4, strokeWidth: 2, stroke: isDark ? "#071440" : "#fff" }} animationDuration={600} />
       </ComposedChart>
     </ResponsiveContainer>
@@ -704,17 +714,38 @@ export default function LiveSalesPage() {
   const crm = useMemo(() => crmShare(scoped), [scoped]);
   // Período que termina hoje: o último dia do ano passado só conta até a mesma hora de agora.
   const yoyCutoff = rangeValid && range.to === today ? clockOf(now.toISOString()) : null;
-  const lastYearKpis = useMemo(() => {
+  // Só os dias pareados entram (ex.: semana que cruza o mês busca 24/11 a 02/12, mas usa só os dias de cada par).
+  const lastYearScoped = useMemo(() => {
     if (!lastYear || !lastYearData || lastYearData.key !== lastYearKey) return null;
-    const lyOrders = ordersInStores(ordersUntil(filterOrdersByItems(lastYearData.orders, itemFilter), lastYear.to, yoyCutoff), selectedStores);
-    const lyReturns = filterReturnsByItems(lastYearData.returns, itemFilter).filter((item) => !selectedStores.length || selectedStores.includes(item.store));
-    const kpisUntil = dayKpis(lyOrders, lyReturns);
+    const days = new Set(lastYear.days);
+    const orders = ordersInStores(filterOrdersByItems(lastYearData.orders, itemFilter), selectedStores).filter((order) => days.has(order.day ?? dayOfInstant(order.at)));
+    const returns = filterReturnsByItems(lastYearData.returns, itemFilter).filter((item) => (!selectedStores.length || selectedStores.includes(item.store)) && days.has(item.day));
+    return { orders, returns };
+  }, [lastYear, lastYearData, lastYearKey, itemFilter, selectedStores]);
+  const lastYearKpis = useMemo(() => {
+    if (!lastYear || !lastYearScoped) return null;
+    const kpisUntil = dayKpis(ordersUntil(lastYearScoped.orders, lastYear.lastOfTo, yoyCutoff), lastYearScoped.returns);
     // Fechamento do período inteiro no ano passado (sem o corte "até HH:MM"): detalhe secundário do comparativo.
-    const full = yoyCutoff ? dayKpis(ordersInStores(filterOrdersByItems(lastYearData.orders, itemFilter), selectedStores), lyReturns).revenue : kpisUntil.revenue;
+    const full = yoyCutoff ? dayKpis(lastYearScoped.orders, lastYearScoped.returns).revenue : kpisUntil.revenue;
     return { ...kpisUntil, fullRevenue: full };
-  }, [lastYear, lastYearData, lastYearKey, itemFilter, yoyCutoff, selectedStores]);
+  }, [lastYear, lastYearScoped, yoyCutoff]);
   // Hoje: hora a hora; períodos: dia a dia (destaque no dia de hoje, se estiver no intervalo).
-  const hourly = useMemo<HourPoint[]>(() => (isLive ? hourlySeries(scoped, currentHour) : dailySeries(scoped, rangeFrom, rangeTo)), [isLive, scoped, currentHour, rangeFrom, rangeTo]);
+  // Série "Ano passado": cada barra recebe o dia pareado (mesmo pareamento do card; nunca mistura outro mês).
+  const hourly = useMemo<ChartPoint[]>(() => {
+    const series: ChartPoint[] = isLive ? hourlySeries(scoped, currentHour) : dailySeries(scoped, rangeFrom, rangeTo);
+    if (!lastYear || !lastYearScoped) return series;
+    const tag = (day: string) => `${weekdayOf(day)}, ${day.slice(8, 10)}/${day.slice(5, 7)}/${day.slice(0, 4)}`;
+    if (isLive) {
+      const byHour = new Map(hourlySeries(lastYearScoped.orders).map((point) => [point.hour, point.revenue]));
+      return series.map((point) => ({ ...point, lastYear: byHour.get(point.hour) ?? 0, lastYearLabel: tag(lastYear.lastOfTo) }));
+    }
+    const pairOf = new Map(lastYear.pairs.map((item) => [item.day, item.last]));
+    const byDay = new Map(dailySeries(lastYearScoped.orders, lastYear.from, lastYear.to).map((point) => [point.day, point.revenue]));
+    return series.map((point) => {
+      const last = pairOf.get((point as HourPoint & { day?: string }).day ?? "");
+      return last ? { ...point, lastYear: byDay.get(last) ?? 0, lastYearLabel: tag(last) } : point;
+    });
+  }, [isLive, scoped, currentHour, rangeFrom, rangeTo, lastYear, lastYearScoped]);
   const highlight = isLive ? currentHour : (hourly as (HourPoint & { day?: string })[]).find((point) => point.day === today)?.hour ?? -1;
   const storeRanking = useMemo(() => storeLeaders(allStores), [allStores]);
   const sellerRanking = useMemo(() => sellerLeaders(scoped), [scoped]);
@@ -938,7 +969,7 @@ export default function LiveSalesPage() {
                 <p className="min-w-0 truncate text-[10px] tabular-nums text-white/60">{compactMoney(crm.revenue)} · {crm.orders} ped.</p>
               </div>
             </div>
-            {lastYear && <YoyCompare current={kpis.revenue} previous={lastYearKpis?.revenue ?? null} fullDay={yoyCutoff && lastYearKpis ? lastYearKpis.fullRevenue : null} period={period} label={yoyLabel(period, lastYear, yoyCutoff)} error={lastYearError} />}
+            {lastYear && <YoyCompare current={kpis.revenue} previous={lastYearKpis?.revenue ?? null} fullDay={yoyCutoff && lastYearKpis ? lastYearKpis.fullRevenue : null} period={period} label={yoyLabel(period, { from: lastYear.pairs[0].last, to: lastYear.lastOfTo }, yoyCutoff)} pairs={yoyPairsDetail(lastYear.pairs)} error={lastYearError} />}
           </div>
         </section>
 
