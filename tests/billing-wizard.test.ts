@@ -5,7 +5,7 @@ import {
   campaignPayload, EXAMPLE_VALUES, fitVariables, livePreview, stageDefaults, validateBillingStep, type BillingWizardState, type WizardStage, type WizardTemplate,
 } from "@/lib/billing/wizard";
 
-const summary = (patch: Partial<PlanSummary> = {}): PlanSummary => ({ found: 10, eligible: 6, invalidPhone: 2, duplicate: 1, notReady: 1, amount: 2100, ...patch });
+const summary = (patch: Partial<PlanSummary> = {}): PlanSummary => ({ found: 10, eligible: 6, invalidPhone: 2, duplicate: 1, duplicatePhone: 0, notReady: 1, amount: 2100, ...patch });
 const lembrete: WizardTemplate = { name: "cobranca_lembrete", language: "pt_BR", body: "Olá {{1}}, consta {{2}} vencido em {{3}} na {{4}}.", params: 4 };
 const segunda: WizardTemplate = { name: "cobranca_segunda", language: "pt_BR", body: "{{1}}, seu título {{2}} segue em aberto.", params: 2 };
 const stages: WizardStage[] = [

@@ -98,9 +98,24 @@ export async function billingPipeline(filters: BillingFilters) {
     return { callNumber, daysOverdue: stage.daysOverdue, minIntervalDays: stage.minIntervalDays };
   };
   const sentByCall = await prisma.billingDispatch.groupBy({ by: ["callNumber"], where: { status: { in: [...DELIVERED_LIKE] } }, _count: { _all: true } });
-  const indicators = Object.fromEntries(CALL_NUMBERS.map((callNumber) => [callNumber, stageIndicators(
-    groups, ruleOf(callNumber), now, sentByCall.find((row) => row.callNumber === callNumber)?._count._all ?? 0, (phone) => blocked.invalid.has(phone) || blocked.optOut.has(phone),
-  )]));
+  const indicators = Object.fromEntries(
+    await Promise.all(
+      CALL_NUMBERS.map(async (callNumber) => {
+        const calledPhones = await loadCalledPhones(callNumber);
+        return [
+          callNumber,
+          stageIndicators(
+            groups,
+            ruleOf(callNumber),
+            now,
+            sentByCall.find((row) => row.callNumber === callNumber)?._count._all ?? 0,
+            (phone) => blocked.invalid.has(phone) || blocked.optOut.has(phone),
+            calledPhones
+          ),
+        ] as const;
+      })
+    )
+  );
   const dispatches = await prisma.billingDispatch.findMany({
     where: { status: { in: [...DELIVERED_LIKE] }, oldestDue: { gte: filters.dueFrom, lte: filters.dueTo } },
     select: { cpf: true, customerName: true, storeCode: true, storeName: true, titleIds: true, amount: true, callNumber: true, status: true, sentAt: true },
@@ -197,12 +212,40 @@ async function campaignSetup(input: CampaignInput, audienceOnly = false) {
   return { template, templateName, templateLanguage, variables, rule };
 }
 
+/** Telefones que já receberam ou estão na fila para receber esta chamada (trava estrita por número). */
+export async function loadCalledPhones(callNumber: number): Promise<Set<string>> {
+  const set = new Set<string>();
+  const calls = await prisma.billingPhoneCall.findMany({
+    where: { callNumber },
+    select: { phone: true },
+  });
+  for (const call of calls) {
+    if (call.phone) set.add(call.phone);
+  }
+  const dispatches = await prisma.billingDispatch.findMany({
+    where: {
+      callNumber,
+      status: { in: ["pending", "sending", "sent", "delivered", "read"] },
+      phone: { not: null },
+    },
+    select: { phone: true },
+  });
+  for (const d of dispatches) {
+    if (d.phone) set.add(d.phone);
+  }
+  return set;
+}
+
 async function buildPlan(input: CampaignInput, fresh = false, audienceOnly = false) {
   const setup = await campaignSetup(input, audienceOnly);
   const { groups } = await getCustomers(input.filters, { fresh });
   const blocked = await blockedPhones();
-  const plan = planCampaign(groups, setup.rule, new Date(), { allowSkip: input.allowSkip, isFlagged: (phone) => blocked.invalid.has(phone) })
-    .map((item): PlannedDispatch => (item.status === "eligible" && item.phone && blocked.optOut.has(item.phone)
+  const alreadyCalledPhones = await loadCalledPhones(input.callNumber);
+  const plan = planCampaign(groups, setup.rule, new Date(), {
+    allowSkip: input.allowSkip,
+    isFlagged: (phone) => blocked.invalid.has(phone),
+    alreadyCalledPhones,
+  }).map((item): PlannedDispatch => (item.status === "eligible" && item.phone && blocked.optOut.has(item.phone)
       ? { ...item, status: "ignored_invalid_phone", phone: null, reason: "Cliente descadastrado (SAIR)" }
       : item));
   const stores = await prisma.store.findMany({ select: { number: true, name: true } });
@@ -259,6 +302,25 @@ export async function createCampaign(input: CampaignInput, user: { id: string; n
       await tx.billingDispatch.create({
         data: { ...base, phone: item.phone, titleIds: item.titles.map((title) => title.id), titleRefs: refs(item.titles), amount: item.amount, oldestDue: item.oldestDue, daysLate: item.daysLate, status: "pending", params: [] },
       });
+
+      // Trava atômica no banco por telefone normalizado + chamada (garante unicidade sob concorrência e retries):
+      const wonPhone = await tx.$queryRaw<{ phone: string }[]>`
+        INSERT INTO billing_phone_calls (phone, "callNumber", "dispatchId", "campaignId")
+        VALUES (${item.phone}, ${input.callNumber}, ${id}, ${campaign.id})
+        ON CONFLICT (phone, "callNumber") DO NOTHING
+        RETURNING phone`;
+
+      if (!wonPhone.length) {
+        await tx.billingDispatch.update({
+          where: { id },
+          data: {
+            status: "ignored_duplicate",
+            reason: "skipped_duplicate_phone_call: já recebeu esta chamada neste número",
+          },
+        });
+        return;
+      }
+
       const won = await tx.$queryRaw<{ titleId: string }[]>`
         INSERT INTO billing_title_calls ("titleId", "callNumber", "dispatchId", "campaignId")
         SELECT unnest(${item.titles.map((title) => title.id)}::text[]), ${input.callNumber}, ${id}, ${campaign.id}
@@ -266,6 +328,7 @@ export async function createCampaign(input: CampaignInput, user: { id: string; n
       const wonIds = new Set(won.map((row) => row.titleId));
       const kept = item.titles.filter((title) => wonIds.has(title.id));
       if (!kept.length) {
+        await tx.$executeRaw`DELETE FROM billing_phone_calls WHERE "dispatchId" = ${id}`;
         await tx.billingDispatch.update({ where: { id }, data: { status: "ignored_duplicate", reason: `Já recebeu a ${CALL_LABEL[input.callNumber]} (outra campanha)` } });
         return;
       }
@@ -300,10 +363,11 @@ export async function controlCampaign(id: string, action: "pause" | "resume" | "
   }
 }
 
-/** Libera a trava (título, chamada) de envios que comprovadamente não saíram, para poder tentar de novo. */
+/** Libera as travas (título e telefone) de envios que comprovadamente não saíram, para poder tentar de novo. */
 async function releaseLocks(dispatchIds: string[]) {
   if (!dispatchIds.length) return;
   await prisma.$executeRaw`DELETE FROM billing_title_calls WHERE "dispatchId" = ANY(${dispatchIds}::text[])`;
+  await prisma.$executeRaw`DELETE FROM billing_phone_calls WHERE "dispatchId" = ANY(${dispatchIds}::text[])`;
 }
 
 export async function listCampaigns() {
@@ -323,7 +387,7 @@ let running = false;
 
 /**
  * Fila de envio: pega um pendente por vez com UPDATE condicional (pending → sending), então as duas cores do
- * blue/green nunca enviam o mesmo item. Antes de enviar confere de novo a trava do título.
+ * blue/green nunca enviam o mesmo item. Antes de enviar confere de novo as travas de título e de telefone.
  */
 export async function runBillingQueue() {
   if (running) return;
@@ -336,11 +400,46 @@ export async function runBillingQueue() {
       if (!next) break;
       const claimed = await prisma.billingDispatch.updateMany({ where: { id: next.id, status: "pending" }, data: { status: "sending" } });
       if (claimed.count !== 1) continue;
+
       const locks = await prisma.billingTitleCall.count({ where: { dispatchId: next.id } });
-      if (!locks || !next.phone) {
-        await prisma.billingDispatch.update({ where: { id: next.id }, data: { status: !next.phone ? "ignored_invalid_phone" : "ignored_duplicate", reason: !next.phone ? "invalid_phone" : "Trava do título não encontrada" } });
+      const phoneLock = next.phone
+        ? await prisma.billingPhoneCall.findFirst({ where: { dispatchId: next.id, phone: next.phone, callNumber: next.callNumber } })
+        : null;
+
+      if (!locks || !phoneLock || !next.phone) {
+        await prisma.billingDispatch.update({
+          where: { id: next.id },
+          data: {
+            status: !next.phone ? "ignored_invalid_phone" : "ignored_duplicate",
+            reason: !next.phone ? "invalid_phone" : !phoneLock ? "skipped_duplicate_phone_call: já recebeu esta chamada neste número" : "Trava do título não encontrada",
+          },
+        });
+        if (phoneLock) await releaseLocks([next.id]);
         continue;
       }
+
+      // Verificação de segurança: algum outro envio com o mesmo telefone e chamada já foi concluído com sucesso?
+      const priorSent = await prisma.billingDispatch.findFirst({
+        where: {
+          phone: next.phone,
+          callNumber: next.callNumber,
+          status: { in: ["sent", "delivered", "read"] },
+          id: { not: next.id },
+        },
+        select: { id: true },
+      });
+      if (priorSent) {
+        await prisma.billingDispatch.update({
+          where: { id: next.id },
+          data: {
+            status: "ignored_duplicate",
+            reason: "skipped_duplicate_phone_call: já recebeu esta chamada neste número",
+          },
+        });
+        await releaseLocks([next.id]);
+        continue;
+      }
+
       try {
         const params = Array.isArray(next.params) ? next.params.map(String) : [];
         const result = await sendTemplate(next.phone, next.campaign.templateName, next.campaign.templateLanguage, params);

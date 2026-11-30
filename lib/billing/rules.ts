@@ -38,6 +38,14 @@ const DDDS = new Set([
 export type PhoneCheck = { ok: true; phone: string } | { ok: false; reason: string };
 
 /**
+ * Normaliza qualquer telefone para formato canônico numérico (55 + DDD + 9 dígitos), ou null se inválido.
+ */
+export function normalizeBillingPhone(raw: string | null | undefined): string | null {
+  const check = checkBillingPhone(raw);
+  return check.ok ? check.phone : null;
+}
+
+/**
  * Celular brasileiro apto para WhatsApp, em E.164 sem "+" (55 + DDD + 9 dígitos). Recusa vazio, tamanho errado,
  * DDD inexistente, fixo (sem WhatsApp), sequências (99999999, 12345678) e número marcado como sem WhatsApp.
  */
@@ -237,31 +245,98 @@ export type PlannedDispatch = {
 /**
  * Plano da campanha por cliente: telefone inválido nunca entra na fila (motivo invalid_phone); cliente sem título
  * apto fica como duplicado (já recebeu esta chamada) ou fora da régua (atraso/ordem/intervalo).
+ * Trava estrita por telefone: o mesmo número nunca é enfileirado 2 vezes para a mesma chamada (mesmo em títulos/CPFs diferentes).
  */
-export function planCampaign(groups: CustomerGroup[], rule: StageRule, now: Date, options: { allowSkip?: boolean; isFlagged?: (phone: string) => boolean } = {}): PlannedDispatch[] {
-  return groups.map((group) => {
-    const verdicts = group.titles.map((title) => ({ title, verdict: titleEligibility(title, rule, now, options.allowSkip) }));
+export function planCampaign(
+  groups: CustomerGroup[] | Receivable[],
+  rule: StageRule | CallNumber,
+  now?: Date,
+  options: {
+    allowSkip?: boolean;
+    isFlagged?: (phone: string) => boolean;
+    alreadyCalledPhones?: Set<string>;
+  } | undefined = {},
+  alreadyCalledPhonesLegacy?: Set<string>
+): PlannedDispatch[] {
+  const seenPhonesInPlan = new Set<string>();
+  let normalizedRule: StageRule;
+  let normalizedOptions = options ?? {};
+  let normalizedGroups: CustomerGroup[];
+  let normalizedNow = now ?? new Date();
+
+  if (typeof rule === "number") {
+    normalizedRule = { callNumber: rule, daysOverdue: rule === 1 ? 1 : 0, minIntervalDays: rule === 2 ? 7 : 0 };
+    normalizedOptions = { ...normalizedOptions, allowSkip: rule === 2, alreadyCalledPhones: alreadyCalledPhonesLegacy ?? normalizedOptions.alreadyCalledPhones };
+  } else {
+    normalizedRule = rule;
+  }
+
+  if (groups.length && "titles" in groups[0]) {
+    normalizedGroups = groups as CustomerGroup[];
+  } else {
+    const receivables = groups as Receivable[];
+    const today = normalizedNow.toISOString().slice(0, 10);
+    normalizedGroups = groupCustomers(
+      receivables,
+      { dueFrom: "1900-01-01", dueTo: "9999-12-31", stage: "any", stores: [] },
+      today,
+      () => undefined
+    );
+  }
+
+  return normalizedGroups.map((group) => {
+    const verdicts = group.titles.map((title) => ({ title, verdict: titleEligibility(title, normalizedRule, normalizedNow, normalizedOptions.allowSkip) }));
     const eligible = verdicts.filter((item) => item.verdict === true).map((item) => item.title);
     const base = { group, titles: eligible, amount: Math.round(eligible.reduce((sum, title) => sum + title.amount, 0) * 100) / 100, oldestDue: eligible[0]?.due ?? null, daysLate: eligible.length ? Math.max(...eligible.map((title) => title.daysLate)) : group.daysLate };
     if (!eligible.length) {
       const duplicate = verdicts.every((item) => item.verdict === "duplicate");
-      return { ...base, phone: null, status: duplicate ? "ignored_duplicate" : "ignored_not_ready", reason: duplicate ? `Já recebeu a ${CALL_LABEL[rule.callNumber]}` : rule.callNumber === 2 ? "Aguardando prazo da 1ª chamada ou atraso mínimo" : "Atraso abaixo do mínimo da régua" } as PlannedDispatch;
+      return { ...base, phone: null, status: duplicate ? "ignored_duplicate" : "ignored_not_ready", reason: duplicate ? `Já recebeu a ${CALL_LABEL[normalizedRule.callNumber]}` : normalizedRule.callNumber === 2 ? "Aguardando prazo da 1ª chamada ou atraso mínimo" : "Atraso abaixo do mínimo da régua" } as PlannedDispatch;
     }
-    const phone = pickBillingPhone(group.mobile, group.phone, options.isFlagged);
+    const phone = pickBillingPhone(group.mobile, group.phone, normalizedOptions.isFlagged);
     if (!phone.ok) return { ...base, phone: null, status: "ignored_invalid_phone", reason: `invalid_phone: ${phone.reason}` } as PlannedDispatch;
-    return { ...base, phone: phone.phone, status: "eligible", reason: null } as PlannedDispatch;
+
+    const normalizedPhone = phone.phone;
+
+    // Trava anti-duplicidade estrita por telefone canônico + chamada:
+    if (normalizedOptions.alreadyCalledPhones?.has(normalizedPhone) || seenPhonesInPlan.has(normalizedPhone)) {
+      return {
+        ...base,
+        phone: normalizedPhone,
+        status: "ignored_duplicate",
+        reason: "skipped_duplicate_phone_call: já recebeu esta chamada neste número",
+      } as PlannedDispatch;
+    }
+
+    seenPhonesInPlan.add(normalizedPhone);
+    return { ...base, phone: normalizedPhone, status: "eligible", reason: null } as PlannedDispatch;
   });
 }
 
-export type PlanSummary = { found: number; eligible: number; invalidPhone: number; duplicate: number; notReady: number; amount: number };
+export type PlanSummary = {
+  found: number;
+  eligible: number;
+  invalidPhone: number;
+  duplicate: number;
+  duplicatePhone: number;
+  notReady: number;
+  amount: number;
+};
 
 export function summarizePlan(plan: PlannedDispatch[]): PlanSummary {
   const count = (status: PlanStatus) => plan.filter((item) => item.status === status).length;
+  const duplicatePhone = plan.filter(
+    (item) =>
+      item.status === "ignored_duplicate" &&
+      typeof item.reason === "string" &&
+      (item.reason.includes("skipped_duplicate_phone_call") || item.reason.includes("neste número"))
+  ).length;
+
   return {
     found: plan.length,
     eligible: count("eligible"),
     invalidPhone: count("ignored_invalid_phone"),
     duplicate: count("ignored_duplicate"),
+    duplicatePhone,
     notReady: count("ignored_not_ready"),
     amount: Math.round(plan.filter((item) => item.status === "eligible").reduce((sum, item) => sum + item.amount, 0) * 100) / 100,
   };

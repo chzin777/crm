@@ -20,6 +20,13 @@ type Template = { name: string; language: string; category: string; body: string
 type Indicators = PlanSummary & { dispatched: number };
 type Column = { id: PipelineStageId; title: string; hint: string; customers: number; titles: number; amount: number; cards: PipelineCard[] };
 type PipelineData = { stages: Stage[]; indicators: Record<string, Indicators>; columns: Column[]; criticalDays: number; stores: { code: string; name: string }[] };
+type ReguaTab = "regua" | "chamadas" | "timeline";
+
+const REGUA_TABS: { id: ReguaTab; label: string; description: string }[] = [
+  { id: "regua", label: "Régua", description: "Regras e gatilhos de cobrança" },
+  { id: "chamadas", label: "Chamadas", description: "Modelos e mensagens das etapas" },
+  { id: "timeline", label: "Timeline", description: "Andamento operacional e pipeline" },
+];
 
 const SAMPLE: Record<TemplateVariable, string> = {
   nome: "Maria", nome_completo: "Maria Souza", loja: "Óticas Brasil Centro", valor: "R$ 334,00", vencimento: "29/11/2026", dias_atraso: "12", referencia: "936/6", parcelas: "1",
@@ -41,6 +48,7 @@ export default function ReguaPage() {
   const [pipeline, setPipeline] = useState<PipelineData | null>(null);
   const [pipelineLoading, setPipelineLoading] = useState(false);
   const [pipelineError, setPipelineError] = useState("");
+  const [activeTab, setActiveTab] = useState<ReguaTab>("regua");
 
   const loadPipeline = useCallback(async (next: FilterState) => {
     setPipelineLoading(true);
@@ -100,13 +108,35 @@ export default function ReguaPage() {
   return (
     <main className="min-w-0 space-y-6 px-0 pb-6 pt-1 sm:p-8">
       <PageHeader title="Régua de Cobrança" description="Linha do tempo das chamadas (modelo aprovado na Meta, fora da janela de 24 h) e o pipeline dos clientes em cada etapa.">
-        <FilterToggle open={showFilters} onClick={() => setShowFilters((open) => !open)} />
-        <button type="button" className={ghostButton} disabled={pipelineLoading} onClick={() => void loadPipeline(applied)}>
-          <RefreshCw className={`h-3.5 w-3.5 ${pipelineLoading ? "animate-spin" : ""}`} />Atualizar
-        </button>
+        {activeTab === "timeline" && (
+          <>
+            <FilterToggle open={showFilters} onClick={() => setShowFilters((open) => !open)} />
+            <button type="button" className={ghostButton} disabled={pipelineLoading} onClick={() => void loadPipeline(applied)}>
+              <RefreshCw className={`h-3.5 w-3.5 ${pipelineLoading ? "animate-spin" : ""}`} />Atualizar
+            </button>
+          </>
+        )}
       </PageHeader>
 
-      {showFilters && (
+      <nav aria-label="Seções da régua de cobrança" className="grid min-w-0 grid-cols-3 gap-1 rounded-xl border border-slate-200 bg-slate-50 p-1 dark:border-slate-800 dark:bg-white/[0.03]" role="tablist">
+        {REGUA_TABS.map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            role="tab"
+            id={`regua-tab-${tab.id}`}
+            aria-controls={`regua-panel-${tab.id}`}
+            aria-selected={activeTab === tab.id}
+            onClick={() => setActiveTab(tab.id)}
+            className={`min-w-0 cursor-pointer rounded-lg px-2 py-2 text-center text-xs font-bold transition-colors sm:px-3 ${activeTab === tab.id ? "bg-[#051647] text-white shadow-sm dark:bg-[#C4D600] dark:text-[#051647]" : "text-slate-600 hover:bg-white hover:text-[#051647] dark:text-slate-300 dark:hover:bg-white/5 dark:hover:text-white"}`}
+          >
+            <span className="block">{tab.label}</span>
+            <span className={`mt-0.5 hidden truncate text-[10px] sm:block ${activeTab === tab.id ? "text-white/70 dark:text-[#051647]/70" : "text-slate-400"}`}>{tab.description}</span>
+          </button>
+        ))}
+      </nav>
+
+      {showFilters && activeTab === "timeline" && (
         <section className={`${cardClass} space-y-3`}>
           <BillingFiltersForm value={filters} onChange={setFilters} stores={pipeline?.stores ?? []} showSearch={false} />
           <div className="flex flex-wrap justify-end gap-2">
@@ -116,50 +146,98 @@ export default function ReguaPage() {
         </section>
       )}
 
-      <section aria-label="Linha do tempo da régua" className="min-w-0 space-y-3">
-        <div className="flex min-w-0 items-center justify-between gap-2">
-          <h2 className="flex items-center gap-2 text-sm font-bold text-[#051647] dark:text-white"><CalendarClock className="h-4 w-4 text-[#002187] dark:text-[#C4D600]" />Linha do tempo</h2>
-          <p className="hidden text-[11px] text-slate-500 sm:block dark:text-slate-400">Cada título recebe cada chamada uma única vez; números inválidos nunca entram na fila.</p>
-        </div>
-        {warnings.map((warning) => (
-          <p key={warning} role="status" className="flex items-start gap-2 rounded-lg border border-[#F7915E]/40 bg-[#F7915E]/10 px-3 py-2 text-xs text-[#9a3d12] dark:text-[#F7915E]"><TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />{warning}</p>
-        ))}
-        {!stages ? (
-          <div className="flex justify-center py-16"><LoadingSpinner label="Carregando régua" /></div>
-        ) : (
-          // Celular: vertical com a linha à esquerda. Desktop: horizontal, marcos conectados por uma linha.
-          <ol className="relative grid min-w-0 gap-4 border-l-2 border-dashed border-slate-200 pl-4 lg:grid-flow-col lg:auto-cols-fr lg:border-l-0 lg:pl-0 dark:border-white/10">
-            <span aria-hidden className="absolute left-0 right-0 top-[18px] hidden border-t-2 border-dashed border-slate-200 lg:block dark:border-white/10" />
-            {timeline.map((mark) => (
-              <li key={mark.kind === "due" ? "due" : `call-${mark.stage!.callNumber}`} className={`relative min-w-0 ${mark.kind === "due" ? "lg:max-w-[180px]" : ""}`}>
-                <span aria-hidden className={`absolute -left-[23px] top-3 h-3 w-3 rounded-full ring-4 ring-white lg:static lg:mb-3 lg:block lg:h-4 lg:w-4 dark:ring-[#051647] ${mark.kind === "due" ? "bg-[#F7915E]" : mark.stage!.isActive ? "bg-[#C4D600]" : "bg-slate-300 dark:bg-slate-600"}`} />
-                {mark.kind === "due" ? (
-                  <div className={`${cardClass} p-3`}>
-                    <p className="flex items-center gap-1.5 text-xs font-bold text-[#051647] dark:text-white"><Flag className="h-3.5 w-3.5 text-[#F7915E]" />Vencimento</p>
-                    <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">Dia 0 do título. Antes dele: lembrete; depois: cobrança.</p>
-                  </div>
-                ) : (
-                  <StageCard
-                    stage={mark.stage as Stage}
-                    effectiveDay={mark.day}
-                    templates={templates}
-                    templatesError={templatesError}
-                    canEdit={canEdit}
-                    saving={saving === mark.stage!.callNumber}
-                    indicators={pipeline?.indicators[String(mark.stage!.callNumber)] ?? null}
-                    loadingIndicators={pipelineLoading}
-                    campaignHref={canSend ? `/financeiro/campanhas?nova=1&call=${mark.stage!.callNumber}&${scope}` : null}
-                    onChange={(patch) => update(mark.stage!.callNumber, patch)}
-                    onSave={() => void save(stages.find((item) => item.callNumber === mark.stage!.callNumber)!)}
-                  />
-                )}
-              </li>
-            ))}
-          </ol>
-        )}
-      </section>
+      {activeTab === "regua" && (
+        <section role="tabpanel" id="regua-panel-regua" aria-labelledby="regua-tab-regua" aria-label="Configuração da régua" className="min-w-0 space-y-4">
+          <div className="flex min-w-0 items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-bold text-[#051647] dark:text-white">Configuração geral das regras</h2>
+              <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">Defina os gatilhos, intervalos e etapas ativos.</p>
+            </div>
+          </div>
+          {warnings.map((warning) => (
+            <p key={warning} role="status" className="flex items-start gap-2 rounded-lg border border-[#F7915E]/40 bg-[#F7915E]/10 px-3 py-2 text-xs text-[#9a3d12] dark:text-[#F7915E]"><TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />{warning}</p>
+          ))}
+          {!stages ? (
+            <div className="flex justify-center py-16"><LoadingSpinner label="Carregando régua" /></div>
+          ) : (
+            <div className="grid min-w-0 gap-3 lg:grid-cols-2">
+              {stages.map((stage) => (
+                <RuleCard
+                  key={stage.callNumber}
+                  stage={stage}
+                  effectiveDay={timeline.find((mark) => mark.kind === "call" && mark.stage?.callNumber === stage.callNumber)?.day ?? stage.daysOverdue}
+                  canEdit={canEdit}
+                  saving={saving === stage.callNumber}
+                  onChange={(patch) => update(stage.callNumber, patch)}
+                  onSave={() => void save(stage)}
+                />
+              ))}
+            </div>
+          )}
+        </section>
+      )}
 
-      <section aria-label="Pipeline de cobrança" className="min-w-0 space-y-3">
+      {activeTab === "chamadas" && (
+        <section role="tabpanel" id="regua-panel-chamadas" aria-labelledby="regua-tab-chamadas" aria-label="Templates das chamadas" className="min-w-0 space-y-4">
+          <div>
+            <h2 className="text-sm font-bold text-[#051647] dark:text-white">Chamadas e mensagens aprovadas</h2>
+            <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">Configure o template Meta, as variáveis e a pré-visualização de cada etapa.</p>
+          </div>
+          {!stages ? (
+            <div className="flex justify-center py-16"><LoadingSpinner label="Carregando chamadas" /></div>
+          ) : (
+            <div className="grid min-w-0 gap-3 lg:grid-cols-2">
+              {stages.map((stage) => (
+                <CallCard
+                  key={stage.callNumber}
+                  stage={stage}
+                  templates={templates}
+                  templatesError={templatesError}
+                  canEdit={canEdit}
+                  saving={saving === stage.callNumber}
+                  campaignHref={canSend ? `/financeiro/campanhas?nova=1&call=${stage.callNumber}&${scope}` : null}
+                  onChange={(patch) => update(stage.callNumber, patch)}
+                  onSave={() => void save(stage)}
+                />
+              ))}
+            </div>
+          )}
+        </section>
+      )}
+
+      {activeTab === "timeline" && (
+        <section role="tabpanel" id="regua-panel-timeline" aria-labelledby="regua-tab-timeline" aria-label="Timeline e pipeline" className="min-w-0 space-y-6">
+          <section aria-label="Linha do tempo da régua" className="min-w-0 space-y-3">
+            <div className="flex min-w-0 items-center justify-between gap-2">
+              <h2 className="flex items-center gap-2 text-sm font-bold text-[#051647] dark:text-white"><CalendarClock className="h-4 w-4 text-[#002187] dark:text-[#C4D600]" />Linha do tempo</h2>
+              <p className="hidden text-[11px] text-slate-500 sm:block dark:text-slate-400">Cada título recebe cada chamada uma única vez; números inválidos nunca entram na fila.</p>
+            </div>
+            {warnings.map((warning) => (
+              <p key={warning} role="status" className="flex items-start gap-2 rounded-lg border border-[#F7915E]/40 bg-[#F7915E]/10 px-3 py-2 text-xs text-[#9a3d12] dark:text-[#F7915E]"><TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />{warning}</p>
+            ))}
+            {!stages ? (
+              <div className="flex justify-center py-16"><LoadingSpinner label="Carregando régua" /></div>
+            ) : (
+              <ol className="relative grid min-w-0 gap-4 border-l-2 border-dashed border-slate-200 pl-4 lg:grid-flow-col lg:auto-cols-fr lg:border-l-0 lg:pl-0 dark:border-white/10">
+                <span aria-hidden className="absolute left-0 right-0 top-[18px] hidden border-t-2 border-dashed border-slate-200 lg:block dark:border-white/10" />
+                {timeline.map((mark) => (
+                  <li key={mark.kind === "due" ? "due" : `call-${mark.stage!.callNumber}`} className={`relative min-w-0 ${mark.kind === "due" ? "lg:max-w-[180px]" : ""}`}>
+                    <span aria-hidden className={`absolute -left-[23px] top-3 h-3 w-3 rounded-full ring-4 ring-white lg:static lg:mb-3 lg:block lg:h-4 lg:w-4 dark:ring-[#051647] ${mark.kind === "due" ? "bg-[#F7915E]" : mark.stage!.isActive ? "bg-[#C4D600]" : "bg-slate-300 dark:bg-slate-600"}`} />
+                    {mark.kind === "due" ? (
+                      <div className={`${cardClass} p-3`}>
+                        <p className="flex items-center gap-1.5 text-xs font-bold text-[#051647] dark:text-white"><Flag className="h-3.5 w-3.5 text-[#F7915E]" />Vencimento</p>
+                        <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">Dia 0 do título. Antes dele: lembrete; depois: cobrança.</p>
+                      </div>
+                    ) : (
+                      <TimelineStage stage={mark.stage as Stage} effectiveDay={mark.day} indicators={pipeline?.indicators[String(mark.stage!.callNumber)] ?? null} loadingIndicators={pipelineLoading} campaignHref={canSend ? `/financeiro/campanhas?nova=1&call=${mark.stage!.callNumber}&${scope}` : null} />
+                    )}
+                  </li>
+                ))}
+              </ol>
+            )}
+          </section>
+
+          <section aria-label="Pipeline de cobrança" className="min-w-0 space-y-3">
         <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
           <h2 className="flex items-center gap-2 text-sm font-bold text-[#051647] dark:text-white"><Users className="h-4 w-4 text-[#002187] dark:text-[#C4D600]" />Pipeline de cobrança</h2>
           {pipeline && (
@@ -188,6 +266,8 @@ export default function ReguaPage() {
           saíram do aberto no VMSet (pagos ou baixados). Os envios são feitos em <strong>Campanhas de Cobrança</strong>.
         </p>
       </div>
+        </section>
+      )}
     </main>
   );
 }
@@ -249,46 +329,25 @@ function PipelineColumn({ column, criticalDays, scope, canSend }: { column: Colu
   );
 }
 
-function StageCard({ stage, effectiveDay, templates, templatesError, canEdit, saving, indicators, loadingIndicators, campaignHref, onChange, onSave }: {
-  stage: Stage; effectiveDay: number; templates: Template[]; templatesError: string; canEdit: boolean; saving: boolean; indicators: Indicators | null; loadingIndicators: boolean;
-  campaignHref: string | null; onChange: (patch: Partial<Stage>) => void; onSave: () => void;
+function RuleCard({ stage, effectiveDay, canEdit, saving, onChange, onSave }: {
+  stage: Stage; effectiveDay: number; canEdit: boolean; saving: boolean; onChange: (patch: Partial<Stage>) => void; onSave: () => void;
 }) {
-  const template = templates.find((item) => item.name === stage.templateName && item.language === stage.templateLanguage) ?? null;
-  const preview = useMemo(() => (template ? fillTemplate(template.body, stage.variables.map((key) => SAMPLE[key])) : ""), [template, stage.variables]);
   const before = stage.daysOverdue < 0;
-
-  function pickTemplate(value: string) {
-    const [name, language] = value.split("|");
-    const next = templates.find((item) => item.name === name && item.language === language);
-    if (!next) return onChange({ templateName: null });
-    const variables = Array.from({ length: next.params }, (_, index) => stage.variables[index] ?? TEMPLATE_VARIABLES[index % TEMPLATE_VARIABLES.length].key);
-    onChange({ templateName: next.name, templateLanguage: next.language, variables });
-  }
   const setTrigger = (direction: "before" | "after", days: number) => onChange({ daysOverdue: direction === "before" ? -Math.min(30, Math.abs(days)) : Math.abs(days) });
-
   return (
-    <section className={`${cardClass} flex h-full min-w-0 flex-col gap-3`}>
+    <section className={`${cardClass} flex min-w-0 flex-col gap-4`} aria-label={`Regras da ${stage.name}`}>
       <header className="flex min-w-0 items-start justify-between gap-3">
         <div className="flex min-w-0 items-center gap-2">
           <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#051647] text-sm font-bold text-[#C4D600]">{stage.callNumber}ª</span>
           <div className="min-w-0">
             <input aria-label="Nome da etapa" disabled={!canEdit} value={stage.name} maxLength={60} onChange={(event) => onChange({ name: event.target.value })} className="w-full min-w-0 truncate rounded-md bg-transparent text-base font-bold text-slate-900 outline-none focus:bg-slate-50 dark:text-white dark:focus:bg-white/5" />
-            <p className="truncate text-[11px] text-slate-500 dark:text-slate-400">{triggerLabel(stage.daysOverdue)}{stage.callNumber === 2 && effectiveDay !== stage.daysOverdue ? ` · na prática a partir do dia ${effectiveDay}` : ""}</p>
+            <p className="text-[11px] text-slate-500 dark:text-slate-400">{triggerLabel(stage.daysOverdue)}{stage.callNumber === 2 && effectiveDay !== stage.daysOverdue ? ` · efetivo no dia ${effectiveDay}` : ""}</p>
           </div>
         </div>
         <label className="inline-flex shrink-0 cursor-pointer items-center gap-2 text-xs font-semibold text-slate-600 dark:text-slate-300">
-          <input type="checkbox" className="h-4 w-4 cursor-pointer accent-[#002187]" checked={stage.isActive} disabled={!canEdit} onChange={(event) => onChange({ isActive: event.target.checked })} />
-          Ativa
+          <input type="checkbox" className="h-4 w-4 cursor-pointer accent-[#002187]" checked={stage.isActive} disabled={!canEdit} onChange={(event) => onChange({ isActive: event.target.checked })} />Ativa
         </label>
       </header>
-
-      <div className="grid min-w-0 grid-cols-2 gap-2 sm:grid-cols-4">
-        <Indicator icon={CheckCircle2} label="Aptos hoje" value={indicators?.eligible} tone="good" loading={loadingIndicators} />
-        <Indicator icon={Send} label="Já disparados" value={indicators?.dispatched} loading={loadingIndicators} />
-        <Indicator icon={PhoneOff} label="Nº inválido" value={indicators?.invalidPhone} tone="warn" loading={loadingIndicators} />
-        <Indicator icon={Copy} label="Já receberam" value={indicators?.duplicate} tone="warn" loading={loadingIndicators} />
-      </div>
-
       <fieldset disabled={!canEdit} className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
         <div className={labelClass}>Gatilho
           <div className="mt-1 flex min-w-0 gap-1.5">
@@ -304,9 +363,37 @@ function StageCard({ stage, effectiveDay, templates, templatesError, canEdit, sa
             <input inputMode="numeric" className={`${inputClass} mt-1`} value={String(stage.minIntervalDays)} onChange={(event) => onChange({ minIntervalDays: Number(event.target.value.replace(/\D/g, "") || 0) })} />
           </label>
         ) : (
-          <div className="flex min-w-0 items-end text-[11px] text-slate-500 dark:text-slate-400"><CalendarClock className="mr-1.5 h-3.5 w-3.5 shrink-0" />Primeira etapa: sem intervalo anterior</div>
+          <div className="flex min-w-0 items-end rounded-lg bg-slate-50 px-3 py-2 text-[11px] text-slate-500 dark:bg-white/5 dark:text-slate-400"><CalendarClock className="mr-1.5 h-3.5 w-3.5 shrink-0" />Primeira etapa: sem intervalo anterior</div>
         )}
-        <label className={`${labelClass} sm:col-span-2`}>Modelo aprovado (Meta)
+      </fieldset>
+      <div className="mt-auto flex justify-end">
+        {canEdit && <button type="button" className={primaryButton} disabled={saving} onClick={onSave}>{saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}Salvar regra</button>}
+      </div>
+    </section>
+  );
+}
+
+function CallCard({ stage, templates, templatesError, canEdit, saving, campaignHref, onChange, onSave }: {
+  stage: Stage; templates: Template[]; templatesError: string; canEdit: boolean; saving: boolean; campaignHref: string | null;
+  onChange: (patch: Partial<Stage>) => void; onSave: () => void;
+}) {
+  const template = templates.find((item) => item.name === stage.templateName && item.language === stage.templateLanguage) ?? null;
+  const preview = useMemo(() => (template ? fillTemplate(template.body, stage.variables.map((key) => SAMPLE[key])) : ""), [template, stage.variables]);
+  function pickTemplate(value: string) {
+    const [name, language] = value.split("|");
+    const next = templates.find((item) => item.name === name && item.language === language);
+    if (!next) return onChange({ templateName: null });
+    const variables = Array.from({ length: next.params }, (_, index) => stage.variables[index] ?? TEMPLATE_VARIABLES[index % TEMPLATE_VARIABLES.length].key);
+    onChange({ templateName: next.name, templateLanguage: next.language, variables });
+  }
+  return (
+    <section className={`${cardClass} flex min-w-0 flex-col gap-3`} aria-label={`Template da ${stage.name}`}>
+      <header className="flex min-w-0 items-center gap-2">
+        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[#051647] text-sm font-bold text-[#C4D600]">{stage.callNumber}ª</span>
+        <div className="min-w-0"><h3 className="truncate text-base font-bold text-slate-900 dark:text-white">{stage.name}</h3><p className="text-[11px] text-slate-500 dark:text-slate-400">Chamada fora da janela de 24 horas</p></div>
+      </header>
+      <fieldset disabled={!canEdit} className="grid min-w-0 gap-3">
+        <label className={labelClass}>Modelo aprovado (Meta)
           <select className={`${inputClass} mt-1 cursor-pointer`} value={stage.templateName ? `${stage.templateName}|${stage.templateLanguage}` : ""} onChange={(event) => pickTemplate(event.target.value)}>
             <option value="">Selecione um modelo</option>
             {stage.templateName && !template && <option value={`${stage.templateName}|${stage.templateLanguage}`}>{stage.templateName} (não aprovado / indisponível)</option>}
@@ -314,36 +401,47 @@ function StageCard({ stage, effectiveDay, templates, templatesError, canEdit, sa
           </select>
           {templatesError && <span className="mt-1 block normal-case tracking-normal text-red-600">{templatesError}</span>}
         </label>
+        {template && (
+          <>
+            <div className="grid min-w-0 grid-cols-1 gap-2">
+              {stage.variables.map((key, index) => (
+                <label key={index} className="flex min-w-0 items-center gap-2 text-xs text-slate-600 dark:text-slate-300">
+                  <span className="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] dark:bg-white/10">{`{{${index + 1}}}`}</span>
+                  <ArrowRight className="h-3 w-3 shrink-0 text-slate-400" />
+                  <select aria-label={`Variável ${index + 1}`} className={`${inputClass} cursor-pointer`} value={key} onChange={(event) => onChange({ variables: stage.variables.map((item, position) => (position === index ? event.target.value as TemplateVariable : item)) })}>
+                    {TEMPLATE_VARIABLES.map((variable) => <option key={variable.key} value={variable.key}>{variable.label}</option>)}
+                  </select>
+                </label>
+              ))}
+            </div>
+            <div className="min-w-0 rounded-xl bg-[#e7f6d9] p-3 text-xs leading-relaxed text-slate-800 dark:bg-white/5 dark:text-slate-200"><p className="whitespace-pre-wrap break-words">{preview}</p></div>
+          </>
+        )}
       </fieldset>
-
-      {template && (
-        <details className="group min-w-0 rounded-xl border border-slate-200 px-3 py-2 dark:border-slate-700">
-          <summary className="cursor-pointer list-none text-[11px] font-semibold text-slate-600 marker:hidden dark:text-slate-300">Variáveis e prévia da mensagem</summary>
-          <fieldset disabled={!canEdit} className="mt-2 grid min-w-0 grid-cols-1 gap-2">
-            {stage.variables.map((key, index) => (
-              <label key={index} className="flex min-w-0 items-center gap-2 text-xs text-slate-600 dark:text-slate-300">
-                <span className="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] dark:bg-white/10">{`{{${index + 1}}}`}</span>
-                <ArrowRight className="h-3 w-3 shrink-0 text-slate-400" />
-                <select className={`${inputClass} cursor-pointer`} value={key} onChange={(event) => onChange({ variables: stage.variables.map((item, position) => (position === index ? event.target.value as TemplateVariable : item)) })}>
-                  {TEMPLATE_VARIABLES.map((variable) => <option key={variable.key} value={variable.key}>{variable.label}</option>)}
-                </select>
-              </label>
-            ))}
-          </fieldset>
-          <div className="mt-2 min-w-0 rounded-xl bg-[#e7f6d9] p-3 text-xs leading-relaxed text-slate-800 dark:bg-white/5 dark:text-slate-200">
-            <p className="whitespace-pre-wrap break-words">{preview}</p>
-          </div>
-        </details>
-      )}
-
       <div className="mt-auto flex flex-wrap justify-end gap-2 pt-1">
         {campaignHref && <Link href={campaignHref} className={ghostButton}><Send className="h-3.5 w-3.5" />Abrir campanha</Link>}
-        {canEdit && (
-          <button type="button" className={primaryButton} disabled={saving} onClick={onSave}>
-            {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}Salvar
-          </button>
-        )}
+        {canEdit && <button type="button" className={primaryButton} disabled={saving} onClick={onSave}>{saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}Salvar chamada</button>}
       </div>
+    </section>
+  );
+}
+
+function TimelineStage({ stage, effectiveDay, indicators, loadingIndicators, campaignHref }: {
+  stage: Stage; effectiveDay: number; indicators: Indicators | null; loadingIndicators: boolean; campaignHref: string | null;
+}) {
+  return (
+    <section className={`${cardClass} flex h-full min-w-0 flex-col gap-3`}>
+      <header>
+        <h3 className="text-base font-bold text-slate-900 dark:text-white">{stage.name}</h3>
+        <p className="text-[11px] text-slate-500 dark:text-slate-400">{triggerLabel(stage.daysOverdue)}{stage.callNumber === 2 && effectiveDay !== stage.daysOverdue ? ` · efetivo no dia ${effectiveDay}` : ""}</p>
+      </header>
+      <div className="grid min-w-0 grid-cols-2 gap-2">
+        <Indicator icon={CheckCircle2} label="Aptos hoje" value={indicators?.eligible} tone="good" loading={loadingIndicators} />
+        <Indicator icon={Send} label="Já disparados" value={indicators?.dispatched} loading={loadingIndicators} />
+        <Indicator icon={PhoneOff} label="Nº inválido" value={indicators?.invalidPhone} tone="warn" loading={loadingIndicators} />
+        <Indicator icon={Copy} label="Já receberam" value={indicators?.duplicate} tone="warn" loading={loadingIndicators} />
+      </div>
+      {campaignHref && <Link href={campaignHref} className={`${ghostButton} mt-auto self-end`}><Send className="h-3.5 w-3.5" />Abrir campanha</Link>}
     </section>
   );
 }

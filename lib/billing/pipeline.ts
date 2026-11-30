@@ -151,8 +151,15 @@ export function regularizedFromDispatches(dispatches: DispatchRecord[], openTitl
 }
 
 /** Indicadores da etapa na régua: aptos hoje, bloqueados (número inválido / já receberam) e já disparados. */
-export function stageIndicators(groups: CustomerGroup[], rule: StageRule, now: Date, dispatched: number, isFlagged: (phone: string) => boolean = () => false): PlanSummary & { dispatched: number } {
-  return { ...summarizePlan(planCampaign(groups, rule, now, { isFlagged })), dispatched };
+export function stageIndicators(
+  groups: CustomerGroup[],
+  rule: StageRule,
+  now: Date,
+  dispatched: number,
+  isFlagged: (phone: string) => boolean = () => false,
+  alreadyCalledPhones?: Set<string>
+): PlanSummary & { dispatched: number } {
+  return { ...summarizePlan(planCampaign(groups, rule, now, { isFlagged, alreadyCalledPhones })), dispatched };
 }
 
 /** Atalhos do estágio: filtro pronto em /financeiro/inadimplentes e chamada sugerida para a campanha. */

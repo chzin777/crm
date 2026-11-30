@@ -441,7 +441,7 @@ function NewCampaignDialog({ onClose, onCreated, initialCall, initialSearch }: {
                 <span className="min-w-0 break-words">
                   <b className="tabular-nums">{int(final.data.summary.eligible)} apto{final.data.summary.eligible === 1 ? "" : "s"}</b>
                   {final.data.summary.invalidPhone ? ` · ${int(final.data.summary.invalidPhone)} com número inválido` : ""}
-                  {final.data.summary.duplicate ? ` · ${int(final.data.summary.duplicate)} já receberam esta chamada` : ""}
+                  {final.data.summary.duplicate ? ` · ${int(final.data.summary.duplicate)} já receberam esta chamada${final.data.summary.duplicatePhone ? ` (${int(final.data.summary.duplicatePhone)} pelo mesmo número)` : ""}` : ""}
                   {" · "}{money(final.data.summary.amount)} a cobrar
                 </span>
               </p>
@@ -469,7 +469,7 @@ function AudienceAudit({ state }: { state: Loadable<Preview> }) {
         <AuditStat icon={Users} label="Encontrados no filtro" value={summary.found} hint="Clientes com título em aberto nos filtros escolhidos." />
         <AuditStat icon={CheckCircle2} label="Aptos para disparo" value={summary.eligible} tone="good" hint="Número válido e ainda não receberam esta chamada para estes títulos." />
         <AuditStat icon={PhoneOff} label="Número inválido" value={summary.invalidPhone} tone="warn" hint="Sem celular válido, marcado como inválido ou descadastrado (SAIR). Nunca entram na fila." />
-        <AuditStat icon={Copy} label="Já receberam" value={summary.duplicate} tone="warn" hint="Já receberam esta chamada para o mesmo título: a trava anti-duplicidade impede reenvio." />
+        <AuditStat icon={Copy} label="Já receberam" value={summary.duplicate} tone="warn" hint="Já receberam esta chamada para o mesmo título ou mesmo telefone: a trava anti-duplicidade impede reenvio." />
         <AuditStat icon={Hourglass} label="Fora da régua" value={summary.notReady} hint="Ainda não atingiram o atraso mínimo ou o intervalo depois da 1ª chamada." />
       </div>
       <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-600 dark:text-slate-300">

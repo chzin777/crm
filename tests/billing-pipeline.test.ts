@@ -21,6 +21,33 @@ const filters = (patch: Partial<BillingFilters> = {}): BillingFilters => ({ dueF
 const lookup = (records: Record<string, CallRecord> = {}): CallLookup => (titleId, callNumber) => records[`${titleId}:${callNumber}`];
 const sent = (days: number): CallRecord => ({ status: "delivered", sentAt: new Date(NOW.getTime() - days * 86_400_000).toISOString() });
 
+describe("separação da página da régua", () => {
+  it("exibe abas dedicadas e mantém cada responsabilidade em painel próprio", () => {
+    const page = readFileSync("app/financeiro/regua/page.tsx", "utf8");
+    expect(page).toContain('id: "regua"');
+    expect(page).toContain('id: "chamadas"');
+    expect(page).toContain('id: "timeline"');
+    expect(page).toContain('role="tabpanel" id="regua-panel-regua"');
+    expect(page).toContain('role="tabpanel" id="regua-panel-chamadas"');
+    expect(page).toContain('role="tabpanel" id="regua-panel-timeline"');
+  });
+
+  it("a alternância usa estado comum, preservando o stage carregado em todos os blocos", () => {
+    const page = readFileSync("app/financeiro/regua/page.tsx", "utf8");
+    expect(page).toContain('const [activeTab, setActiveTab] = useState<ReguaTab>("regua")');
+    expect(page).toContain("const [stages, setStages] = useState<Stage[] | null>(null)");
+    expect(page).toContain("onClick={() => setActiveTab(tab.id)}");
+    expect(page).toContain("setStages((list)");
+  });
+
+  it("timeline concentra a linha do tempo e o pipeline, sem filtros fora dela", () => {
+    const page = readFileSync("app/financeiro/regua/page.tsx", "utf8");
+    expect(page).toContain('aria-label="Linha do tempo da régua"');
+    expect(page).toContain('aria-label="Pipeline de cobrança"');
+    expect(page).toContain('showFilters && activeTab === "timeline"');
+  });
+});
+
 describe("linha do tempo da régua", () => {
   it("gatilho antes/depois do vencimento e ordem dos marcos", () => {
     expect(triggerLabel(-3)).toBe("3 dias antes do vencimento");

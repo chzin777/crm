@@ -1611,6 +1611,7 @@ model BillingDispatch {
   @@index([campaignId, status])
   @@index([status, createdAt(sort: Desc)])
   @@index([cpf])
+  @@index([phone, callNumber, status])
   @@map("billing_dispatches")
 }
 
@@ -1626,6 +1627,20 @@ model BillingTitleCall {
   @@id([titleId, callNumber])
   @@index([dispatchId])
   @@map("billing_title_calls")
+}
+
+/// Trava anti-duplicidade por telefone normalizado: cada número recebe cada chamada (callNumber) uma única vez.
+/// Gravada com INSERT ... ON CONFLICT DO NOTHING para garantir atomicidade sob concorrência / retries.
+model BillingPhoneCall {
+  phone      String
+  callNumber Int
+  dispatchId String
+  campaignId String
+  createdAt  DateTime @default(now()) @db.Timestamptz(6)
+
+  @@id([phone, callNumber])
+  @@index([dispatchId])
+  @@map("billing_phone_calls")
 }
 
 /// Meta Geral (Rede): meta consolidada da empresa sem loja nem vendedor (scope = "global"). /vendas/metas e /vendas/ao-vivo.
