@@ -3,14 +3,15 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Bar, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import {
-  Activity, BadgeCheck, CalendarDays, Check, ChevronRight, CircleDollarSign, Coins, Flag, Gauge, Handshake, LoaderCircle, MessageCircleHeart,
-  Percent, Receipt, Search, Settings2, ShieldAlert, Store, Target, Trophy, Users, X,
+  Activity, AlertTriangle, ArrowLeft, BadgeCheck, CalendarDays, Check, ChevronRight, CircleDollarSign, Coins, Flag, Gauge, LoaderCircle, MessageCircleHeart,
+  Percent, Receipt, Search, Settings2, ShieldAlert, Store, Target, Trophy, UserRound, Users, X,
 } from "lucide-react";
 import { EntityDialog } from "@/components/EntityDialog";
 import { ChartTooltip, DateRange, EmptyState, FilterSelect, KpiCard, Pagination, PanelHeader, RefreshButton, SegmentedControl, cardClass, chartTheme } from "@/components/dashboard/DashboardKit";
 import { useCrmTheme } from "@/hooks/useCrmTheme";
 import { useToast } from "@/components/ToastProvider";
 import { remainingLabel, type GoalStatus, type ItemCategory } from "@/lib/attendants/performance";
+import { buildAttendantPipeline, dashboardSections, SECTION_LABELS, type DashboardSection, type TeamRow } from "@/lib/attendants/board";
 
 type RewardRule = { mode: "sale" | "percentage"; value: number };
 type Settings = { attributionWindowDays: 7 | 15; commissionMode: "sale" | "percentage"; commissionValue: number };
@@ -71,7 +72,9 @@ type Payload = {
   canConfigure?: boolean;
   attendants: { id: string; name: string }[];
   stores: string[];
+  team: TeamRow[];
   kpis: {
+    attendances: number;
     qualifiedAttendances: number; validSales: number; revenue: number; conversionRate: number | null; averageTicket: number | null; commissionForecast: number;
     negotiation: { total: number; awaitingPurchase: number; analyzing: number };
     nps: { responses: number; average: number | null; promotersPercent: number | null; nps: number | null };
@@ -158,7 +161,7 @@ export function AttendantDashboard() {
   const [data, setData] = useState<Payload | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [tab, setTab] = useState<Tab>("sales");
+  const [section, setSection] = useState<DashboardSection>("resumo");
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
   const [detail, setDetail] = useState<Detail | null>(null);
@@ -202,6 +205,14 @@ export function AttendantDashboard() {
   // Ações separadas em /permissoes: auditar (aprovar/reprovar) e configurar (metas e regras).
   const canReview = data?.canReview === true;
   const canConfigure = data?.canConfigure === true;
+  const focusId = data?.scope.attendantId ?? null;
+  // Abas por perfil: atendente (só os próprios dados), gestor na visão geral ou focado num atendente.
+  const sections = dashboardSections({ manager, attendantId: focusId, canReview });
+  const activeSection: DashboardSection = sections.includes(section) ? section : sections[0];
+  const tab: Tab = activeSection === "auditoria" ? "audit" : "sales";
+  const pipeline = useMemo(() => (data && focusId ? buildAttendantPipeline(data.items, focusId) : []), [data, focusId]);
+  const goToSection = (next: DashboardSection) => { setSection(next); setPage(1); setSearch(""); clearSelection(); };
+  const focusAttendant = (id: string) => { setAttendantId(id); setSection("resumo"); setPage(1); clearSelection(); };
   const tabs = useMemo(() => {
     const items = data?.items ?? [];
     return {
@@ -336,7 +347,7 @@ export function AttendantDashboard() {
         <SegmentedControl<RangePreset> label="Período" value={preset} onChange={choosePreset} options={[{ value: "today", label: "Hoje" }, { value: "week", label: "Esta semana" }, { value: "month", label: "Este mês" }, { value: "custom", label: "Personalizado" }]} />
         {preset === "custom" && <DateRange start={range.from} end={range.to} max={brToday()} onChange={({ start, end }) => { setRange({ from: start, to: end }); setPage(1); }} />}
         <FilterSelect icon={Store} label="Loja de destino" allLabel="Todas as lojas" value={store} onChange={(value) => { setStore(value); setPage(1); }} options={(data?.stores ?? []).map((code) => ({ value: code, label: `Loja ${code}` }))} />
-        {manager && <FilterSelect icon={Users} label="Atendente" allLabel="Todos os atendentes" value={attendantId} onChange={(value) => { setAttendantId(value); setPage(1); }} options={(data?.attendants ?? []).map((item) => ({ value: item.id, label: item.name }))} />}
+        {manager && <FilterSelect icon={Users} label="Atendente" allLabel="Visão geral (todos)" value={attendantId} onChange={(value) => focusAttendant(value)} options={(data?.attendants ?? []).map((item) => ({ value: item.id, label: item.name }))} />}
         <RefreshButton loading={loading || syncing} onClick={() => (canReview ? void refreshAttributions() : void load())} />
       </div>
 
@@ -346,15 +357,44 @@ export function AttendantDashboard() {
         <div className="flex h-64 items-center justify-center"><LoaderCircle className="h-6 w-6 animate-spin text-[#002187] dark:text-[#C4D600]" aria-label="Carregando" /></div>
       ) : data && kpis ? (
         <>
+          {manager && focusId && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#002187]/15 bg-[#002187]/[0.04] px-4 py-3 dark:border-[#C4D600]/20 dark:bg-[#C4D600]/[0.06]">
+              <p className="min-w-0 text-sm text-slate-700 dark:text-slate-200">
+                <UserRound className="mr-1.5 inline h-4 w-4 align-[-3px] text-[#002187] dark:text-[#C4D600]" />
+                Focando em <strong className="break-words text-[#051647] dark:text-white">{data.scope.attendantName ?? "atendente"}</strong>: métricas, meta, vendas e pipeline só deste atendente.
+              </p>
+              <button type="button" onClick={() => focusAttendant("")} className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-[#051647] hover:bg-slate-50 dark:border-white/10 dark:bg-white/5 dark:text-white dark:hover:bg-white/10">
+                <ArrowLeft className="h-3.5 w-3.5" /> Voltar à visão geral
+              </button>
+            </div>
+          )}
+
+          <SegmentedControl<DashboardSection>
+            label="Seções"
+            value={activeSection}
+            onChange={goToSection}
+            options={sections.map((value) => ({
+              value,
+              label: value === "vendas" ? `${SECTION_LABELS[value]} (${tabs.sales.length})` : value === "auditoria" ? `${SECTION_LABELS[value]} (${tabs.audit.length})` : value === "pipeline" ? `${SECTION_LABELS[value]} (${pipeline.reduce((sum, column) => sum + column.cards.length, 0)})` : SECTION_LABELS[value],
+            }))}
+          />
+
+          {activeSection === "pipeline" && (
+            <AttendantPipeline columns={pipeline} openingId={opening} onOpen={(id) => { const item = data.items.find((entry) => entry.id === id); if (item) void openDetail(item); }} />
+          )}
+
+          {activeSection === "resumo" && (<>
           <GoalHero goal={data.goal} manager={manager} scopeName={data.scope.attendantName} onConfigure={canConfigure ? () => setGoalOpen(true) : undefined} />
 
           <section className="grid grid-cols-2 gap-3 lg:grid-cols-5">
-            <KpiCard icon={BadgeCheck} tone="emerald" label="Vendas geradas" value={kpis.validSales.toLocaleString("pt-BR")} hint="Vendas validadas no VMSet originadas nos atendimentos" meta={<span className="tabular-nums">{money(kpis.revenue)} líquido</span>} />
-            <KpiCard icon={Users} tone="indigo" label="Atendimentos qualificados" value={kpis.qualifiedAttendances.toLocaleString("pt-BR")} hint="Conversas com atendimento real" meta={<span className="tabular-nums">{kpis.negotiation.awaitingPurchase} aguardando compra · {kpis.negotiation.analyzing} em análise</span>} />
+            <KpiCard icon={BadgeCheck} tone="emerald" label="Vendas geradas" value={kpis.validSales.toLocaleString("pt-BR")} hint="Vendas validadas no VMSet originadas nos atendimentos" meta={<span className="tabular-nums">{money(kpis.revenue)} convertido</span>} />
+            <KpiCard icon={Users} tone="indigo" label="Atendimentos" value={kpis.attendances.toLocaleString("pt-BR")} hint="Conversas atendidas no período (qualificados = atendimento real)" meta={<span className="tabular-nums">{kpis.qualifiedAttendances} qualificados · {kpis.negotiation.awaitingPurchase} aguardando compra</span>} />
             <KpiCard icon={Percent} tone="violet" label="Conversão real" value={kpis.conversionRate === null ? "—" : `${decimal(kpis.conversionRate)}%`} hint="Atendimentos qualificados que viraram venda no VMSet" meta="qualificados que compraram" />
             <KpiCard icon={Receipt} tone="sky" label="Ticket médio" value={money(kpis.averageTicket)} hint="Valor médio por venda originada no atendimento" meta="por venda validada" />
             <KpiCard icon={MessageCircleHeart} tone="amber" label="NPS do atendimento" value={kpis.nps.average === null ? "—" : decimal(kpis.nps.average)} hint="Nota média (0 a 10) das pesquisas respondidas no período" meta={kpis.nps.responses ? <span className="tabular-nums">{decimal(kpis.nps.promotersPercent ?? 0)}% promotores · {kpis.nps.responses} {kpis.nps.responses === 1 ? "resposta" : "respostas"}</span> : "sem respostas no período"} />
           </section>
+
+          {manager && !focusId && <TeamPanel rows={data.team} onFocus={focusAttendant} />}
 
           <section className="grid gap-4 xl:grid-cols-3">
             <div className={`${cardClass} min-w-0 p-4 sm:p-5 xl:col-span-2`}>
@@ -381,14 +421,17 @@ export function AttendantDashboard() {
               ) : <EmptyState icon={Store} title="Nenhuma venda ainda" text="As lojas aparecem quando um cliente atendido comprar." />}
             </div>
           </section>
+          </>)}
 
+          {(activeSection === "vendas" || activeSection === "auditoria") && (
           <section className={`${cardClass} min-w-0 p-4 sm:p-5`}>
             <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-              <SegmentedControl<Tab> label="Lista" value={tab} onChange={(value) => { setTab(value); setPage(1); clearSelection(); }} options={[
-                { value: "sales", label: `Vendas confirmadas (${tabs.sales.length})` },
-                { value: "negotiation", label: `Em negociação (${tabs.negotiation.length})` },
-                { value: "audit", label: `Auditoria IA / descartados (${tabs.audit.length})` },
-              ]} />
+              <PanelHeader
+                icon={tab === "sales" ? BadgeCheck : ShieldAlert}
+                tone={tab === "sales" ? "emerald" : "amber"}
+                title={tab === "sales" ? "Vendas geradas pelo atendimento" : "Auditoria IA / descartados"}
+                subtitle={manager && !focusId ? "Todos os atendentes" : data.scope.attendantName ?? data.me.name}
+              />
               <label className="relative min-w-0 flex-1 sm:max-w-xs">
                 <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
                 <input value={search} onChange={(event) => { setSearch(event.target.value); setPage(1); }} placeholder="Buscar cliente, loja, vendedor..." aria-label="Buscar" className="h-10 w-full rounded-xl border border-slate-200 bg-white pl-9 pr-3 text-sm outline-none focus:border-[#002187] dark:border-white/10 dark:bg-white/5 dark:text-white dark:focus:border-[#C4D600]" />
@@ -396,8 +439,7 @@ export function AttendantDashboard() {
             </div>
             <p className="mb-3 text-xs text-slate-500 dark:text-slate-400">
               {tab === "sales" ? "Vendas faturadas no VMSet atribuídas ao atendimento. Só as validadas contam na meta e na premiação."
-                : tab === "negotiation" ? "Clientes atendidos que ainda não compraram: faça o follow-up para converter dentro da janela de atribuição."
-                  : "Conversas que não contaram como atendimento qualificado e o motivo apontado pela IA ou pelo gestor."}
+                : "Conversas que não contaram como atendimento qualificado e o motivo apontado pela IA ou pelo gestor."}
             </p>
             {selectable.length > 0 && paged.length > 0 && (
               <label className="mb-1 flex min-h-11 cursor-pointer items-center gap-3 rounded-xl px-2 text-xs font-semibold text-slate-600 hover:bg-slate-50 dark:text-slate-300 dark:hover:bg-white/[0.03]">
@@ -412,7 +454,7 @@ export function AttendantDashboard() {
                     key={item.id}
                     item={item}
                     tab={tab}
-                    showAttendant={manager && !data.scope.attendantId}
+                    showAttendant={manager && !focusId}
                     opening={opening === item.id}
                     onOpen={() => void openDetail(item)}
                     selection={canReview && item.saleKey ? { checked: selected.has(item.id), onToggle: () => toggleOne(item.id) } : undefined}
@@ -420,7 +462,7 @@ export function AttendantDashboard() {
                 ))}
               </ul>
             ) : (
-              <EmptyState icon={tab === "sales" ? BadgeCheck : tab === "negotiation" ? Handshake : ShieldAlert} title="Nada por aqui" text={search ? "Nenhum item corresponde à busca." : "Sem registros nesta aba para o período e filtros escolhidos."} />
+              <EmptyState icon={tab === "sales" ? BadgeCheck : ShieldAlert} title="Nada por aqui" text={search ? "Nenhum item corresponde à busca." : "Sem registros nesta aba para o período e filtros escolhidos."} />
             )}
             {visible.length > PAGE_SIZE && <Pagination page={page} pageSize={PAGE_SIZE} total={visible.length} noun="itens" onChange={setPage} />}
             {selectedItems.length > 0 && (
@@ -443,6 +485,7 @@ export function AttendantDashboard() {
               </div>
             )}
           </section>
+          )}
         </>
       ) : null}
 
@@ -534,6 +577,110 @@ function HeroStat({ icon: Icon, label, value, hint, highlight = false }: { icon:
       <p className={`mt-1 truncate text-base font-semibold tabular-nums sm:text-lg ${highlight ? "text-[#C4D600]" : ""}`}>{value}</p>
       <p className="mt-0.5 truncate text-[11px] text-white/60">{hint}</p>
     </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Comparativo da equipe (gestor) e pipeline do atendente              */
+/* ------------------------------------------------------------------ */
+
+const GOAL_BAR: Record<GoalStatus, string> = { achieved: "bg-[#C4D600]", on_track: "bg-emerald-500", behind: "bg-[#F7915E]", no_goal: "bg-slate-300 dark:bg-slate-600" };
+
+function TeamPanel({ rows, onFocus }: { rows: TeamRow[]; onFocus: (id: string) => void }) {
+  const leader = rows.find((row) => row.revenue > 0 || row.validSales > 0)?.id ?? null;
+  const attention = rows.filter((row) => row.attention).length;
+  return (
+    <section className={`${cardClass} min-w-0 p-4 sm:p-5`}>
+      <PanelHeader icon={Trophy} tone="indigo" title="Comparativo da equipe" subtitle={`Clique num atendente para ver só os dados dele${attention ? ` · ${attention} precisa${attention === 1 ? "" : "m"} de acompanhamento` : ""}`} />
+      {rows.length ? (
+        <ul className="divide-y divide-slate-100 dark:divide-white/5">
+          {rows.map((row, index) => {
+            const percent = Math.min(100, row.goalPercent ?? 0);
+            return (
+              <li key={row.id}>
+                <button type="button" onClick={() => onFocus(row.id)} className="grid w-full min-w-0 cursor-pointer grid-cols-[1fr_auto] items-center gap-x-3 gap-y-2 rounded-xl px-2 py-3 text-left transition-colors hover:bg-slate-50 md:grid-cols-[minmax(0,1.4fr)_repeat(4,minmax(0,1fr))_auto] dark:hover:bg-white/[0.03]">
+                  <div className="min-w-0">
+                    <p className="flex min-w-0 items-center gap-1.5 font-semibold text-[#051647] dark:text-white">
+                      <span className="tabular-nums text-xs text-slate-400">{index + 1}.</span>
+                      <span className="min-w-0 truncate">{row.name}</span>
+                      {row.id === leader && <span className="shrink-0 rounded-full bg-[#C4D600] px-2 py-0.5 text-[10px] font-bold text-[#051647]">Destaque</span>}
+                      {row.attention && <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#F7915E]/15 px-2 py-0.5 text-[10px] font-bold text-[#c2551f] dark:text-[#F7915E]"><AlertTriangle className="h-3 w-3" />Acompanhar</span>}
+                    </p>
+                    <div className="mt-1.5 flex items-center gap-2">
+                      <div className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-slate-100 dark:bg-white/5"><div className={`h-full rounded-full ${GOAL_BAR[row.goalStatus]}`} style={{ width: `${percent}%` }} /></div>
+                      <span className="shrink-0 text-[11px] tabular-nums text-slate-500 dark:text-slate-400">{row.goalPercent === null ? "sem meta" : `${decimal(row.goalPercent, 0)}% meta`}</span>
+                    </div>
+                  </div>
+                  <div className="text-right md:hidden">
+                    <p className="font-semibold tabular-nums text-slate-900 dark:text-white">{money(row.revenue)}</p>
+                    <p className="text-[11px] tabular-nums text-slate-500 dark:text-slate-400">{row.validSales} vendas · {row.conversionRate === null ? "—" : `${decimal(row.conversionRate)}%`}</p>
+                  </div>
+                  <TeamStat label="Atendimentos" value={`${row.attendances}`} hint={`${row.qualifiedAttendances} qualificados`} />
+                  <TeamStat label="Vendas" value={`${row.validSales}`} hint={money(row.revenue)} />
+                  <TeamStat label="Conversão" value={row.conversionRate === null ? "—" : `${decimal(row.conversionRate)}%`} hint={`ticket ${money(row.averageTicket)}`} />
+                  <TeamStat label="Premiação" value={money(row.reward)} hint="estimada" />
+                  <ChevronRight className="hidden h-4 w-4 text-slate-300 md:block dark:text-slate-600" />
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      ) : <EmptyState icon={Users} title="Sem atendentes" text="Os atendentes aparecem aqui assim que tiverem conversas no período." />}
+    </section>
+  );
+}
+
+function TeamStat({ label, value, hint }: { label: string; value: string; hint: string }) {
+  return (
+    <div className="hidden min-w-0 md:block">
+      <p className="text-[10px] uppercase tracking-wide text-slate-400">{label}</p>
+      <p className="truncate text-sm font-semibold tabular-nums text-slate-900 dark:text-white">{value}</p>
+      <p className="truncate text-[11px] tabular-nums text-slate-500 dark:text-slate-400">{hint}</p>
+    </div>
+  );
+}
+
+const STAGE_ACCENT: Record<string, string> = {
+  started: "border-t-slate-400",
+  forwarded: "border-t-[#002187] dark:border-t-sky-400",
+  won: "border-t-[#C4D600]",
+  lost: "border-t-rose-400",
+};
+
+function AttendantPipeline({ columns, openingId, onOpen }: { columns: ReturnType<typeof buildAttendantPipeline>; openingId: string | null; onOpen: (id: string) => void }) {
+  return (
+    // Board em linha única (como /pipelines): rola na horizontal, nunca quebra colunas para baixo.
+    <section className="flex min-w-0 flex-nowrap gap-3 overflow-x-auto overscroll-x-contain pb-3">
+      {columns.map((column) => (
+        <div key={column.id} className={`flex w-[82vw] max-w-[300px] shrink-0 flex-col rounded-2xl border border-t-4 border-slate-200 bg-slate-50/70 sm:w-[280px] dark:border-white/10 dark:bg-white/[0.03] ${STAGE_ACCENT[column.id]}`}>
+          <header className="border-b border-slate-200/70 px-3 py-2.5 dark:border-white/5">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="min-w-0 truncate text-sm font-bold text-[#051647] dark:text-white">{column.title}</h3>
+              <span className="shrink-0 rounded-full bg-white px-2 py-0.5 text-xs font-bold tabular-nums text-slate-600 ring-1 ring-slate-200 dark:bg-white/10 dark:text-slate-200 dark:ring-white/10">{column.cards.length}</span>
+            </div>
+            <p className="mt-0.5 truncate text-[11px] text-slate-500 dark:text-slate-400">{column.id === "won" ? `${money(column.total)} · premiação ${money(column.rewards)}` : column.hint}</p>
+          </header>
+          <div className="max-h-[60vh] min-h-24 space-y-2 overflow-y-auto overscroll-contain p-2">
+            {column.cards.map((card) => (
+              <button key={card.id} type="button" onClick={() => onOpen(card.id)} className="block w-full min-w-0 cursor-pointer rounded-xl border border-slate-200 bg-white p-3 text-left shadow-sm transition-shadow hover:shadow-md dark:border-white/10 dark:bg-[#07194f]">
+                <div className="flex min-w-0 items-start justify-between gap-2">
+                  <p className="min-w-0 break-words text-sm font-semibold text-[#051647] dark:text-white">{card.customerName}</p>
+                  {openingId === card.id ? <LoaderCircle className="h-4 w-4 shrink-0 animate-spin text-slate-400" /> : card.amount !== null && <span className="shrink-0 text-sm font-bold tabular-nums text-slate-900 dark:text-white">{money(card.amount)}</span>}
+                </div>
+                {card.summary && <p className="mt-1 line-clamp-2 break-words text-xs text-slate-600 dark:text-slate-300">{card.summary}</p>}
+                <div className="mt-2 flex min-w-0 flex-wrap items-center gap-1.5 text-[10px] text-slate-500 dark:text-slate-400">
+                  {card.store && <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 dark:bg-white/5"><Store className="h-3 w-3" />Loja {card.store}</span>}
+                  <span>{dateTime(card.attendanceAt)}</span>
+                  {card.pending && <span className="rounded-full bg-slate-500/10 px-2 py-0.5 font-semibold text-slate-600 dark:text-slate-300">em validação</span>}
+                  {card.reward !== null && card.reward > 0 && <span className="inline-flex items-center gap-1 font-semibold text-[#5f6b00] dark:text-[#C4D600]"><CircleDollarSign className="h-3 w-3" />{money(card.reward)}</span>}
+                </div>
+              </button>
+            ))}
+            {!column.cards.length && <p className="px-2 py-6 text-center text-xs text-slate-400">Nenhum cliente nesta etapa.</p>}
+          </div>
+        </div>
+      ))}
+    </section>
   );
 }
 

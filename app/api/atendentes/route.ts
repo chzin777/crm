@@ -5,6 +5,7 @@ import {
   categorizeRecords, dailyEvolution, goalProgress, matchesStore, monthBounds, negotiationBreakdown, npsSummary, resolveAttendantScope,
   rewardFor, storeRanking, sumGoals, type AttendantGoal, type PerformanceRecord, type RewardRule,
 } from "@/lib/attendants/performance";
+import { teamComparison } from "@/lib/attendants/board";
 import { backfillCurrentMonthIfDue, readAttendanceSettings, refreshAttendanceAttributions } from "@/lib/attendants/service";
 import { prisma } from "@/lib/prisma";
 import { brDay } from "@/lib/br-time";
@@ -168,7 +169,11 @@ export async function GET(request: Request) {
       canConfigure: access.configure,
       attendants: manager ? [...names].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name, "pt-BR")) : [],
       stores: [...new Set(records.map((row) => (row.saleKey ? row.store : row.targetStore ?? row.store)).filter((value): value is string => !!value))].sort((a, b) => a.localeCompare(b, "pt-BR", { numeric: true })),
-      kpis: { ...kpis, negotiation: negotiationBreakdown(scoped), nps: npsSummary(nps.map((row) => row.score!)) },
+      // Visão geral do gestor: uma linha por atendente (clicar foca nele). Focado/atendente: não vai.
+      team: manager && !scope.attendantId
+        ? teamComparison({ members: [...names].map(([id, name]) => ({ id, name })), records: scoped, monthRecords, goals: goalByUser, fallback, today: dates.today })
+        : [],
+      kpis: { ...kpis, attendances: new Set(scoped.map((row) => row.conversationId)).size, negotiation: negotiationBreakdown(scoped), nps: npsSummary(nps.map((row) => row.score!)) },
       goal: { month: dates.today.slice(0, 7), ...progress, rule: scopeGoal?.reward ?? (scope.attendantId ? fallback : null) },
       goalInput: scopeGoal ? { salesTarget: scopeGoal.salesTarget, revenueTarget: scopeGoal.revenueTarget, reward: scopeGoal.reward } : null,
       evolution: dailyEvolution(scoped, dates.from, dates.to),
