@@ -364,10 +364,13 @@ export function AttendantDashboard() {
       ) : null}
 
       {detail && (
-        <EntityDialog titleId="attendance-detail-title" title={detail.customerName} description={detail.saleKey ? `Pedido ${detail.orderNumber ?? "—"} · Loja ${detail.store ?? "—"}` : "Atendimento sem compra registrada"} size="drawer" onClose={() => setDetail(null)}>
-          <DetailBody detail={detail} />
+        <EntityDialog titleId="attendance-detail-title" title={detail.customerName} description={detail.saleKey ? `Pedido ${detail.orderNumber ?? "—"} · Loja ${detail.store ?? "—"}` : "Atendimento sem compra registrada"} size="center" onClose={() => setDetail(null)}>
+          {/* Modal centralizado: cabeçalho fixo, conteúdo rolável e ações do gestor sempre visíveis no rodapé. */}
+          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
+            <DetailBody detail={detail} />
+          </div>
           {manager && detail.saleKey && (
-            <footer className="mt-4 flex flex-wrap items-center gap-2 border-t border-slate-200 pt-3 dark:border-slate-700">
+            <footer className="mt-4 flex shrink-0 flex-wrap items-center gap-2 border-t border-slate-200 pt-3 dark:border-slate-700">
               <input value={reviewNote} onChange={(event) => setReviewNote(event.target.value)} maxLength={500} placeholder="Justificativa (opcional)" className="h-10 min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-3 text-sm outline-none focus:border-[#002187] dark:border-slate-700 dark:bg-slate-900 dark:text-white" />
               <button type="button" onClick={() => void saveReview(true)} disabled={savingReview} className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-lg bg-[#C4D600] px-4 text-sm font-bold text-[#051647] hover:bg-[#CFDB6D] disabled:opacity-60"><Check className="h-4 w-4" />Aprovar</button>
               <button type="button" onClick={() => void saveReview(false)} disabled={savingReview} className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-lg border border-rose-200 px-4 text-sm font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-60 dark:border-rose-900 dark:text-rose-300 dark:hover:bg-rose-950/30"><X className="h-4 w-4" />Reprovar</button>
