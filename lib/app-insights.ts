@@ -122,12 +122,11 @@ async function sellerInsights(userId: string, variants: string[]) {
       const key = birthdayKey(birth, year);
       const index = week.indexOf(key);
       if (index < 0) return null;
-      return { ...person(row), dia: `${String(Math.floor(key / 100)).padStart(2, "0")}-${String(key % 100).padStart(2, "0")}`, hoje: key === todayKey, ordem: index, idade: year - birth.year };
+      return { ...person(row), dia: `${String(Math.floor(key / 100)).padStart(2, "0")}-${String(key % 100).padStart(2, "0")}`, hoje: key === todayKey, idade: year - birth.year };
     })
     .filter((row): row is NonNullable<typeof row> => row !== null)
-    .sort((a, b) => a.ordem - b.ordem || a.nome.localeCompare(b.nome))
-    .slice(0, LIST_LIMIT)
-    .map(({ ordem: _ordem, ...row }) => row);
+    .sort((a, b) => week.indexOf(Number(a.dia.replace("-", ""))) - week.indexOf(Number(b.dia.replace("-", ""))) || a.nome.localeCompare(b.nome))
+    .slice(0, LIST_LIMIT);
 
   return {
     reactivate: {
