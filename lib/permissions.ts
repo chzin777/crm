@@ -23,6 +23,7 @@ export const MODULES = [
   { key: "brasil_points", label: "Brasil Points", href: "/brasil-points", group: "Gestão" },
   { key: "usuarios", label: "Usuários", href: "/usuarios", group: "Gestão" },
   { key: "permissoes", label: "Permissões", href: "/permissoes", group: "Gestão" },
+  { key: "financeiro", label: "Financeiro (cobrança)", href: "/financeiro", group: "Financeiro" },
   { key: "chat", label: "Atendimento", href: "/chat", group: "Vendas" },
   { key: "filas", label: "Filas de Atendimento", href: "/filas", group: "Vendas" },
   { key: "respostas", label: "Respostas Rápidas", href: "/respostas-rapidas", group: "Vendas" },
@@ -58,6 +59,8 @@ export const ACTION_PERMISSIONS = [
   { key: "brasil_points.resgates", module: "brasil_points", label: "Aprovar/recusar resgates", description: "Decide os pedidos de resgate de prêmios" },
   { key: "presenca.configurar", module: "configuracoes", label: "Configurar presença", description: "Tempo de inatividade até ficar Offline" },
   { key: "usuarios.vmset", module: "usuarios", label: "Vínculos do VMSet", description: "Lojas e CPF (vendedor VMSet) vinculados ao usuário" },
+  { key: "financeiro.regua", module: "financeiro", label: "Configurar régua de cobrança", description: "Modelos, atraso mínimo e intervalo da 1ª e 2ª chamada" },
+  { key: "financeiro.disparar", module: "financeiro", label: "Disparar cobrança", description: "Criar, pausar e cancelar campanhas de cobrança no WhatsApp" },
 ] as const;
 
 export type ActionPermission = (typeof ACTION_PERMISSIONS)[number]["key"];

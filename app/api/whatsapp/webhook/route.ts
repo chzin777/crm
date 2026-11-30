@@ -17,6 +17,7 @@ import { distributeWaiting } from "@/lib/chat/distribution";
 import { withMetaCode } from "@/lib/chat/meta-failure";
 import { confirmPhoneFallback, tryPhoneFallback, withLateMessage } from "@/lib/chat/phone-fallback";
 import { applyNpsDispatchStatus } from "@/lib/nps-dispatch";
+import { applyBillingDispatchStatus } from "@/lib/billing/service";
 
 /** Descadastro/reativação de campanhas pedido pelo próprio cliente. */
 async function handleOptOutCommand(conversationId: string, phone: string, command: OptOutCommand, text: string) {
@@ -103,6 +104,8 @@ async function updateMessageStatus(event: StatusEvent) {
   await updateChatDelivery(event).catch((failure) => console.error("[whatsapp/webhook] atualizar entrega do chat:", failure));
   // Funil das pesquisas NPS (30 min e 30 dias): entregue, lida ou falha com horário e motivo.
   await applyNpsDispatchStatus(event).catch((failure) => console.error("[whatsapp/webhook] atualizar funil do NPS:", failure));
+  // Cobrança (Financeiro): enviado → entregue → lido, ou falha (libera a trava do título).
+  await applyBillingDispatchStatus(event).catch((failure) => console.error("[whatsapp/webhook] atualizar envio de cobrança:", failure));
   // Número sem WhatsApp (campanha, envio em massa ou chat): sai dos próximos disparos pagos.
   const failure = event.status === "failed" ? event.errors?.[0] : undefined;
   if (failure?.code && INVALID_NUMBER_CODES.has(failure.code) && event.recipient_id) {

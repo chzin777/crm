@@ -1,0 +1,350 @@
+import "server-only";
+import { randomUUID } from "node:crypto";
+import { prisma } from "@/lib/prisma";
+import { brDay } from "@/lib/br-time";
+import { storeNameForErpCode } from "@/lib/stores";
+import { listTemplates, sendTemplate, type WhatsAppTemplate } from "@/lib/meta-whatsapp";
+import { ownTemplates } from "@/lib/meta-sample-templates";
+import {
+  CALL_LABEL, checkBillingPhone, groupCustomers, nextBillingStatus, parseVariables, planCampaign, summarizePlan, templateParamCount, templateParams,
+  type BillingFilters, type CallLookup, type CallNumber, type CallRecord, type CustomerGroup, type PlannedDispatch, type Receivable, type StageRule, type TemplateVariable,
+} from "@/lib/billing/rules";
+
+const API_URL = () => process.env.VMSET_STOCK_URL?.trim() || "http://host.docker.internal:9005";
+const API_TOKEN = () => process.env.VMSET_STOCK_TOKEN?.trim() ?? "";
+const CACHE_MS = 5 * 60_000;
+const receivableCache = new Map<string, { at: number; items: Receivable[] }>();
+
+export class BillingError extends Error {
+  constructor(message: string, public status = 400) {
+    super(message);
+    this.name = "BillingError";
+  }
+}
+
+/** Títulos a receber em aberto no VMSet (somente leitura), com cache curto por período. */
+export async function fetchReceivables(from: string, to: string, fresh = false): Promise<Receivable[]> {
+  const key = `${from}|${to}`;
+  const cached = receivableCache.get(key);
+  if (!fresh && cached && Date.now() - cached.at < CACHE_MS) return cached.items;
+  let response: Response;
+  try {
+    response = await fetch(`${API_URL()}/receivables?from=${from}&to=${to}`, { headers: { "x-api-key": API_TOKEN() }, signal: AbortSignal.timeout(90_000), cache: "no-store" });
+  } catch {
+    throw new BillingError("VMSet indisponível no momento. Tente de novo em instantes.", 503);
+  }
+  if (!response.ok) throw new BillingError(response.status === 404 ? "Consulta de títulos ainda não disponível no VMSet (serviço desatualizado)." : "VMSet indisponível no momento. Tente de novo em instantes.", 503);
+  const body = (await response.json().catch(() => null)) as { items?: Receivable[] } | null;
+  const items = Array.isArray(body?.items) ? body.items : [];
+  receivableCache.set(key, { at: Date.now(), items });
+  if (receivableCache.size > 20) receivableCache.delete(receivableCache.keys().next().value as string);
+  return items;
+}
+
+/** Chamadas já registradas (trava + status do envio) dos títulos informados. */
+export async function loadCalls(titleIds: string[]): Promise<CallLookup> {
+  const map = new Map<string, CallRecord>();
+  for (let index = 0; index < titleIds.length; index += 5000) {
+    const chunk = titleIds.slice(index, index + 5000);
+    if (!chunk.length) continue;
+    const rows = await prisma.$queryRaw<{ titleId: string; callNumber: number; status: string; sentAt: Date | null }[]>`
+      SELECT c."titleId", c."callNumber", d.status, d."sentAt"
+      FROM billing_title_calls c JOIN billing_dispatches d ON d.id = c."dispatchId"
+      WHERE c."titleId" = ANY(${chunk}::text[])`;
+    for (const row of rows) map.set(`${row.titleId}:${row.callNumber}`, { status: row.status, sentAt: row.sentAt ? row.sentAt.toISOString() : null });
+  }
+  return (titleId, callNumber) => map.get(`${titleId}:${callNumber}`);
+}
+
+/** Celulares fora dos disparos: sem WhatsApp (erro da Meta) ou descadastrados (SAIR/PARAR). */
+async function blockedPhones() {
+  const contacts = await prisma.contact.findMany({ where: { OR: [{ invalidWhatsApp: true }, { marketingOptOut: true }] }, select: { phone: true, invalidWhatsApp: true, marketingOptOut: true } });
+  const invalid = new Set<string>();
+  const optOut = new Set<string>();
+  for (const contact of contacts) {
+    const check = checkBillingPhone(contact.phone);
+    if (!check.ok) continue;
+    if (contact.invalidWhatsApp) invalid.add(check.phone);
+    if (contact.marketingOptOut) optOut.add(check.phone);
+  }
+  return { invalid, optOut };
+}
+
+export async function getCustomers(filters: BillingFilters, options: { fresh?: boolean } = {}) {
+  const receivables = await fetchReceivables(filters.dueFrom, filters.dueTo, options.fresh);
+  const calls = await loadCalls(receivables.map((item) => item.id));
+  const groups = groupCustomers(receivables, filters, brDay(), calls);
+  const stores = [...new Map(receivables.filter((item) => item.storeCode).map((item) => [item.storeCode.replace(/^0+(?=\d)/, ""), item.store])).entries()]
+    .map(([code, name]) => ({ code, name })).sort((a, b) => Number(a.code) - Number(b.code));
+  return { groups, stores };
+}
+
+// ---------------------------------------------------------------- régua
+
+export type StageView = { callNumber: CallNumber; name: string; templateName: string | null; templateLanguage: string; daysOverdue: number; minIntervalDays: number; variables: TemplateVariable[]; isActive: boolean };
+
+const DEFAULT_STAGES: StageView[] = [
+  { callNumber: 1, name: "1ª Chamada", templateName: null, templateLanguage: "pt_BR", daysOverdue: 1, minIntervalDays: 0, variables: ["nome", "valor", "vencimento", "loja"], isActive: false },
+  { callNumber: 2, name: "2ª Chamada", templateName: null, templateLanguage: "pt_BR", daysOverdue: 15, minIntervalDays: 7, variables: ["nome", "valor", "vencimento", "loja"], isActive: false },
+];
+
+export async function getStages(): Promise<StageView[]> {
+  const rows = await prisma.billingStage.findMany();
+  return DEFAULT_STAGES.map((fallback) => {
+    const row = rows.find((item) => item.callNumber === fallback.callNumber);
+    return row
+      ? { callNumber: fallback.callNumber, name: row.name, templateName: row.templateName, templateLanguage: row.templateLanguage, daysOverdue: row.daysOverdue, minIntervalDays: row.minIntervalDays, variables: parseVariables(row.variables), isActive: row.isActive }
+      : fallback;
+  });
+}
+
+const clampInt = (value: unknown, min: number, max: number, fallback: number) => {
+  const number = Math.round(Number(value));
+  return Number.isFinite(number) ? Math.min(max, Math.max(min, number)) : fallback;
+};
+
+export async function approvedTemplates(): Promise<WhatsAppTemplate[]> {
+  const list = await listTemplates();
+  return ownTemplates(list).filter((template) => template.status === "APPROVED");
+}
+
+/** Modelo precisa estar aprovado e as variáveis precisam cobrir {{1}}..{{n}} do corpo. */
+async function checkTemplate(name: string, language: string, variables: TemplateVariable[]) {
+  const template = (await approvedTemplates()).find((item) => item.name === name && item.language === language);
+  if (!template) throw new BillingError("Escolha um modelo aprovado pela Meta.");
+  const needed = templateParamCount(template.body);
+  if (variables.length !== needed) throw new BillingError(`O modelo "${name}" pede ${needed} variável(is); configure ${needed}.`);
+  if (template.headerFormat && template.headerFormat !== "TEXT") throw new BillingError("Use um modelo sem mídia no cabeçalho.");
+  if (/\{\{\d+\}\}/.test(template.headerText ?? "")) throw new BillingError("Use um modelo sem variável no cabeçalho.");
+  return template;
+}
+
+export async function saveStage(input: Record<string, unknown>, userId: string) {
+  const callNumber = Number(input.callNumber) === 2 ? 2 : Number(input.callNumber) === 1 ? 1 : null;
+  if (!callNumber) throw new BillingError("Chamada inválida.");
+  const templateName = typeof input.templateName === "string" && input.templateName.trim() ? input.templateName.trim() : null;
+  const templateLanguage = typeof input.templateLanguage === "string" && input.templateLanguage.trim() ? input.templateLanguage.trim() : "pt_BR";
+  const variables = parseVariables(input.variables);
+  const isActive = input.isActive === true;
+  if (isActive && !templateName) throw new BillingError("Escolha o modelo antes de ativar a chamada.");
+  if (templateName) await checkTemplate(templateName, templateLanguage, variables);
+  const data = {
+    name: CALL_LABEL[callNumber].replace(/^./, (letter) => letter.toUpperCase()),
+    templateName, templateLanguage, variables,
+    daysOverdue: clampInt(input.daysOverdue, 0, 365, callNumber === 1 ? 1 : 15),
+    minIntervalDays: callNumber === 2 ? clampInt(input.minIntervalDays, 0, 180, 7) : 0,
+    isActive, updatedById: userId,
+  };
+  await prisma.billingStage.upsert({ where: { callNumber }, create: { id: `billing-stage-${callNumber}`, callNumber, ...data }, update: data });
+  return getStages();
+}
+
+// ---------------------------------------------------------------- campanhas
+
+export type CampaignInput = { name: string; callNumber: CallNumber; filters: BillingFilters; allowSkip: boolean; templateName?: string; templateLanguage?: string; variables?: TemplateVariable[] };
+
+async function campaignSetup(input: CampaignInput) {
+  const stage = (await getStages()).find((item) => item.callNumber === input.callNumber)!;
+  const templateName = input.templateName || stage.templateName;
+  const templateLanguage = input.templateLanguage || stage.templateLanguage;
+  const variables = input.variables?.length ? input.variables : stage.variables;
+  if (!templateName) throw new BillingError(`Configure o modelo da ${CALL_LABEL[input.callNumber]} em Régua de Cobrança.`);
+  const template = await checkTemplate(templateName, templateLanguage, variables);
+  const rule: StageRule = { callNumber: input.callNumber, daysOverdue: stage.daysOverdue, minIntervalDays: stage.minIntervalDays };
+  return { template, templateName, templateLanguage, variables, rule };
+}
+
+async function buildPlan(input: CampaignInput, fresh = false) {
+  const setup = await campaignSetup(input);
+  const { groups } = await getCustomers(input.filters, { fresh });
+  const blocked = await blockedPhones();
+  const plan = planCampaign(groups, setup.rule, new Date(), { allowSkip: input.allowSkip, isFlagged: (phone) => blocked.invalid.has(phone) })
+    .map((item): PlannedDispatch => (item.status === "eligible" && item.phone && blocked.optOut.has(item.phone)
+      ? { ...item, status: "ignored_invalid_phone", phone: null, reason: "Cliente descadastrado (SAIR)" }
+      : item));
+  const stores = await prisma.store.findMany({ select: { number: true, name: true } });
+  const storeName = (group: CustomerGroup) => {
+    const name = storeNameForErpCode(stores, group.storeCode);
+    return name.startsWith("LJ ") || name === "Loja não informada" ? "Óticas Brasil" : name;
+  };
+  return { ...setup, plan, storeName };
+}
+
+export async function previewCampaign(input: CampaignInput) {
+  const { plan, template, variables, storeName, rule } = await buildPlan(input);
+  const sampleItem = plan.find((item) => item.status === "eligible");
+  return {
+    summary: summarizePlan(plan),
+    rule,
+    template: { name: template.name, language: template.language, body: template.body },
+    sample: sampleItem ? { name: sampleItem.group.name, params: templateParams(variables, sampleItem, storeName(sampleItem.group)) } : null,
+    rows: plan.slice(0, 200).map((item) => ({
+      cpf: item.group.cpf, name: item.group.name, store: item.group.store, phone: item.phone, status: item.status, reason: item.reason,
+      amount: item.status === "eligible" ? item.amount : item.group.amount, daysLate: item.daysLate, titles: item.titles.length || item.group.titles.length,
+    })),
+  };
+}
+
+/**
+ * Cria a campanha: cada cliente vira uma linha; títulos aptos são travados em billing_title_calls com
+ * ON CONFLICT DO NOTHING (só fica com o envio quem ganhou a trava). Inválidos/duplicados ficam no log sem ir à fila.
+ */
+export async function createCampaign(input: CampaignInput, user: { id: string; name?: string | null }) {
+  const { plan, templateName, templateLanguage, variables, storeName } = await buildPlan(input, true);
+  const summary = summarizePlan(plan);
+  if (!summary.eligible) throw new BillingError("Nenhum cliente apto para envio com esses filtros.");
+  const campaign = await prisma.billingCampaign.create({
+    data: {
+      id: randomUUID(), name: input.name.slice(0, 120), callNumber: input.callNumber, templateName, templateLanguage, variables,
+      filters: input.filters as object, allowSkip: input.allowSkip, status: "sending", startedAt: new Date(), createdById: user.id, createdByName: user.name ?? null,
+    },
+  });
+  for (const item of plan) {
+    const id = randomUUID();
+    const base = {
+      id, campaignId: campaign.id, callNumber: input.callNumber, cpf: item.group.cpf, customerName: item.group.name, rawPhone: item.group.mobile || item.group.phone || null,
+      storeCode: item.group.storeCode || null, storeName: item.group.store || null, templateName,
+    };
+    if (item.status !== "eligible") {
+      const titles = item.group.titles;
+      await prisma.billingDispatch.create({
+        data: { ...base, titleIds: titles.map((title) => title.id), titleRefs: refs(titles), amount: item.group.amount, oldestDue: item.group.oldestDue, daysLate: item.group.daysLate, status: item.status, reason: item.reason },
+      });
+      continue;
+    }
+    await prisma.$transaction(async (tx) => {
+      await tx.billingDispatch.create({
+        data: { ...base, phone: item.phone, titleIds: item.titles.map((title) => title.id), titleRefs: refs(item.titles), amount: item.amount, oldestDue: item.oldestDue, daysLate: item.daysLate, status: "pending", params: [] },
+      });
+      const won = await tx.$queryRaw<{ titleId: string }[]>`
+        INSERT INTO billing_title_calls ("titleId", "callNumber", "dispatchId", "campaignId")
+        SELECT unnest(${item.titles.map((title) => title.id)}::text[]), ${input.callNumber}, ${id}, ${campaign.id}
+        ON CONFLICT DO NOTHING RETURNING "titleId"`;
+      const wonIds = new Set(won.map((row) => row.titleId));
+      const kept = item.titles.filter((title) => wonIds.has(title.id));
+      if (!kept.length) {
+        await tx.billingDispatch.update({ where: { id }, data: { status: "ignored_duplicate", reason: `Já recebeu a ${CALL_LABEL[input.callNumber]} (outra campanha)` } });
+        return;
+      }
+      const amount = Math.round(kept.reduce((sum, title) => sum + title.amount, 0) * 100) / 100;
+      const narrowed = { ...item, titles: kept, amount, oldestDue: kept[0].due, daysLate: Math.max(...kept.map((title) => title.daysLate)) };
+      await tx.billingDispatch.update({
+        where: { id },
+        data: { titleIds: kept.map((title) => title.id), titleRefs: refs(kept), amount, oldestDue: narrowed.oldestDue, daysLate: narrowed.daysLate, params: templateParams(variables, narrowed, storeName(item.group)) },
+      });
+    });
+  }
+  void runBillingQueue();
+  return campaign;
+}
+
+const refs = (titles: { number: string; installment: string }[]) => titles.map((title) => `${title.number}${title.installment ? `/${title.installment}` : ""}`).join(", ").slice(0, 500);
+
+export async function controlCampaign(id: string, action: "pause" | "resume" | "cancel") {
+  const campaign = await prisma.billingCampaign.findUnique({ where: { id } });
+  if (!campaign) throw new BillingError("Campanha não encontrada.", 404);
+  if (campaign.status === "done" || campaign.status === "cancelled") throw new BillingError("Campanha já encerrada.");
+  if (action === "pause") await prisma.billingCampaign.update({ where: { id }, data: { status: "paused", pauseReason: "Pausada pela equipe" } });
+  if (action === "resume") {
+    await prisma.billingCampaign.update({ where: { id }, data: { status: "sending", pauseReason: null } });
+    void runBillingQueue();
+  }
+  if (action === "cancel") {
+    const pending = await prisma.billingDispatch.findMany({ where: { campaignId: id, status: "pending" }, select: { id: true } });
+    await prisma.billingDispatch.updateMany({ where: { id: { in: pending.map((row) => row.id) }, status: "pending" }, data: { status: "cancelled", reason: "Campanha cancelada" } });
+    await releaseLocks(pending.map((row) => row.id));
+    await prisma.billingCampaign.update({ where: { id }, data: { status: "cancelled", finishedAt: new Date() } });
+  }
+}
+
+/** Libera a trava (título, chamada) de envios que comprovadamente não saíram, para poder tentar de novo. */
+async function releaseLocks(dispatchIds: string[]) {
+  if (!dispatchIds.length) return;
+  await prisma.$executeRaw`DELETE FROM billing_title_calls WHERE "dispatchId" = ANY(${dispatchIds}::text[])`;
+}
+
+export async function listCampaigns() {
+  const campaigns = await prisma.billingCampaign.findMany({ orderBy: { createdAt: "desc" }, take: 100 });
+  const counts = await prisma.billingDispatch.groupBy({ by: ["campaignId", "status"], where: { campaignId: { in: campaigns.map((item) => item.id) } }, _count: { _all: true } });
+  return campaigns.map((campaign) => ({
+    ...campaign,
+    counts: Object.fromEntries(counts.filter((row) => row.campaignId === campaign.id).map((row) => [row.status, row._count._all])) as Record<string, number>,
+  }));
+}
+
+// ---------------------------------------------------------------- envio (fila no banco)
+
+const SEND_DELAY_MS = 400;
+const STUCK_MS = 10 * 60_000;
+let running = false;
+
+/**
+ * Fila de envio: pega um pendente por vez com UPDATE condicional (pending → sending), então as duas cores do
+ * blue/green nunca enviam o mesmo item. Antes de enviar confere de novo a trava do título.
+ */
+export async function runBillingQueue() {
+  if (running) return;
+  running = true;
+  try {
+    // Envio que ficou "enviando" (queda no meio): não reenvia (pode ter saído); vira falha para conferência.
+    await prisma.billingDispatch.updateMany({ where: { status: "sending", updatedAt: { lt: new Date(Date.now() - STUCK_MS) } }, data: { status: "failed", reason: "Envio interrompido sem confirmação da Meta", failedAt: new Date() } });
+    for (;;) {
+      const next = await prisma.billingDispatch.findFirst({ where: { status: "pending", campaign: { status: "sending" } }, orderBy: { createdAt: "asc" }, include: { campaign: true } });
+      if (!next) break;
+      const claimed = await prisma.billingDispatch.updateMany({ where: { id: next.id, status: "pending" }, data: { status: "sending" } });
+      if (claimed.count !== 1) continue;
+      const locks = await prisma.billingTitleCall.count({ where: { dispatchId: next.id } });
+      if (!locks || !next.phone) {
+        await prisma.billingDispatch.update({ where: { id: next.id }, data: { status: !next.phone ? "ignored_invalid_phone" : "ignored_duplicate", reason: !next.phone ? "invalid_phone" : "Trava do título não encontrada" } });
+        continue;
+      }
+      try {
+        const params = Array.isArray(next.params) ? next.params.map(String) : [];
+        const result = await sendTemplate(next.phone, next.campaign.templateName, next.campaign.templateLanguage, params);
+        await prisma.billingDispatch.update({ where: { id: next.id }, data: { status: "sent", sentAt: new Date(), externalId: result.messages?.[0]?.id ?? null } });
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        await prisma.billingDispatch.update({ where: { id: next.id }, data: { status: "failed", failedAt: new Date(), reason: message.slice(0, 500) } });
+        await releaseLocks([next.id]);
+        // Problema de conta/modelo/autenticação: pausa a campanha em vez de queimar a lista inteira.
+        if (/\b(131031|132001|132000|190|131047|131056|80007|130429)\b/.test(message)) {
+          await prisma.billingCampaign.update({ where: { id: next.campaignId }, data: { status: "paused", pauseReason: message.slice(0, 300) } });
+        }
+      }
+      await new Promise((resolve) => setTimeout(resolve, SEND_DELAY_MS));
+    }
+    // Campanhas sem pendentes terminam.
+    const open = await prisma.billingCampaign.findMany({ where: { status: "sending" }, select: { id: true } });
+    for (const campaign of open) {
+      const left = await prisma.billingDispatch.count({ where: { campaignId: campaign.id, status: { in: ["pending", "sending"] } } });
+      if (!left) await prisma.billingCampaign.update({ where: { id: campaign.id }, data: { status: "done", finishedAt: new Date() } });
+    }
+  } catch (error) {
+    console.error("[financeiro] fila de cobrança:", error);
+  } finally {
+    running = false;
+  }
+}
+
+type StatusEvent = { id?: string; status?: string; timestamp?: string; errors?: { code?: number; title?: string; message?: string; error_data?: { details?: string } }[] };
+
+/** Webhook da Meta: enviado → entregue → lido; falha libera a trava do título para nova tentativa. */
+export async function applyBillingDispatchStatus(event: StatusEvent) {
+  if (!event.id || !event.status) return;
+  const row = await prisma.billingDispatch.findUnique({ where: { externalId: event.id }, select: { id: true, status: true } });
+  if (!row) return;
+  const next = nextBillingStatus(row.status, event.status);
+  if (!next) return;
+  const at = event.timestamp ? new Date(Number(event.timestamp) * 1000) : new Date();
+  const error = event.errors?.[0];
+  const updated = await prisma.billingDispatch.updateMany({
+    where: { id: row.id, status: row.status },
+    data: {
+      status: next,
+      ...(next === "delivered" ? { deliveredAt: at } : {}),
+      ...(next === "read" ? { readAt: at } : {}),
+      ...(next === "failed" ? { failedAt: at, reason: `${error?.code ? `${error.code}: ` : ""}${error?.error_data?.details ?? error?.title ?? error?.message ?? "Falha informada pela Meta"}`.slice(0, 500) } : {}),
+    },
+  });
+  if (updated.count && next === "failed") await releaseLocks([row.id]);
+}

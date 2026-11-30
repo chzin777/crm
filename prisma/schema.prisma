@@ -1527,3 +1527,101 @@ model BrasilPointsRedemption {
   @@index([userId, createdAt(sort: Desc)])
   @@map("brasil_points_redemptions")
 }
+
+/// Régua de cobrança (/financeiro/regua): 1ª e 2ª chamada, cada uma com modelo aprovado na Meta (fora da janela de 24 h).
+model BillingStage {
+  id               String   @id @default(cuid())
+  callNumber       Int      @unique
+  name             String
+  templateName     String?
+  templateLanguage String   @default("pt_BR")
+  /// Mínimo de dias de atraso do título para entrar nesta chamada.
+  daysOverdue      Int      @default(1)
+  /// 2ª chamada: dias mínimos depois do envio da 1ª chamada do mesmo título.
+  minIntervalDays  Int      @default(0)
+  /// Ordem das variáveis do modelo ({{1}}, {{2}}...): nome, loja, valor, vencimento, referencia...
+  variables        Json     @default("[]")
+  isActive         Boolean  @default(true)
+  updatedById      String?
+  createdAt        DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt        DateTime @updatedAt @db.Timestamptz(6)
+
+  @@map("billing_stages")
+}
+
+/// Campanha de cobrança em lote (/financeiro/campanhas): filtros, chamada (1 ou 2) e modelo aprovado.
+model BillingCampaign {
+  id               String            @id @default(cuid())
+  name             String
+  callNumber       Int
+  templateName     String
+  templateLanguage String            @default("pt_BR")
+  variables        Json              @default("[]")
+  filters          Json              @default("{}")
+  /// 2ª chamada sem a 1ª enviada antes (ação explícita da campanha).
+  allowSkip        Boolean           @default(false)
+  /// sending | paused | done | cancelled
+  status           String            @default("sending")
+  pauseReason      String?
+  createdById      String?
+  createdByName    String?
+  createdAt        DateTime          @default(now()) @db.Timestamptz(6)
+  startedAt        DateTime?         @db.Timestamptz(6)
+  finishedAt       DateTime?         @db.Timestamptz(6)
+  updatedAt        DateTime          @updatedAt @db.Timestamptz(6)
+  dispatches       BillingDispatch[]
+
+  @@index([createdAt(sort: Desc)])
+  @@map("billing_campaigns")
+}
+
+/// Um envio (ou bloqueio) de cobrança por cliente na campanha: histórico em /financeiro/logs.
+model BillingDispatch {
+  id           String          @id @default(cuid())
+  campaignId   String
+  campaign     BillingCampaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  callNumber   Int
+  cpf          String
+  customerName String
+  rawPhone     String?
+  phone        String?
+  storeCode    String?
+  storeName    String?
+  titleIds     String[]
+  titleRefs    String?
+  amount       Float           @default(0)
+  oldestDue    String?
+  daysLate     Int             @default(0)
+  params       Json            @default("[]")
+  templateName String
+  /// pending | sending | sent | delivered | read | failed | cancelled | ignored_invalid_phone | ignored_duplicate | ignored_not_ready
+  status       String          @default("pending")
+  reason       String?
+  externalId   String?         @unique
+  sentAt       DateTime?       @db.Timestamptz(6)
+  deliveredAt  DateTime?       @db.Timestamptz(6)
+  readAt       DateTime?       @db.Timestamptz(6)
+  failedAt     DateTime?       @db.Timestamptz(6)
+  createdAt    DateTime        @default(now()) @db.Timestamptz(6)
+  updatedAt    DateTime        @updatedAt @db.Timestamptz(6)
+
+  @@unique([campaignId, cpf])
+  @@index([campaignId, status])
+  @@index([status, createdAt(sort: Desc)])
+  @@index([cpf])
+  @@map("billing_dispatches")
+}
+
+/// Trava anti-duplicidade: cada título recebe cada chamada uma única vez (INSERT ... ON CONFLICT DO NOTHING).
+/// Liberada só quando o envio comprovadamente não saiu (falha/cancelado), para poder tentar de novo.
+model BillingTitleCall {
+  titleId    String
+  callNumber Int
+  dispatchId String
+  campaignId String
+  createdAt  DateTime @default(now()) @db.Timestamptz(6)
+
+  @@id([titleId, callNumber])
+  @@index([dispatchId])
+  @@map("billing_title_calls")
+}

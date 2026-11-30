@@ -9,6 +9,8 @@ GET /stock?codes=146011,145644  (cabeçalho x-api-key)  ->  {"items": [{"code", 
   - unidades virtuais (100-199, 1000-2999) ficam de fora; o filtro de varejo (ADM, CD, fábrica) é feito no CRM.
 GET /installments?cpf=12345678901  (cabeçalho x-api-key)  ->  {"found", "name", "items": [{"numero", "parcela", "vencimento", "valor", "posicao", "pagamento", "valorPago", "tipo", "loja"}]}
   - títulos a receber (carnê/boleto) do CPF, últimos 3 anos, sem cancelados;
+GET /receivables?from=YYYY-MM-DD&to=YYYY-MM-DD  (cabeçalho x-api-key)  ->  {"at", "items": [{"id", "cpf", "name", "mobile", "phone", "number", "installment", "due", "amount", "paid", "store", "storeCode", "invoice", "issuedAt", "position"}]}
+  - títulos a receber em aberto (Aberto/Recebendo) com vencimento no período (até 400 dias) para a cobrança do CRM;
 GET /events?kind=overdue|due|paid|good_payer|lab_ready&date=YYYY-MM-DD  (cabeçalho x-api-key)  ->  {"items": [...]}
   - eventos do dia para os gatilhos de /automacoes (parcela vencida/a vencer, baixa, bom pagador, OS pronta no laboratório);
 GET /punctuality?months=24&grace=0  (cabeçalho x-api-key)  ->  {"items": [{"cpf", "due", "onTime", "avgDelay", "maxOverdueDays"}]}
@@ -243,6 +245,14 @@ WHERE PL.PRLA_SITUACAO = 'Produzido' AND PL.PRLA_DT_TERMINO >= :d AND PL.PRLA_DT
 GROUP BY PS.PEDIDO_SAIDA_ID, P.PRCR_CGC_CPF, P.PRCR_NOME, P.PRCR_CELULAR, P.PRCR_FONE
 """
 EVENT_KINDS = set(EVENT_SQL) | {"lab_ready"}
+# Títulos a receber em aberto com vencimento no período (Financeiro > Régua/Campanhas de Cobrança do CRM).
+RECEIVABLES_SQL = f"""{TITLE_COLS}, UE.UNEM_CODIGO, F.FTRA_DT_EMISSAO, T.TITL_POSICAO
+{TITLE_BASE.replace("WHERE T.STATUS", "LEFT JOIN UNIDADE_EMPRESARIAL UE ON UE.UNIDADE_EMPRESARIAL_ID = T.UNIDADE_MANTENEDORA_ID\nWHERE T.STATUS")}
+  AND {OPEN} AND T.TITL_DT_VENCTO >= :f AND T.TITL_DT_VENCTO < :t + 1
+ORDER BY T.TITL_DT_VENCTO
+"""
+MAX_RECEIVABLES = 20000
+MAX_RECEIVABLE_DAYS = 400
 MAX_EVENTS = 2000
 DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
@@ -305,6 +315,23 @@ def events(kind, date):
             "number": str(number or ""), "installment": str(installment or ""), "due": day(due), "amount": money(amount),
             "paidAt": day(paid_at), "paid": money(paid), "store": (store or "").strip(), "invoice": str(invoice or ""), "remaining": int(remaining or 0),
         } for title_id, cpf, name, cel, fone, number, installment, due, amount, paid_at, paid, store, invoice, remaining in cur.fetchmany(MAX_EVENTS)]
+
+
+def receivables(start, end):
+    import datetime as dt
+    with pool.acquire() as conn:
+        conn.call_timeout = 60000
+        cur = conn.cursor()
+        cur.arraysize = 2000
+        cur.execute(RECEIVABLES_SQL, f=dt.datetime.strptime(start, "%Y-%m-%d"), t=dt.datetime.strptime(end, "%Y-%m-%d"))
+        return [{
+            "id": str(title_id), "cpf": re.sub(r"\D", "", cpf or ""), "name": (name or "").strip(),
+            "mobile": (cel or "").strip(), "phone": (fone or "").strip(),
+            "number": str(number or ""), "installment": str(installment or ""), "due": day(due), "amount": money(amount),
+            "paid": money(paid), "store": (store or "").strip(), "storeCode": str(store_code or "").strip(), "invoice": str(invoice or ""),
+            "issuedAt": day(issued), "position": (position or "").strip(),
+        } for title_id, cpf, name, cel, fone, number, installment, due, amount, _paid_at, paid, store, invoice, store_code, issued, position
+            in cur.fetchmany(MAX_RECEIVABLES)]
 
 
 def text(value):
@@ -804,7 +831,8 @@ class Handler(BaseHTTPRequestHandler):
         if url.path == "/health":
             return self._send(200, {"ok": True, "service": "vmset-stock"})
         if url.path not in ("/stock", "/installments", "/events", "/punctuality", "/orders/pending", "/orders/credit",
-                            "/orders/credit/history", "/orders/credit/customer", "/sales/today", "/sales/range", "/sellers/active", *catalog_cache):
+                            "/orders/credit/history", "/orders/credit/customer", "/sales/today", "/sales/range", "/sellers/active",
+                            "/receivables", *catalog_cache):
             return self._send(404, {"error": "not_found"})
         if not TOKEN or not hmac.compare_digest(self.headers.get("x-api-key", ""), TOKEN):
             return self._send(401, {"error": "unauthorized"})
@@ -909,6 +937,23 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(503, {"error": "oracle_unavailable"})
             log(f"eventos {kind} {date}: {len(items)} em {time.monotonic() - started:.2f}s")
             return self._send(200, {"items": items})
+        if url.path == "/receivables":
+            query = parse_qs(url.query)
+            start = (query.get("from", [""])[0]).strip()
+            end = (query.get("to", [""])[0]).strip()
+            if not DATE.match(start) or not DATE.match(end) or start > end:
+                return self._send(400, {"error": "informe from e to (YYYY-MM-DD)"})
+            import datetime as dt
+            if (dt.date.fromisoformat(end) - dt.date.fromisoformat(start)).days > MAX_RECEIVABLE_DAYS:
+                return self._send(400, {"error": f"período de até {MAX_RECEIVABLE_DAYS} dias"})
+            started = time.monotonic()
+            try:
+                items = receivables(start, end)
+            except Exception as error:
+                log(f"ERRO títulos {start}..{end}: {str(error)[:200]}")
+                return self._send(503, {"error": "oracle_unavailable"})
+            log(f"títulos em aberto {start}..{end}: {len(items)} em {time.monotonic() - started:.2f}s")
+            return self._send(200, {"at": time.strftime("%Y-%m-%dT%H:%M:%S"), "items": items})
         if url.path == "/installments":
             cpf = re.sub(r"\D", "", (parse_qs(url.query).get("cpf", [""])[0]))
             if not CPF.match(cpf):

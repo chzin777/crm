@@ -44,6 +44,14 @@ export async function register() {
       .catch((error) => console.error("[process] retomada automática dos disparos:", error));
   }, BOOT_RESUME_DELAY_MS).unref();
 
+  // Cobrança (Financeiro): retoma a fila de envio após deploy/queda; a trava por item no banco evita envio em dobro.
+  setInterval(() => {
+    if (closing) return;
+    void import("@/lib/billing/service")
+      .then(({ runBillingQueue }) => runBillingQueue())
+      .catch((error) => console.error("[process] fila de cobrança:", error));
+  }, BILLING_QUEUE_MS).unref();
+
   // Presença: a cada 20 s, Online sem interação além do limite de /configuracoes vira Offline (não depende do navegador
   // aberto). Atualização condicional no banco: rodar nas duas cores do blue/green ao mesmo tempo é inofensivo.
   let sweeping = false;
@@ -56,6 +64,9 @@ export async function register() {
       .finally(() => { sweeping = false; });
   }, PRESENCE_SWEEP_MS).unref();
 }
+
+/** Intervalo da retomada da fila de cobrança. */
+const BILLING_QUEUE_MS = 60_000;
 
 /** Intervalo da varredura de inatividade dos operadores. */
 const PRESENCE_SWEEP_MS = 20_000;

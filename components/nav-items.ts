@@ -1,5 +1,5 @@
 import {
-  Award, BarChart3, Coins, FileText, Gem, KeyRound, Kanban, Layers, LayoutDashboard, Megaphone, MessageSquare, MessageSquareText,
+  AlertTriangle, Award, BarChart3, CalendarClock, ScrollText, Send, Coins, FileText, Gem, KeyRound, Kanban, Layers, LayoutDashboard, Megaphone, MessageSquare, MessageSquareText,
   PackageSearch, ListOrdered, Settings, Sparkles, Store, Target, Trophy, UserCog, Users, Workflow, Zap,
   type LucideIcon,
 } from "lucide-react";
@@ -30,6 +30,10 @@ export const MENU_ITEMS: NavItem[] = [
   { title: "Clientes VIP & Pontuação", href: "/clientes-vip", icon: Gem },
   { title: "Usuários", href: "/usuarios", icon: UserCog },
   { title: "Permissões", href: "/permissoes", icon: KeyRound },
+  { title: "Régua de Cobrança", href: "/financeiro/regua", icon: CalendarClock, short: "Régua" },
+  { title: "Campanhas de Cobrança", href: "/financeiro/campanhas", icon: Send, short: "Cobrança" },
+  { title: "Inadimplentes", href: "/financeiro/inadimplentes", icon: AlertTriangle },
+  { title: "Logs de Cobrança", href: "/financeiro/logs", icon: ScrollText, short: "Logs" },
   { title: "Inteligência Artificial", href: "/ia", icon: Sparkles },
   { title: "Configurações", href: "/configuracoes", icon: Settings },
 ];

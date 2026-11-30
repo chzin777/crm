@@ -9,7 +9,7 @@ import { authClient } from "@/lib/auth-client";
 import { usePermissions } from "@/hooks/usePermissions";
 import { canAccessModule, moduleForPath } from "@/lib/permissions";
 import { PresenceSelector } from "@/components/PresenceSelector";
-import { ChevronDown, LogOut, User as UserIcon, TrendingUp, Target, Building2, BookOpen } from "lucide-react";
+import { ChevronDown, LogOut, User as UserIcon, TrendingUp, Target, Building2, BookOpen, Wallet } from "lucide-react";
 import { MENU_ITEMS } from "@/components/nav-items";
 
 const ITEM_ACTIVE = "bg-[#051647]/[0.07] text-[#051647] dark:bg-white/10 dark:text-[#C4D600]";
@@ -76,6 +76,7 @@ export function Sidebar({ collapsed, mobile = false }: { collapsed?: boolean; mo
     { id: "vendas", label: "Vendas", icon: TrendingUp, items: [byHref("/"), byHref("/chat"), byHref("/produtos"), byHref("/filas"), byHref("/respostas-rapidas"), byHref("/metricas-atendimento"), byHref("/atendentes"), byHref("/vendas/ao-vivo")] },
     { id: "marketing", label: "Marketing", icon: Target, items: [byHref("/contatos"), byHref("/segmentos"), byHref("/campanhas"), byHref("/modelos"), byHref("/nps"), byHref("/automacoes"), byHref("/clientes-vip")] },
     { id: "gestao", label: "Gestão", icon: Building2, items: [byHref("/lojas"), byHref("/vendas/metas"), byHref("/vendas/campanhas"), byHref("/brasil-points"), byHref("/usuarios"), byHref("/permissoes")] },
+    { id: "financeiro", label: "Financeiro", icon: Wallet, items: [byHref("/financeiro/regua"), byHref("/financeiro/campanhas"), byHref("/financeiro/inadimplentes"), byHref("/financeiro/logs")] },
   ]
     .map((group) => ({ ...group, items: group.items.filter((item) => canAccess(item.href)) }))
     .filter((group) => group.items.length > 0);
