@@ -7,7 +7,7 @@ import {
   Activity, BadgeCheck, BadgeDollarSign, Bell, BellOff, CalendarDays, Check, ChevronLeft, ChevronRight, CreditCard, Expand, Eye, Glasses, Hash, LayoutList, Loader2, MessageCircle, Minimize, Package, Pencil,
   Receipt, RefreshCw, Search, ShoppingBag, Store, Sun, Tags, Target, TrendingUp, Trophy, UserRound, Users, WifiOff, X, Zap, ArrowDownRight, ArrowUpRight, History,
 } from "lucide-react";
-import { clockOf, formatPct, ordersUntil, yoyChange, yoyLabel, yoyRange } from "@/lib/sales-live/yoy";
+import { clockOf, cutoffGap, formatPct, ordersUntil, yoyChange, yoyLabel, yoyRange } from "@/lib/sales-live/yoy";
 import { EntityDialog } from "@/components/EntityDialog";
 import { useToast } from "@/components/ToastProvider";
 import { ChartTooltip, FadeGradient, SegmentedControl, cardClass, chartTheme } from "@/components/dashboard/DashboardKit";
@@ -51,18 +51,23 @@ const PAYMENT_COLORS = ["#002187", LIME, "#F7915E", "#0ea5e9", "#8b5cf6", "#94a3
 const compactMoney = (value: number) => (value >= 1000 ? `R$ ${(value / 1000).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} mil` : formatMoney(value));
 
 /** Comparativo com o mesmo período do ano passado, dentro do card de faturamento (fundo azul-escuro). */
-function YoyCompare({ current, previous, label, error }: { current: number; previous: number | null; label: string; error: string }) {
+function YoyCompare({ current, previous, fullDay, period, label, error }: { current: number; previous: number | null; fullDay: number | null; period: PeriodPreset; label: string; error: string }) {
   const change = previous === null ? null : yoyChange(current, previous);
   const up = change?.direction === "up";
   const down = change?.direction === "down";
   const Arrow = down ? ArrowDownRight : ArrowUpRight;
+  // Recorte "até HH:MM": quanto o ano passado ainda vendeu depois desse horário (só quando a diferença é relevante).
+  const gap = previous !== null && fullDay !== null ? cutoffGap(previous, fullDay) : 0;
+  const fullLabel = period === "today" ? "Dia inteiro" : "Período inteiro";
+  const detail = gap ? `${fullLabel} no ano passado: ${formatMoney(fullDay!)} (+${formatMoney(gap)} depois deste horário)` : "";
   return (
-    <div className="mt-2 flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-2xl bg-white/[0.07] px-3 py-2 ring-1 ring-white/10" title={label}>
+    <div className="mt-2 flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-2xl bg-white/[0.07] px-3 py-2 ring-1 ring-white/10" title={detail ? `${label}\n${detail}` : label}>
       <div className="min-w-0">
         <p className="flex min-w-0 items-center gap-1 text-[10px] font-medium uppercase tracking-wide text-white/60"><History className="h-3.5 w-3.5 shrink-0" /><span className="truncate">Ano passado · {label}</span></p>
         <p className="mt-0.5 truncate text-sm font-bold tabular-nums text-white">
           {previous === null ? (error ? <span className="text-xs font-medium text-white/60">{error}</span> : <Loader2 className="inline h-3.5 w-3.5 animate-spin text-white/60" aria-label="Carregando comparativo" />) : formatMoney(previous)}
         </p>
+        {gap > 0 && <p className="truncate text-[10px] text-white/55">{fullLabel}: {formatMoney(fullDay!)}</p>}
       </div>
       {change && (
         <span
@@ -680,7 +685,10 @@ export default function LiveSalesPage() {
     if (!lastYear || !lastYearData || lastYearData.key !== lastYearKey) return null;
     const lyOrders = ordersInStores(ordersUntil(filterOrdersByItems(lastYearData.orders, itemFilter), lastYear.to, yoyCutoff), selectedStores);
     const lyReturns = filterReturnsByItems(lastYearData.returns, itemFilter).filter((item) => !selectedStores.length || selectedStores.includes(item.store));
-    return dayKpis(lyOrders, lyReturns);
+    const kpisUntil = dayKpis(lyOrders, lyReturns);
+    // Fechamento do período inteiro no ano passado (sem o corte "até HH:MM"): detalhe secundário do comparativo.
+    const full = yoyCutoff ? dayKpis(ordersInStores(filterOrdersByItems(lastYearData.orders, itemFilter), selectedStores), lyReturns).revenue : kpisUntil.revenue;
+    return { ...kpisUntil, fullRevenue: full };
   }, [lastYear, lastYearData, lastYearKey, itemFilter, yoyCutoff, selectedStores]);
   // Hoje: hora a hora; períodos: dia a dia (destaque no dia de hoje, se estiver no intervalo).
   const hourly = useMemo<HourPoint[]>(() => (isLive ? hourlySeries(scoped, currentHour) : dailySeries(scoped, rangeFrom, rangeTo)), [isLive, scoped, currentHour, rangeFrom, rangeTo]);
@@ -904,7 +912,7 @@ export default function LiveSalesPage() {
                 <p className="min-w-0 truncate text-[10px] tabular-nums text-white/60">{compactMoney(crm.revenue)} · {crm.orders} ped.</p>
               </div>
             </div>
-            {lastYear && <YoyCompare current={kpis.revenue} previous={lastYearKpis?.revenue ?? null} label={yoyLabel(period, lastYear, yoyCutoff)} error={lastYearError} />}
+            {lastYear && <YoyCompare current={kpis.revenue} previous={lastYearKpis?.revenue ?? null} fullDay={yoyCutoff && lastYearKpis ? lastYearKpis.fullRevenue : null} period={period} label={yoyLabel(period, lastYear, yoyCutoff)} error={lastYearError} />}
           </div>
         </section>
 

@@ -12,13 +12,21 @@ export function shiftYear(day: string, years = -1) {
   return `${year}-${String(m).padStart(2, "0")}-${String(Math.min(d, last)).padStart(2, "0")}`;
 }
 
+/** Mesmo dia da semana do ano passado, o mais próximo da mesma data (−52 semanas = −364 dias: segunda com segunda). */
+export const sameWeekdayLastYear = (day: string) => shiftDay(day, -364);
+
+const WEEKDAYS = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
+/** "Seg", "Dom"... do dia AAAA-MM-DD. */
+export const weekdayOf = (day: string) => WEEKDAYS[new Date(`${day}T12:00:00Z`).getUTCDay()];
+
 /**
  * Intervalo equivalente do ano passado:
- * Hoje = mesmo dia/mês; Esta semana = mesma semana do calendário (−52 semanas, mesmo dia da semana);
+ * Hoje = mesmo dia da semana mais próximo da data (−364 dias; nunca segunda contra domingo);
+ * Esta semana = mesma semana do calendário (−52 semanas, mesmo dia da semana);
  * Este mês e Personalizado = início e fim deslocados em −1 ano.
  */
 export function yoyRange(preset: PeriodPreset, range: { from: string; to: string }) {
-  if (preset === "week") return { from: shiftDay(range.from, -364), to: shiftDay(range.to, -364) };
+  if (preset === "today" || preset === "week") return { from: sameWeekdayLastYear(range.from), to: sameWeekdayLastYear(range.to) };
   return { from: shiftYear(range.from), to: shiftYear(range.to) };
 }
 
@@ -27,8 +35,8 @@ const br = (day: string) => `${day.slice(8, 10)}/${day.slice(5, 7)}/${day.slice(
 /** Rótulo curto do comparativo; `cutoff` (HH:MM) quando o período termina hoje (compara até a mesma hora). */
 export function yoyLabel(preset: PeriodPreset, last: { from: string; to: string }, cutoff: string | null) {
   const until = cutoff ? ` até ${cutoff}` : "";
-  if (preset === "today") return `vs. ${br(last.from)}${until}`;
-  if (preset === "week") return `vs. mesma semana/${last.from.slice(0, 4)} (${br(last.from).slice(0, 5)} a ${br(last.to).slice(0, 5)}${until})`;
+  if (preset === "today") return `vs. ${weekdayOf(last.from)}, ${br(last.from)}${until}`;
+  if (preset === "week") return `vs. mesma semana/${last.from.slice(0, 4)} (${weekdayOf(last.from)} ${br(last.from).slice(0, 5)} a ${weekdayOf(last.to)} ${br(last.to).slice(0, 5)}${until})`;
   if (preset === "month") return `vs. ${last.from.slice(5, 7)}/${last.from.slice(0, 4)}${last.to.slice(8, 10) !== lastDayOfMonth(last.to) ? ` (até dia ${Number(last.to.slice(8, 10))}${until})` : ""}`;
   return `vs. ${br(last.from)} a ${br(last.to)}${until}`;
 }
@@ -41,13 +49,33 @@ const lastDayOfMonth = (day: string) => {
 /** Hora HH:MM de Brasília de um instante ISO. */
 export const clockOf = (at: string) => new Date(new Date(at).getTime() - 3 * 3_600_000).toISOString().slice(11, 16);
 
+/** Hora real do pedido (HH:MM) ou null quando o VMSet não registrou (hora zerada, "--:--"). */
+function realClockOf(order: { at: string; time?: string }) {
+  // O instante `at` já é a hora certa (emissão da nota no pedido de outro dia); "--:--" = sem hora real (00:00 de preenchimento).
+  if (order.time !== undefined && !/^\d{2}:\d{2}$/.test(order.time)) return null;
+  return clockOf(order.at);
+}
+
 /**
  * Período que termina hoje: no último dia do ano passado só entram pedidos até a mesma hora de agora
- * (comparação justa com o dia ainda em andamento). Pedido sem hora registrada fica (como no total de hoje).
+ * (comparação justa com o dia ainda em andamento). A hora é a de Brasília (UTC−3, sem horário de verão desde 2019).
+ * Pedido sem hora registrada (00:00 de preenchimento) nunca é cortado: fica, como no total de hoje.
  */
-export function ordersUntil<T extends { at: string; day?: string }>(orders: T[], lastDay: string, cutoff: string | null) {
+export function ordersUntil<T extends { at: string; day?: string; time?: string }>(orders: T[], lastDay: string, cutoff: string | null) {
   if (!cutoff) return orders;
-  return orders.filter((order) => (order.day ?? "") !== lastDay || clockOf(order.at) <= cutoff);
+  return orders.filter((order) => {
+    if ((order.day ?? dayOfAt(order.at)) !== lastDay) return true;
+    const clock = realClockOf(order);
+    return clock === null || clock <= cutoff;
+  });
+}
+
+const dayOfAt = (at: string) => new Date(new Date(at).getTime() - 3 * 3_600_000).toISOString().slice(0, 10);
+
+/** Diferença relevante entre o recorte "até HH:MM" e o dia inteiro do ano passado (≥ 1% ou R$ 1): mostra no detalhe. */
+export function cutoffGap(partial: number, full: number) {
+  const gap = Math.round((full - partial) * 100) / 100;
+  return gap >= 1 && (partial <= 0 || gap / partial >= 0.01) ? gap : 0;
 }
 
 export type YoyChange = { pct: number | null; direction: "up" | "down" | "new" | "flat" };
