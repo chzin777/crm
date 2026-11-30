@@ -121,7 +121,11 @@ function ChatWorkspace() {
 
   const loadScheduled = useCallback(async (id: string) => {
     const response = await fetch(`/api/chat/conversations/${id}/scheduled`, { cache: "no-store" }).catch(() => null);
-    if (response?.ok) setScheduled(((await response.json()) as { items: ScheduledMessageItem[] }).items);
+    if (!response?.ok) return;
+    const items = ((await response.json()) as { items: ScheduledMessageItem[] }).items;
+    // Agendados de outra conversa (resposta atrasada depois de trocar) nunca entram na timeline aberta.
+    if (selectedRef.current !== id) return;
+    setScheduled(items);
   }, []);
 
   useEffect(() => {
@@ -226,16 +230,24 @@ function ChatWorkspace() {
   // Detalhe que chega depois de trocar de conversa é descartado (nunca mostra dados do cliente anterior).
   const selectedRef = useRef(selectedId);
   selectedRef.current = selectedId;
-  const loadDetail = useCallback(async (id: string) => {
-    const response = await fetch(`/api/chat/conversations/${id}`, { cache: "no-store" });
+  const loadDetail = useCallback(async (id: string, signal?: AbortSignal) => {
+    const response = await fetch(`/api/chat/conversations/${id}`, { cache: "no-store", signal });
     const data = response.ok ? ((await response.json()) as ConversationDetail) : null;
-    if (selectedRef.current !== id) return;
+    if (signal?.aborted || selectedRef.current !== id) return;
     setDetail(data);
   }, []);
 
   useEffect(() => {
-    if (selectedId) void loadDetail(selectedId).catch((error) => console.error("[chat]", error));
-    else setDetail(null);
+    if (!selectedId) {
+      setDetail(null);
+      return;
+    }
+    // Trocou de conversa (ou chegou novo evento): a requisição anterior é cancelada e nunca chega à tela.
+    const controller = new AbortController();
+    void loadDetail(selectedId, controller.signal).catch((error) => {
+      if ((error as { name?: string })?.name !== "AbortError") console.error("[chat]", error);
+    });
+    return () => controller.abort();
   }, [selectedId, loadDetail, tick]);
 
   const select = (id: string | null) => {
@@ -666,7 +678,7 @@ function ChatWorkspace() {
                     <PanelRight className="h-5 w-5" />
                   </button>
                   <FloatingMenu
-                    key={open.id}
+                    key={`${open.id}-menu`}
                     label="Ações da conversa"
                     widthClassName="w-60"
                     triggerClassName="grid h-9 w-9 cursor-pointer place-items-center rounded-lg text-slate-500 transition-colors hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-white/10"
@@ -676,8 +688,10 @@ function ChatWorkspace() {
                 </div>
               </div>
               <HandoffBriefCard key={`${open.id}-brief`} conversationId={open.id} tick={tick} />
+              {/* Chaves únicas por irmão: chave repetida (lista e composer com o mesmo id) deixava o React manter a
+                  timeline da conversa anterior montada ao trocar rápido, empilhando balões e duas rolagens. */}
               <MessageList
-                key={open.id}
+                key={`${open.id}-messages`}
                 conversationId={open.id}
                 tick={tick}
                 onReply={canWrite ? setReplyTo : undefined}
@@ -687,7 +701,7 @@ function ChatWorkspace() {
               />
               <FinancialApprovalCard key={`${open.id}-approval`} conversationId={open.id} tick={tick} canWrite={canWrite && !open.closedAt} onChanged={refreshOpen} />
               <Composer
-                key={open.id}
+                key={`${open.id}-composer`}
                 conversation={open}
                 agentName={agentName}
                 canWrite={canWrite}
@@ -723,7 +737,7 @@ function ChatWorkspace() {
 
         {showPanel && open && (
           <CustomerPanel
-            key={open.id}
+            key={`${open.id}-panel`}
             conversationId={open.id}
             canWrite={canWrite}
             refreshKey={followUpKey}
@@ -777,7 +791,7 @@ function ChatWorkspace() {
 
         {showDetails && open && detail?.id === open.id && (
           <ContactDetailsDialog
-            key={open.id}
+            key={`${open.id}-details`}
             conversation={detail}
             canWrite={canWrite}
             onClose={() => setShowDetails(false)}

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { AlertTriangle } from "lucide-react";
+import { AlertTriangle, Hourglass } from "lucide-react";
 import { useToast } from "@/components/ToastProvider";
 import type { InstallmentsSummary } from "@/lib/ai/installments";
 
@@ -80,7 +80,7 @@ export function FinancialApprovalCard({ conversationId, tick, canWrite, onChange
   return (
     <section aria-label="Aprovação financeira pendente" className="mx-3 mb-2 space-y-2 rounded-xl border-2 border-[#F7915E]/60 bg-[#fff8f3] p-3 text-xs text-slate-700 shadow-sm dark:border-[#F7915E]/50 dark:bg-[#07194f] dark:text-slate-200">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <span className="rounded-full bg-[#F7915E]/20 px-2 py-0.5 text-[11px] font-bold text-[#9a3d12] dark:text-[#F7915E]">⏳ Aprovação Financeira</span>
+        <span className="inline-flex items-center gap-1 rounded-full bg-[#F7915E]/20 px-2 py-0.5 text-[11px] font-bold text-[#9a3d12] dark:text-[#F7915E]"><Hourglass className="h-3 w-3" />Aprovação Financeira</span>
         <span className="text-[10px] text-slate-500">Nada foi enviado ao cliente ainda</span>
       </div>
       <div className="grid gap-2 sm:grid-cols-2">
