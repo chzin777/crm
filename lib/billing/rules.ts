@@ -130,7 +130,12 @@ export const DELIVERED_LIKE = new Set(["sent", "delivered", "read"]);
 
 export type StageRule = { callNumber: CallNumber; daysOverdue: number; minIntervalDays: number };
 
-export type TitleView = Receivable & { daysLate: number; calls: Partial<Record<CallNumber, CallRecord>> };
+export type TitleView = Receivable & {
+  daysLate: number;
+  /** Dias desde o vencimento com sinal (negativo = vence em N dias). Gatilho "X dias antes do vencimento". */
+  daysFromDue?: number;
+  calls: Partial<Record<CallNumber, CallRecord>>;
+};
 
 export type CustomerGroup = {
   cpf: string;
@@ -160,11 +165,12 @@ export function groupCustomers(receivables: Receivable[], filters: BillingFilter
     if (filters.issuedTo && (!title.issuedAt || title.issuedAt > filters.issuedTo)) continue;
     const storeCode = (title.storeCode ?? "").replace(/^0+(?=\d)/, "");
     if (filters.stores?.length && !filters.stores.includes(storeCode)) continue;
-    const daysLate = Math.max(0, daysBetween(title.due, today));
+    const daysFromDue = daysBetween(title.due, today);
+    const daysLate = Math.max(0, daysFromDue);
     if (filters.minDaysLate !== null && filters.minDaysLate !== undefined && daysLate < filters.minDaysLate) continue;
     if (filters.maxDaysLate !== null && filters.maxDaysLate !== undefined && daysLate > filters.maxDaysLate) continue;
     const open = Math.max(0, Math.round(((title.amount ?? 0) - (title.paid ?? 0)) * 100) / 100) || title.amount;
-    const view: TitleView = { ...title, storeCode, amount: open, daysLate, calls: { 1: calls(title.id, 1), 2: calls(title.id, 2) } };
+    const view: TitleView = { ...title, storeCode, amount: open, daysLate, daysFromDue, calls: { 1: calls(title.id, 1), 2: calls(title.id, 2) } };
     const group = byCpf.get(title.cpf) ?? { cpf: title.cpf, name: title.name, mobile: title.mobile, phone: title.phone, storeCode, store: title.store, titles: [], amount: 0, oldestDue: null, daysLate: 0, stage: "none" as const };
     group.titles.push(view);
     if (!group.mobile && title.mobile) group.mobile = title.mobile;
@@ -204,7 +210,8 @@ export type TitleBlock = "duplicate" | "not_ready";
  */
 export function titleEligibility(title: TitleView, rule: StageRule, now: Date, allowSkip = false): true | TitleBlock {
   if (title.calls[rule.callNumber]) return "duplicate";
-  if (title.daysLate < rule.daysOverdue) return "not_ready";
+  // daysOverdue negativo = "N dias antes do vencimento" (lembrete); positivo = dias de atraso.
+  if ((title.daysFromDue ?? title.daysLate) < rule.daysOverdue) return "not_ready";
   if (rule.callNumber === 2 && !allowSkip) {
     const first = title.calls[1];
     if (!first || !DELIVERED_LIKE.has(first.status) || !first.sentAt) return "not_ready";

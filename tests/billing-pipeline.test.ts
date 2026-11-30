@@ -1,0 +1,125 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+import { groupCustomers, titleEligibility, type BillingFilters, type CallLookup, type CallRecord, type Receivable, type StageRule } from "@/lib/billing/rules";
+import {
+  buildBillingPipeline, buildTimeline, customerStage, regularizedFromDispatches, stageIndicators, stageShortcuts, timelineWarnings, triggerLabel, type DispatchRecord,
+} from "@/lib/billing/pipeline";
+import { filtersFromQuery, defaultFilters } from "@/components/financeiro/shared";
+
+const TODAY = "2026-11-30";
+const NOW = new Date("2026-11-30T15:00:00Z");
+const call1: StageRule = { callNumber: 1, daysOverdue: 1, minIntervalDays: 0 };
+const call2: StageRule = { callNumber: 2, daysOverdue: 15, minIntervalDays: 7 };
+const rules = { call1, call2, criticalDays: 60 };
+
+let seq = 0;
+const title = (patch: Partial<Receivable>): Receivable => ({
+  id: `t${++seq}`, cpf: "11122233344", name: "MARIA DA SILVA", mobile: "(62) 99812-3344", phone: "", number: String(900 + seq), installment: "1", due: "2026-11-10",
+  amount: 100, paid: null, store: "LJ 13", storeCode: "13", invoice: "", issuedAt: "2026-05-01", position: "Aberto", ...patch,
+});
+const filters = (patch: Partial<BillingFilters> = {}): BillingFilters => ({ dueFrom: "2026-01-01", dueTo: "2026-12-31", stage: "any", stores: [], ...patch });
+const lookup = (records: Record<string, CallRecord> = {}): CallLookup => (titleId, callNumber) => records[`${titleId}:${callNumber}`];
+const sent = (days: number): CallRecord => ({ status: "delivered", sentAt: new Date(NOW.getTime() - days * 86_400_000).toISOString() });
+
+describe("linha do tempo da régua", () => {
+  it("gatilho antes/depois do vencimento e ordem dos marcos", () => {
+    expect(triggerLabel(-3)).toBe("3 dias antes do vencimento");
+    expect(triggerLabel(0)).toBe("No dia do vencimento");
+    expect(triggerLabel(1)).toBe("1 dia após o vencimento");
+    const marks = buildTimeline([
+      { callNumber: 2, name: "2ª Chamada", daysOverdue: 5, minIntervalDays: 7, isActive: true },
+      { callNumber: 1, name: "Lembrete", daysOverdue: -2, minIntervalDays: 0, isActive: true },
+    ]);
+    expect(marks.map((mark) => mark.label)).toEqual(["Lembrete", "Vencimento", "2ª Chamada"]);
+    // 2ª chamada: gatilho 5, mas só depois de 1ª (−2) + 7 dias → dia 5 efetivo; com intervalo maior, empurra.
+    expect(marks[2].day).toBe(5);
+    expect(buildTimeline([{ callNumber: 1, name: "1ª", daysOverdue: 1, minIntervalDays: 0, isActive: true }, { callNumber: 2, name: "2ª", daysOverdue: 3, minIntervalDays: 10, isActive: true }])[2].day).toBe(11);
+  });
+
+  it("avisa quando a 2ª atropelaria a 1ª", () => {
+    expect(timelineWarnings([{ callNumber: 1, name: "", daysOverdue: 10, minIntervalDays: 0, isActive: true }, { callNumber: 2, name: "", daysOverdue: 5, minIntervalDays: 0, isActive: true }])).toHaveLength(2);
+    expect(timelineWarnings([{ callNumber: 1, name: "", daysOverdue: 1, minIntervalDays: 0, isActive: true }, { callNumber: 2, name: "", daysOverdue: 15, minIntervalDays: 7, isActive: true }])).toEqual([]);
+  });
+
+  it("lembrete antes do vencimento: título a vencer fica apto N dias antes", () => {
+    const [group] = groupCustomers([title({ due: "2026-12-02" })], filters(), TODAY, lookup());
+    expect(group.titles[0].daysFromDue).toBe(-2);
+    expect(titleEligibility(group.titles[0], { callNumber: 1, daysOverdue: -3, minIntervalDays: 0 }, NOW)).toBe(true);
+    expect(titleEligibility(group.titles[0], { callNumber: 1, daysOverdue: -1, minIntervalDays: 0 }, NOW)).toBe("not_ready");
+  });
+
+  it("intervalo entre chamadas: 2ª só depois da 1ª entregue + intervalo", () => {
+    const a = title({ due: "2026-11-01" });
+    const [group] = groupCustomers([a], filters(), TODAY, lookup({ [`${a.id}:1`]: sent(3) }));
+    expect(titleEligibility(group.titles[0], call2, NOW)).toBe("not_ready");
+    const [later] = groupCustomers([a], filters(), TODAY, lookup({ [`${a.id}:1`]: sent(8) }));
+    expect(titleEligibility(later.titles[0], call2, NOW)).toBe(true);
+  });
+});
+
+describe("pipeline de cobrança: estágios, contagens e R$", () => {
+  const customers = () => {
+    const pre = title({ cpf: "1", due: "2026-12-05", amount: 50 });
+    const firstNew = title({ cpf: "2", due: "2026-11-25", amount: 200 });
+    const waiting = title({ cpf: "3", due: "2026-11-01", amount: 300 });
+    const ready2 = title({ cpf: "4", due: "2026-11-01", amount: 400 });
+    const got2 = title({ cpf: "5", due: "2026-11-05", amount: 500 });
+    const critical = title({ cpf: "6", due: "2026-09-01", amount: 600, mobile: "123" });
+    const critical2 = title({ cpf: "6", due: "2026-09-15", amount: 150, mobile: "123" });
+    const calls = lookup({ [`${waiting.id}:1`]: sent(2), [`${ready2.id}:1`]: sent(10), [`${got2.id}:1`]: sent(20), [`${got2.id}:2`]: sent(5) });
+    return groupCustomers([pre, firstNew, waiting, ready2, got2, critical, critical2], filters(), TODAY, calls);
+  };
+
+  it("cada cliente no estágio certo", () => {
+    const stage = Object.fromEntries(customers().map((group) => [group.cpf, customerStage(group, rules, NOW)]));
+    expect(stage).toEqual({ 1: "pre_due", 2: "call1", 3: "waiting2", 4: "call2", 5: "call2", 6: "critical" });
+  });
+
+  it("quantidade de clientes/títulos e soma em aberto por coluna; regularizados na última", () => {
+    const paid = regularizedFromDispatches([
+      { cpf: "9", customerName: "JOAO", storeCode: "013", storeName: "LJ 13", titleIds: ["x1", "x2"], amount: 250, callNumber: 1, status: "read", sentAt: "2026-11-20T10:00:00Z" },
+    ], new Set());
+    const columns = buildBillingPipeline(customers(), rules, NOW, paid);
+    const byId = Object.fromEntries(columns.map((column) => [column.id, { customers: column.customers, titles: column.titles, amount: column.amount }]));
+    expect(byId).toEqual({
+      pre_due: { customers: 1, titles: 1, amount: 50 },
+      call1: { customers: 1, titles: 1, amount: 200 },
+      waiting2: { customers: 1, titles: 1, amount: 300 },
+      call2: { customers: 2, titles: 2, amount: 900 },
+      critical: { customers: 1, titles: 2, amount: 750 },
+      paid: { customers: 1, titles: 2, amount: 250 },
+    });
+    const critical = columns.find((column) => column.id === "critical")!.cards[0];
+    expect(critical).toMatchObject({ phoneValid: false, daysLate: 90, amount: 750 });
+    expect(columns.find((column) => column.id === "call2")!.cards.map((card) => card.cpf)).toEqual(["5", "4"]);
+    expect(columns.find((column) => column.id === "call2")!.cards[0].callStatus).toBe("2ª entregue");
+  });
+
+  it("regularizado: só envio que saiu e cujos títulos saíram do aberto; um por cliente; respeita loja", () => {
+    const base: DispatchRecord = { cpf: "1", customerName: "A", storeCode: "13", storeName: "LJ 13", titleIds: ["a"], amount: 10, callNumber: 1, status: "delivered", sentAt: "2026-11-01T00:00:00Z" };
+    const list = regularizedFromDispatches([
+      base,
+      { ...base, callNumber: 2, sentAt: "2026-11-10T00:00:00Z", amount: 12 },
+      { ...base, cpf: "2", titleIds: ["open"] },
+      { ...base, cpf: "3", status: "failed" },
+      { ...base, cpf: "4", storeCode: "7" },
+    ], new Set(["open"]), ["13"]);
+    expect(list).toEqual([{ cpf: "1", name: "A", store: "LJ 13", amount: 12, titles: 1, callNumber: 2, sentAt: "2026-11-10T00:00:00Z" }]);
+  });
+
+  it("indicadores da etapa: aptos, número inválido, já receberam e disparados", () => {
+    const indicators = stageIndicators(customers(), call1, NOW, 42);
+    // 1 apto (cliente 2), 1 a vencer (fora da régua), 3 já receberam a 1ª, 1 com número inválido.
+    expect(indicators).toMatchObject({ found: 6, eligible: 1, invalidPhone: 1, duplicate: 3, notReady: 1, dispatched: 42, amount: 200 });
+  });
+
+  it("atalhos do estágio levam o filtro para inadimplentes e a chamada para a campanha", () => {
+    expect(stageShortcuts("critical", 60)).toEqual({ query: "minDaysLate=60", call: 2 });
+    expect(stageShortcuts("paid")).toEqual({ query: null, call: null });
+    const parsed = filtersFromQuery("?stage=call1&minDaysLate=60&store=007&dueFrom=2026-01-01", defaultFilters());
+    expect(parsed).toMatchObject({ stage: "call1", minDaysLate: "60", stores: ["007"], dueFrom: "2026-01-01" });
+    const page = readFileSync("app/financeiro/regua/page.tsx", "utf8");
+    expect(page).toContain("flex-nowrap gap-3 overflow-x-auto");
+    expect(page).toContain("/api/financeiro/regua/pipeline");
+  });
+});

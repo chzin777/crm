@@ -7,7 +7,7 @@ import { ChevronDown, Phone, PhoneOff, RefreshCw, Search, Users, Wallet, FileTex
 import { useToast } from "@/components/ToastProvider";
 import { LoadingSpinner } from "@/components/LoadingSpinner";
 import {
-  BillingFiltersForm, FilterToggle, PageHeader, StageBadge, StatusBadge, brDate, cardClass, defaultFilters, filtersBody, ghostButton, money, primaryButton, readJson, titleName,
+  BillingFiltersForm, FilterToggle, PageHeader, filtersFromQuery, StageBadge, StatusBadge, brDate, cardClass, defaultFilters, filtersBody, ghostButton, money, primaryButton, readJson, titleName,
   type FilterState,
 } from "@/components/financeiro/shared";
 
@@ -52,7 +52,13 @@ export default function InadimplentesPage() {
     }
   }, [toast]);
 
-  useEffect(() => { void load(defaultFilters(), 1, DEFAULT_PAGE_SIZE); }, [load]);
+  // Atalho da Régua (ex.: ?stage=call1&minDaysLate=60): já abre filtrado.
+  useEffect(() => {
+    const initial = filtersFromQuery(window.location.search);
+    const fromShortcut = window.location.search.length > 1;
+    if (fromShortcut) { setFilters(initial); setApplied(initial); setShowFilters(true); }
+    void load(initial, 1, DEFAULT_PAGE_SIZE);
+  }, [load]);
 
   const customers = result?.customers ?? [];
   // Filtro novo ou tamanho de página novo: volta para a página 1. Troca de página: rola até o topo da lista.

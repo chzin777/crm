@@ -31,6 +31,22 @@ export const defaultFilters = (): FilterState => ({
   minDaysLate: "", maxDaysLate: "", minAmount: "", maxAmount: "", search: "",
 });
 
+/** Atalhos vindos da Régua (?stage=call1&minDaysLate=60&store=7) aplicados por cima dos filtros padrão. */
+export function filtersFromQuery(search: string, base: FilterState = defaultFilters()): FilterState {
+  const query = new URLSearchParams(search);
+  const digits = (key: string) => (query.get(key) ?? "").replace(/\D/g, "");
+  const stage = query.get("stage");
+  return {
+    ...base,
+    ...(stage === "none" || stage === "call1" || stage === "call2" || stage === "any" ? { stage } : {}),
+    ...(query.has("minDaysLate") ? { minDaysLate: digits("minDaysLate") } : {}),
+    ...(query.has("maxDaysLate") ? { maxDaysLate: digits("maxDaysLate") } : {}),
+    ...(query.get("store") ? { stores: [digits("store")].filter(Boolean) } : {}),
+    ...(/^\d{4}-\d{2}-\d{2}$/.test(query.get("dueFrom") ?? "") ? { dueFrom: query.get("dueFrom")! } : {}),
+    ...(/^\d{4}-\d{2}-\d{2}$/.test(query.get("dueTo") ?? "") ? { dueTo: query.get("dueTo")! } : {}),
+  };
+}
+
 /** Estado da tela → corpo da API (vazio = sem filtro). */
 export const filtersBody = (filters: FilterState) => ({
   ...filters,

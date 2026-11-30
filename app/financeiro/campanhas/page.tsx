@@ -18,7 +18,7 @@ import {
   type BillingWizardState, type WizardStage, type WizardTemplate,
 } from "@/lib/billing/wizard";
 import {
-  BillingFiltersForm, PageHeader, StatusBadge, brDateTime, cardClass, defaultFilters, filtersBody, ghostButton, inputClass, money, primaryButton, readJson, shiftDay, titleName, today,
+  BillingFiltersForm, PageHeader, StatusBadge, brDateTime, cardClass, defaultFilters, filtersBody, filtersFromQuery, ghostButton, inputClass, money, primaryButton, readJson, shiftDay, titleName, today,
   type FilterState,
 } from "@/components/financeiro/shared";
 
@@ -64,6 +64,15 @@ export default function CampanhasCobrancaPage() {
   }, [toast]);
 
   useEffect(() => { void load(); }, [load]);
+
+  // Atalho da Régua (?nova=1&call=2&stage=call1...): abre o assistente já na chamada e com os filtros do estágio.
+  const [shortcut, setShortcut] = useState<{ call: CallNumber; search: string } | null>(null);
+  useEffect(() => {
+    const query = new URLSearchParams(window.location.search);
+    if (query.get("nova") !== "1" || !canSend) return;
+    const timer = setTimeout(() => { setShortcut({ call: query.get("call") === "2" ? 2 : 1, search: window.location.search }); setCreating(true); }, 0);
+    return () => clearTimeout(timer);
+  }, [canSend]);
 
   // Acompanha ao vivo enquanto houver campanha enviando.
   const sending = campaigns?.some((campaign) => campaign.status === "sending");
@@ -138,7 +147,7 @@ export default function CampanhasCobrancaPage() {
         </div>
       )}
 
-      {creating && <NewCampaignDialog onClose={() => setCreating(false)} onCreated={() => { setCreating(false); void load(); }} />}
+      {creating && <NewCampaignDialog initialCall={shortcut?.call} initialSearch={shortcut?.search} onClose={() => { setCreating(false); setShortcut(null); }} onCreated={() => { setCreating(false); setShortcut(null); void load(); }} />}
     </main>
   );
 }
@@ -158,14 +167,14 @@ function Count({ label, value, tone }: { label: string; value: number; tone?: "b
 
 const postJson = (url: string, body: unknown) => fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 
-function NewCampaignDialog({ onClose, onCreated }: { onClose: () => void; onCreated: () => void }) {
+function NewCampaignDialog({ onClose, onCreated, initialCall, initialSearch }: { onClose: () => void; onCreated: () => void; initialCall?: CallNumber; initialSearch?: string }) {
   const toast = useToast();
   const { isDark } = useCrmTheme();
   const [step, setStep] = useState(1);
   const [name, setName] = useState(`Cobrança ${today().split("-").reverse().join("/")}`);
-  const [callNumber, setCallNumber] = useState<CallNumber>(1);
+  const [callNumber, setCallNumber] = useState<CallNumber>(initialCall ?? 1);
   const [allowSkip, setAllowSkip] = useState(false);
-  const [filters, setFilters] = useState<FilterState>(() => ({ ...defaultFilters(), dueTo: shiftDay(today(), -1) }));
+  const [filters, setFilters] = useState<FilterState>(() => filtersFromQuery(initialSearch ?? "", { ...defaultFilters(), dueTo: shiftDay(today(), -1) }));
   const [stores, setStores] = useState<{ code: string; name: string }[]>([]);
   const [stages, setStages] = useState<WizardStage[]>([]);
   const [templates, setTemplates] = useState<Loadable<WizardTemplate[]>>({ loading: true });

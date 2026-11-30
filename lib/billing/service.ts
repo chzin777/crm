@@ -1,12 +1,13 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
+import { buildBillingPipeline, CRITICAL_DAYS, regularizedFromDispatches, stageIndicators } from "@/lib/billing/pipeline";
 import { prisma } from "@/lib/prisma";
 import { brDay } from "@/lib/br-time";
 import { storeNameForErpCode } from "@/lib/stores";
 import { listTemplates, sendTemplate, type WhatsAppTemplate } from "@/lib/meta-whatsapp";
 import { ownTemplates } from "@/lib/meta-sample-templates";
 import {
-  CALL_LABEL, checkBillingPhone, groupCustomers, nextBillingStatus, parseVariables, planCampaign, summarizePlan, templateParamCount, templateParams, variableValues,
+  CALL_LABEL, CALL_NUMBERS, DELIVERED_LIKE, checkBillingPhone, groupCustomers, nextBillingStatus, parseVariables, planCampaign, summarizePlan, templateParamCount, templateParams, variableValues,
   type BillingFilters, type CallLookup, type CallNumber, type CallRecord, type CustomerGroup, type PlannedDispatch, type Receivable, type StageRule, type TemplateVariable,
 } from "@/lib/billing/rules";
 
@@ -79,6 +80,44 @@ export async function getCustomers(filters: BillingFilters, options: { fresh?: b
   return { groups, stores };
 }
 
+// ---------------------------------------------------------------- pipeline da régua
+
+/**
+ * Régua + pipeline: indicadores por chamada (aptos hoje, bloqueados, já disparados) e estágios do ciclo com
+ * quantidade e R$, sobre os mesmos filtros (loja, vencimento, etapa) do resto do Financeiro.
+ */
+export async function billingPipeline(filters: BillingFilters) {
+  const receivables = await fetchReceivables(filters.dueFrom, filters.dueTo);
+  const calls = await loadCalls(receivables.map((item) => item.id));
+  const groups = groupCustomers(receivables, filters, brDay(), calls);
+  const stages = await getStages();
+  const blocked = await blockedPhones();
+  const now = new Date();
+  const ruleOf = (callNumber: CallNumber): StageRule => {
+    const stage = stages.find((item) => item.callNumber === callNumber)!;
+    return { callNumber, daysOverdue: stage.daysOverdue, minIntervalDays: stage.minIntervalDays };
+  };
+  const sentByCall = await prisma.billingDispatch.groupBy({ by: ["callNumber"], where: { status: { in: [...DELIVERED_LIKE] } }, _count: { _all: true } });
+  const indicators = Object.fromEntries(CALL_NUMBERS.map((callNumber) => [callNumber, stageIndicators(
+    groups, ruleOf(callNumber), now, sentByCall.find((row) => row.callNumber === callNumber)?._count._all ?? 0, (phone) => blocked.invalid.has(phone) || blocked.optOut.has(phone),
+  )]));
+  const dispatches = await prisma.billingDispatch.findMany({
+    where: { status: { in: [...DELIVERED_LIKE] }, oldestDue: { gte: filters.dueFrom, lte: filters.dueTo } },
+    select: { cpf: true, customerName: true, storeCode: true, storeName: true, titleIds: true, amount: true, callNumber: true, status: true, sentAt: true },
+    orderBy: { sentAt: "desc" },
+    take: 3000,
+  });
+  const regularized = regularizedFromDispatches(
+    dispatches.map((item) => ({ ...item, sentAt: item.sentAt?.toISOString() ?? null })),
+    new Set(receivables.map((item) => item.id)),
+    filters.stores ?? [],
+  );
+  const columns = buildBillingPipeline(groups, { call1: ruleOf(1), call2: ruleOf(2) }, now, regularized);
+  const stores = [...new Map(receivables.filter((item) => item.storeCode).map((item) => [item.storeCode.replace(/^0+(?=\d)/, ""), item.store])).entries()]
+    .map(([code, name]) => ({ code, name })).sort((a, b) => Number(a.code) - Number(b.code));
+  return { stages, indicators, columns, criticalDays: CRITICAL_DAYS, stores };
+}
+
 // ---------------------------------------------------------------- régua
 
 export type StageView = { callNumber: CallNumber; name: string; templateName: string | null; templateLanguage: string; daysOverdue: number; minIntervalDays: number; variables: TemplateVariable[]; isActive: boolean };
@@ -128,10 +167,12 @@ export async function saveStage(input: Record<string, unknown>, userId: string) 
   const isActive = input.isActive === true;
   if (isActive && !templateName) throw new BillingError("Escolha o modelo antes de ativar a chamada.");
   if (templateName) await checkTemplate(templateName, templateLanguage, variables);
+  const defaultName = CALL_LABEL[callNumber].replace(/^./, (letter) => letter.toUpperCase());
   const data = {
-    name: CALL_LABEL[callNumber].replace(/^./, (letter) => letter.toUpperCase()),
+    name: typeof input.name === "string" && input.name.trim() ? input.name.trim().slice(0, 60) : defaultName,
     templateName, templateLanguage, variables,
-    daysOverdue: clampInt(input.daysOverdue, 0, 365, callNumber === 1 ? 1 : 15),
+    // Negativo = dias ANTES do vencimento (lembrete); a 2ª chamada é sempre depois do vencimento.
+    daysOverdue: clampInt(input.daysOverdue, callNumber === 1 ? -30 : 0, 365, callNumber === 1 ? 1 : 15),
     minIntervalDays: callNumber === 2 ? clampInt(input.minIntervalDays, 0, 180, 7) : 0,
     isActive, updatedById: userId,
   };
