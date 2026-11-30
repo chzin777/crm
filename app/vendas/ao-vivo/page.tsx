@@ -5,8 +5,9 @@ import Link from "next/link";
 import { Bar, CartesianGrid, Cell, ComposedChart, Area, AreaChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import {
   Activity, BadgeCheck, BadgeDollarSign, Bell, BellOff, CalendarDays, Check, ChevronLeft, ChevronRight, CreditCard, Expand, Eye, Glasses, Hash, LayoutList, Loader2, MessageCircle, Minimize, Package, Pencil,
-  Receipt, RefreshCw, Search, ShoppingBag, Store, Sun, Tags, Target, TrendingUp, Trophy, UserRound, Users, WifiOff, X, Zap,
+  Receipt, RefreshCw, Search, ShoppingBag, Store, Sun, Tags, Target, TrendingUp, Trophy, UserRound, Users, WifiOff, X, Zap, ArrowDownRight, ArrowUpRight, History,
 } from "lucide-react";
+import { clockOf, formatPct, ordersUntil, yoyChange, yoyLabel, yoyRange } from "@/lib/sales-live/yoy";
 import { EntityDialog } from "@/components/EntityDialog";
 import { useToast } from "@/components/ToastProvider";
 import { ChartTooltip, FadeGradient, SegmentedControl, cardClass, chartTheme } from "@/components/dashboard/DashboardKit";
@@ -48,6 +49,32 @@ const KIND_COLOR: Record<CategoryKind, string> = { sol: "#F7915E", grau: "#00218
 const PAYMENT_COLORS = ["#002187", LIME, "#F7915E", "#0ea5e9", "#8b5cf6", "#94a3b8", "#64748b"];
 
 const compactMoney = (value: number) => (value >= 1000 ? `R$ ${(value / 1000).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} mil` : formatMoney(value));
+
+/** Comparativo com o mesmo período do ano passado, dentro do card de faturamento (fundo azul-escuro). */
+function YoyCompare({ current, previous, label, error }: { current: number; previous: number | null; label: string; error: string }) {
+  const change = previous === null ? null : yoyChange(current, previous);
+  const up = change?.direction === "up";
+  const down = change?.direction === "down";
+  const Arrow = down ? ArrowDownRight : ArrowUpRight;
+  return (
+    <div className="mt-2 flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-2xl bg-white/[0.07] px-3 py-2 ring-1 ring-white/10" title={label}>
+      <div className="min-w-0">
+        <p className="flex min-w-0 items-center gap-1 text-[10px] font-medium uppercase tracking-wide text-white/60"><History className="h-3.5 w-3.5 shrink-0" /><span className="truncate">Ano passado · {label}</span></p>
+        <p className="mt-0.5 truncate text-sm font-bold tabular-nums text-white">
+          {previous === null ? (error ? <span className="text-xs font-medium text-white/60">{error}</span> : <Loader2 className="inline h-3.5 w-3.5 animate-spin text-white/60" aria-label="Carregando comparativo" />) : formatMoney(previous)}
+        </p>
+      </div>
+      {change && (
+        <span
+          className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-sm font-bold tabular-nums ${up ? "bg-emerald-400/15 text-emerald-300" : down ? "bg-red-400/15 text-red-300" : "bg-white/10 text-white/70"}`}
+          aria-label={change.pct === null ? (change.direction === "new" ? "Sem vendas no ano passado" : "Sem variação") : `${formatPct(change.pct)} em relação ao ano passado`}
+        >
+          {change.pct === null ? (change.direction === "new" ? "Novo" : "—") : <><Arrow className="h-4 w-4" />{formatPct(change.pct)}</>}
+        </span>
+      )}
+    </div>
+  );
+}
 const percent = (value: number) => `${value.toLocaleString("pt-BR", { maximumFractionDigits: value < 10 ? 1 : 0 })}%`;
 const brHour = (now: Date) => Number(new Intl.DateTimeFormat("pt-BR", { hour: "2-digit", hour12: false, timeZone: "America/Sao_Paulo" }).format(now)) % 24;
 
@@ -577,6 +604,28 @@ export default function LiveSalesPage() {
     };
   }, [isLive, rangeValid, rangeFrom, rangeTo, reloadKey]);
 
+  // Mesmo período do ano passado (YoY): mesma fonte e regra líquida; os filtros de loja e itens são aplicados na tela.
+  const lastYear = useMemo(() => (rangeValid ? yoyRange(period, range) : null), [rangeValid, period, range]);
+  const lastYearKey = lastYear ? `${lastYear.from}|${lastYear.to}` : "";
+  const [lastYearData, setLastYearData] = useState<{ key: string; orders: LiveOrder[]; returns: StoreReturn[] } | null>(null);
+  const [lastYearError, setLastYearError] = useState("");
+  useEffect(() => {
+    if (!lastYearKey) return;
+    const [from, to] = lastYearKey.split("|");
+    const controller = new AbortController();
+    setLastYearError("");
+    fetch(`/api/vendas/ao-vivo?from=${from}&to=${to}`, { cache: "no-store", signal: controller.signal })
+      .then(async (response) => {
+        const body = (await response.json().catch(() => ({}))) as { data?: LiveSnapshot; error?: string };
+        if (!response.ok || !body.data) throw new Error(body.error ?? "Comparativo indisponível.");
+        setLastYearData({ key: lastYearKey, orders: body.data.orders, returns: body.data.returns ?? [] });
+      })
+      .catch((cause) => {
+        if (!controller.signal.aborted) setLastYearError(cause instanceof Error ? cause.message : "Comparativo indisponível.");
+      });
+    return () => controller.abort();
+  }, [lastYearKey]);
+
   const choosePeriod = (next: PeriodPreset) => {
     if (next === period) return;
     if (next === "custom" && (!customFrom || !customTo)) {
@@ -625,6 +674,14 @@ export default function LiveSalesPage() {
     return stores.map((item) => ({ ...item, ...(byStore.get(item.store) ?? { amount: 0, orders: 0 }) })).sort((a, b) => b.amount - a.amount || b.orders - a.orders);
   }, [itemOrders, itemReturns, stores]);
   const crm = useMemo(() => crmShare(scoped), [scoped]);
+  // Período que termina hoje: o último dia do ano passado só conta até a mesma hora de agora.
+  const yoyCutoff = rangeValid && range.to === today ? clockOf(now.toISOString()) : null;
+  const lastYearKpis = useMemo(() => {
+    if (!lastYear || !lastYearData || lastYearData.key !== lastYearKey) return null;
+    const lyOrders = ordersInStores(ordersUntil(filterOrdersByItems(lastYearData.orders, itemFilter), lastYear.to, yoyCutoff), selectedStores);
+    const lyReturns = filterReturnsByItems(lastYearData.returns, itemFilter).filter((item) => !selectedStores.length || selectedStores.includes(item.store));
+    return dayKpis(lyOrders, lyReturns);
+  }, [lastYear, lastYearData, lastYearKey, itemFilter, yoyCutoff, selectedStores]);
   // Hoje: hora a hora; períodos: dia a dia (destaque no dia de hoje, se estiver no intervalo).
   const hourly = useMemo<HourPoint[]>(() => (isLive ? hourlySeries(scoped, currentHour) : dailySeries(scoped, rangeFrom, rangeTo)), [isLive, scoped, currentHour, rangeFrom, rangeTo]);
   const highlight = isLive ? currentHour : (hourly as (HourPoint & { day?: string })[]).find((point) => point.day === today)?.hour ?? -1;
@@ -847,6 +904,7 @@ export default function LiveSalesPage() {
                 <p className="min-w-0 truncate text-[10px] tabular-nums text-white/60">{compactMoney(crm.revenue)} · {crm.orders} ped.</p>
               </div>
             </div>
+            {lastYear && <YoyCompare current={kpis.revenue} previous={lastYearKpis?.revenue ?? null} label={yoyLabel(period, lastYear, yoyCutoff)} error={lastYearError} />}
           </div>
         </section>
 
