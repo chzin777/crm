@@ -10,7 +10,7 @@ import { goalsForMonth, saveGoals } from "@/lib/seller-goals";
  * vendedor = só o vendedor do VMSet ligado a ele; gerente = lojas do usuário; admin = todas as lojas.
  */
 
-type Viewer = { id: string; view: AppView; stores: number[] };
+export type Viewer = { id: string; view: AppView; stores: number[] };
 
 const toStore = (value: string | number | null | undefined) => {
   const number = Number.parseInt(String(value ?? "").trim(), 10);
@@ -46,7 +46,7 @@ type Scope =
   | { linked: true; requested: number | null; stores: number[] | null; sellerNames: string[] | null; sellerVariants: string[]; mySellerId: string | null; filter: Prisma.Sql };
 
 /** Recorte das vendas do usuário: vendedor = só as dele; gerente = lojas dele; admin = todas (ou a loja pedida). */
-async function viewerScope(viewer: Viewer, storeInput: string | null): Promise<Scope> {
+export async function viewerScope(viewer: Viewer, storeInput: string | null): Promise<Scope> {
   let sellerNames: string[] | null = null;
   let sellerVariants: string[] = [];
   let mySellerId: string | null = null;

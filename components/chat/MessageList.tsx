@@ -25,6 +25,7 @@ const reportLoadError = (error: unknown) => {
 const CACHED_MESSAGES = 40;
 import type { ChatDelivery, ChatMessageItem, ScheduledMessageItem } from "@/lib/chat/types";
 import { describeFailure } from "@/lib/chat/meta-failure";
+import { isHandoffBriefNote } from "@/lib/commercial/insights";
 
 /** add/replace/remove levam a conversa de origem: se a tela já trocou de conversa, a chamada é ignorada. */
 export type MessageListHandle = {
@@ -483,6 +484,10 @@ export function MessageList({ conversationId, tick, onReply, listRef, scheduled,
     }
   };
 
+  // O resumo do transbordo já aparece fixado acima da conversa (HandoffBriefCard): a mesma nota de sistema não se
+  // repete no meio das mensagens.
+  const timeline = messages.filter((message) => !isHandoffBriefNote(message));
+
   if (loading) {
     return <div className="flex min-h-0 flex-1 items-center justify-center bg-slate-100/70 dark:bg-[#040e2e]"><LoadingSpinner label="Carregando mensagens..." size={32} /></div>;
   }
@@ -498,7 +503,7 @@ export function MessageList({ conversationId, tick, onReply, listRef, scheduled,
       }}
       className="absolute inset-0 z-10 overflow-y-auto p-3 xl:p-4"
     >
-      {messages.length === 0 ? (
+      {timeline.length === 0 ? (
         <div className="flex h-full flex-col items-center justify-center gap-2 text-center text-slate-500 dark:text-slate-400">
           <MessageSquare className="h-10 w-10 opacity-30" />
           <p className="text-sm">Nenhuma mensagem nesta conversa</p>
@@ -506,9 +511,9 @@ export function MessageList({ conversationId, tick, onReply, listRef, scheduled,
       ) : (
         <div className="flex flex-col gap-3">
           {loadingOlder && <p className="shrink-0 text-center text-xs text-slate-500">Carregando...</p>}
-          {messages.map((message, index) => {
-            const newDay = index === 0 || dayLabel(messages[index - 1].createdAt) !== dayLabel(message.createdAt);
-            const divider = index > 0 ? sessionBreak(messages[index - 1], message, sessions) : null;
+          {timeline.map((message, index) => {
+            const newDay = index === 0 || dayLabel(timeline[index - 1].createdAt) !== dayLabel(message.createdAt);
+            const divider = index > 0 ? sessionBreak(timeline[index - 1], message, sessions) : null;
             const fromUs = message.author === "agent" || message.author === "bot";
             const sticker = message.attachment?.kind === "sticker" && !message.text;
             const missing = message.author === "customer" && !message.attachment ? message.pendingMedia ?? LABEL_KINDS[message.text] : undefined;

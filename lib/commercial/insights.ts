@@ -84,6 +84,10 @@ export function buildHandoffBrief(input: {
 
 export const HANDOFF_BRIEF_MARK = "Resumo do transbordo";
 
+/** Nota de sistema do resumo do transbordo: no /chat aparece só no card fixado no topo, nunca na timeline. */
+export const isHandoffBriefNote = (message: { author: string; text?: string | null }) =>
+  message.author === "system" && (message.text ?? "").startsWith(HANDOFF_BRIEF_MARK);
+
 /** Texto da nota interna fixada no topo do atendimento. */
 export function formatHandoffBrief(brief: HandoffBrief) {
   return [

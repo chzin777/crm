@@ -11,7 +11,8 @@ export function InteractiveListBubble({ list, messageId }: { list: ChatInteracti
   const rowCount = list.sections.reduce((total, section) => total + section.rows.length, 0);
 
   return (
-    <div className="min-w-[220px]">
+    // Sem largura mínima maior que o balão nem margem negativa: o card cresce só pelo conteúdo e nunca invade o vizinho.
+    <div className="min-w-0 sm:min-w-[200px]">
       {list.header && <p className="mb-1 text-sm font-bold leading-snug">{list.header}</p>}
       <p className="whitespace-pre-wrap break-words text-sm leading-relaxed">{list.body}</p>
       {list.footer && <p className="mt-1 text-xs opacity-70">{list.footer}</p>}
@@ -19,7 +20,7 @@ export function InteractiveListBubble({ list, messageId }: { list: ChatInteracti
         type="button"
         onClick={() => setOpen(true)}
         title={`Ver as ${rowCount} opções que o cliente recebeu`}
-        className="-mx-4 mt-2 flex w-[calc(100%+2rem)] cursor-pointer items-center justify-center gap-2 border-t border-current/20 px-4 pt-2 text-sm font-semibold transition-opacity hover:opacity-80"
+        className="mt-2 flex w-full cursor-pointer items-center justify-center gap-2 border-t border-current/20 pt-2 text-sm font-semibold transition-opacity hover:opacity-80"
       >
         <List className="h-4 w-4" />
         {list.button}
