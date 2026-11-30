@@ -1,70 +1,89 @@
 import "server-only";
 import { prisma } from "@/lib/prisma";
-import { parsePresence, shouldAutoAway, type PresenceStatus } from "@/lib/chat/presence-status";
+import { notifyChatChange } from "@/lib/chat/events";
+import { parsePresence, resolveInactivitySeconds, shouldAutoOffline, statusAfterActivity, type PresenceStatus } from "@/lib/chat/presence-status";
 
 /** Configurações de atendimento em /configuracoes (lista "settings" do workspace). */
-export type OperatorSettings = { autoAwayMinutes: number; signMessagesWithName: boolean };
-export const DEFAULT_AUTO_AWAY_MINUTES = 15;
+export type OperatorSettings = { inactivitySeconds: number; signMessagesWithName: boolean };
 
 export async function readOperatorSettings(): Promise<OperatorSettings> {
   const row = await prisma.crmWorkspaceData.findUnique({ where: { key: "settings" }, select: { value: true } });
-  const value = (row?.value ?? {}) as { operatorAutoAwayMinutes?: unknown; signMessagesWithName?: unknown };
-  const raw = value.operatorAutoAwayMinutes;
-  const minutes = raw === undefined || raw === null || raw === "" ? DEFAULT_AUTO_AWAY_MINUTES : Number(raw);
-  return {
-    autoAwayMinutes: Number.isFinite(minutes) && minutes >= 0 ? Math.min(Math.round(minutes), 24 * 60) : DEFAULT_AUTO_AWAY_MINUTES,
-    signMessagesWithName: value.signMessagesWithName === true,
-  };
+  const value = (row?.value ?? {}) as { operatorInactivitySeconds?: unknown; operatorAutoAwayMinutes?: unknown; signMessagesWithName?: unknown };
+  return { inactivitySeconds: resolveInactivitySeconds(value), signMessagesWithName: value.signMessagesWithName === true };
 }
 
 /** Troca manual (ou pelo gestor). `paused` acompanha: só ONLINE recebe novos atendimentos. */
 export async function setPresence(userId: string, status: PresenceStatus, options: { auto?: boolean } = {}) {
   const now = new Date();
-  const data = { presenceStatus: status, paused: status !== "ONLINE", awayAuto: options.auto === true && status === "AWAY" };
+  const data = { presenceStatus: status, paused: status !== "ONLINE", awayAuto: options.auto === true && status !== "ONLINE" };
   await prisma.chatAgent.upsert({
     where: { userId },
     create: { userId, ...data, ...(options.auto ? {} : { lastActivityAt: now, lastSeenAt: now }) },
     update: { ...data, ...(options.auto ? {} : { lastActivityAt: now, lastSeenAt: now }) },
   });
+  notifyChatChange();
 }
 
 /**
- * Interação real no CRM (clique, digitação, envio). Quem foi para Ausente pela inatividade volta a Online;
+ * Interação real no CRM (clique, digitação, troca de página). Quem saiu por inatividade volta a Online;
  * Ausente/Offline escolhido pela própria pessoa continua como está.
  */
-export async function touchActivity(userId: string) {
-  const now = new Date();
+export async function touchActivity(userId: string, now = new Date()) {
   const agent = await prisma.chatAgent.upsert({
     where: { userId },
     create: { userId, lastActivityAt: now, lastSeenAt: now },
     update: { lastActivityAt: now, lastSeenAt: now },
     select: { presenceStatus: true, awayAuto: true },
   });
-  if (agent.awayAuto && parsePresence(agent.presenceStatus) === "AWAY") {
+  const next = statusAfterActivity(agent);
+  if (next !== parsePresence(agent.presenceStatus)) {
     // Condicional: se a pessoa escolheu outro status nesse meio-tempo, nada muda.
-    await prisma.chatAgent.updateMany({ where: { userId, awayAuto: true, presenceStatus: "AWAY" }, data: { presenceStatus: "ONLINE", paused: false, awayAuto: false } });
-    return "ONLINE" as const;
+    const updated = await prisma.chatAgent.updateMany({ where: { userId, awayAuto: true, presenceStatus: agent.presenceStatus }, data: { presenceStatus: "ONLINE", paused: false, awayAuto: false } });
+    if (updated.count > 0) notifyChatChange();
+    return { status: "ONLINE" as const, awayAuto: false };
   }
-  return parsePresence(agent.presenceStatus);
+  return { status: next, awayAuto: agent.awayAuto && next !== "ONLINE" };
 }
 
-/** Relógio: ONLINE sem interação além do limite de /configuracoes vai para Ausente e sai do rodízio na hora. */
-export async function autoAwayInactive(now = new Date()) {
-  const { autoAwayMinutes } = await readOperatorSettings();
-  if (autoAwayMinutes <= 0) return 0;
+/** Aba do CRM aberta (sem interação): só mantém a conexão; não conta como atividade nem tira de Offline. */
+export async function touchSeen(userId: string, now = new Date()) {
+  const agent = await prisma.chatAgent.upsert({
+    where: { userId },
+    create: { userId, lastSeenAt: now, lastActivityAt: now },
+    update: { lastSeenAt: now },
+    select: { presenceStatus: true, awayAuto: true },
+  });
+  const status = parsePresence(agent.presenceStatus);
+  return { status, awayAuto: agent.awayAuto && status !== "ONLINE" };
+}
+
+/**
+ * Varredura (a cada 20 s no processo e no relógio do chat): Online sem interação além do limite de /configuracoes
+ * vai para Offline automático, sai do rodízio na hora e as telas abertas recebem a mudança pelo stream do /chat.
+ */
+export async function autoOfflineInactive(now = new Date()) {
+  const { inactivitySeconds } = await readOperatorSettings();
+  if (inactivitySeconds <= 0) return 0;
   const candidates = await prisma.chatAgent.findMany({
-    where: { presenceStatus: "ONLINE", lastActivityAt: { lt: new Date(now.getTime() - autoAwayMinutes * 60 * 1000) } },
-    select: { userId: true, presenceStatus: true, lastActivityAt: true },
+    where: {
+      lastActivityAt: { lt: new Date(now.getTime() - inactivitySeconds * 1000) },
+      OR: [{ presenceStatus: "ONLINE" }, { presenceStatus: "AWAY", awayAuto: true }],
+    },
+    select: { userId: true, presenceStatus: true, awayAuto: true, lastActivityAt: true },
   });
   let changed = 0;
   for (const agent of candidates) {
-    if (!shouldAutoAway(agent, autoAwayMinutes, now.getTime())) continue;
+    if (!shouldAutoOffline(agent, inactivitySeconds, now.getTime())) continue;
+    // Condicional: interação ou troca manual no meio da varredura vence.
     const updated = await prisma.chatAgent.updateMany({
-      where: { userId: agent.userId, presenceStatus: "ONLINE", lastActivityAt: agent.lastActivityAt },
-      data: { presenceStatus: "AWAY", paused: true, awayAuto: true },
+      where: { userId: agent.userId, presenceStatus: agent.presenceStatus, lastActivityAt: agent.lastActivityAt },
+      data: { presenceStatus: "OFFLINE", paused: true, awayAuto: true },
     });
     changed += updated.count;
   }
-  if (changed > 0) console.log(`[presence] ${changed} operador(es) em Ausente por ${autoAwayMinutes} min sem atividade`);
+  if (changed > 0) {
+    console.log(`[presence] ${changed} operador(es) em Offline por ${inactivitySeconds} s sem atividade`);
+    notifyChatChange();
+  }
   return changed;
 }

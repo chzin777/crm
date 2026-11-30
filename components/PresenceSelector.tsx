@@ -1,12 +1,15 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { usePathname } from "next/navigation";
 import { Check } from "lucide-react";
 import { useToast } from "@/components/ToastProvider";
-import { PRESENCE_DOT, PRESENCE_HINTS, PRESENCE_LABELS, PRESENCE_STATUSES, type PresenceStatus } from "@/lib/chat/presence-status";
+import { heartbeatIntervalMs, PRESENCE_DOT, PRESENCE_HINTS, PRESENCE_LABELS, PRESENCE_STATUSES, type PresenceStatus } from "@/lib/chat/presence-status";
 
-/** Heartbeat de interação real: no máximo 1 por minuto, só com clique/toque/teclado. */
-const ACTIVITY_INTERVAL_MS = 60_000;
+const HEARTBEAT_URL = "/api/users/presence/heartbeat";
+/** Aba aberta sem interação: mantém a conexão (sem isso, quem só lê a tela aparece Offline para a equipe). */
+const SEEN_INTERVAL_MS = 30_000;
+type HeartbeatResult = { data?: { status: PresenceStatus; awayAuto?: boolean } } | null;
 
 /** Bolinha de presença (Online verde, Ausente laranja, Offline cinza). */
 export function PresenceDot({ status, className = "" }: { status: PresenceStatus; className?: string }) {
@@ -23,41 +26,64 @@ export function PresenceSelector({ collapsed = false }: { collapsed?: boolean })
   const [awayAuto, setAwayAuto] = useState(false);
   const [open, setOpen] = useState(false);
   const lastSent = useRef(0);
+  const intervalMs = useRef(heartbeatIntervalMs(0));
   const boxRef = useRef<HTMLDivElement>(null);
+  const pathname = usePathname();
 
+  const apply = useCallback((result: HeartbeatResult) => {
+    if (!result?.data) return;
+    setStatus(result.data.status);
+    setAwayAuto(result.data.awayAuto === true);
+  }, []);
+
+  /** Atividade real (clique, digitação, troca de página): no máximo 1 envio a cada 20 s (menos com limite curto). */
   const sendActivity = useCallback(() => {
     const now = Date.now();
-    if (now - lastSent.current < ACTIVITY_INTERVAL_MS) return;
+    if (now - lastSent.current < intervalMs.current) return;
     lastSent.current = now;
-    void fetch("/api/me/presence", { method: "POST" })
+    void fetch(HEARTBEAT_URL, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind: "activity" }) })
       .then((response) => (response.ok ? response.json() : null))
-      .then((result: { data?: { status: PresenceStatus } } | null) => {
-        if (!result?.data) return;
-        setStatus(result.data.status);
-        if (result.data.status === "ONLINE") setAwayAuto(false);
-      })
+      .then(apply)
       .catch(() => undefined);
-  }, []);
+  }, [apply]);
 
   useEffect(() => {
     let active = true;
     fetch("/api/me/presence", { cache: "no-store" })
       .then((response) => (response.ok ? response.json() : null))
-      .then((result: { data?: { status: PresenceStatus; awayAuto: boolean } } | null) => {
+      .then((result: { data?: { status: PresenceStatus; awayAuto: boolean; inactivitySeconds?: number } } | null) => {
         if (!active || !result?.data) return;
         setStatus(result.data.status);
         setAwayAuto(result.data.awayAuto);
+        if (typeof result.data.inactivitySeconds === "number") intervalMs.current = heartbeatIntervalMs(result.data.inactivitySeconds);
       })
       .catch(() => undefined);
     const onInteraction = () => sendActivity();
+    // Voltar para a aba é atividade; a aba escondida não manda nada (o servidor decide pelo último sinal).
+    const onVisible = () => { if (document.visibilityState === "visible") sendActivity(); };
     window.addEventListener("pointerdown", onInteraction, { passive: true });
     window.addEventListener("keydown", onInteraction);
+    document.addEventListener("visibilitychange", onVisible);
+    const seen = window.setInterval(() => {
+      if (document.visibilityState !== "visible") return;
+      void fetch(HEARTBEAT_URL, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind: "seen" }) })
+        .then((response) => (response.ok ? response.json() : null))
+        .then((result: HeartbeatResult) => { if (active) apply(result); })
+        .catch(() => undefined);
+    }, SEEN_INTERVAL_MS);
     return () => {
       active = false;
       window.removeEventListener("pointerdown", onInteraction);
       window.removeEventListener("keydown", onInteraction);
+      document.removeEventListener("visibilitychange", onVisible);
+      window.clearInterval(seen);
     };
-  }, [sendActivity]);
+  }, [sendActivity, apply]);
+
+  // Navegar entre páginas conta como atividade.
+  useEffect(() => {
+    if (pathname) sendActivity();
+  }, [pathname, sendActivity]);
 
   useEffect(() => {
     if (!open) return;
@@ -96,6 +122,12 @@ export function PresenceSelector({ collapsed = false }: { collapsed?: boolean })
         <PresenceDot status={status} />
         {!collapsed && <span className="min-w-0 flex-1 truncate">{PRESENCE_LABELS[status]}{awayAuto ? " · inatividade" : ""}</span>}
       </button>
+      {!collapsed && status !== "ONLINE" && !awayAuto && (
+        // Escolha manual: navegar não muda o status; o aviso lembra e volta a Online em 1 clique.
+        <button type="button" onClick={() => void choose("ONLINE")} className="mt-0.5 w-full cursor-pointer break-words rounded-lg px-2 py-1 text-left text-[11px] leading-snug text-[#929bad] transition hover:bg-[#f7f8fa] hover:text-[#002187] dark:text-slate-400 dark:hover:bg-white/5 dark:hover:text-[#C4D600]">
+          Você está definido manualmente como {status === "OFFLINE" ? "Offline" : "Ausente"} — clique para ficar Online
+        </button>
+      )}
       {open && (
         <div role="menu" aria-label="Status de atendimento" className={`absolute z-40 mb-2 min-w-[240px] rounded-xl border border-[#e5e8ee] bg-white p-1.5 shadow-[0_8px_24px_rgba(20,35,68,0.14)] dark:border-slate-700 dark:bg-[#07194f] ${collapsed ? "bottom-0 left-full ml-2" : "bottom-full left-0 right-0"}`}>
           {PRESENCE_STATUSES.map((option) => (

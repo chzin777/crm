@@ -8,6 +8,10 @@ import { Bell, CheckCircle2, Clock3, DollarSign, MessageSquareText, Save, Trendi
 import { QuickRepliesPanel } from "@/components/chat/QuickRepliesPanel";
 import { useCrmData } from "@/hooks/useCrmData";
 import { useToast } from "@/components/ToastProvider";
+import { FormSelect } from "@/components/FormSelect";
+import { INACTIVITY_UNIT_LABELS, MIN_INACTIVITY_SECONDS, resolveInactivitySeconds, splitInactivitySeconds, toInactivitySeconds, type InactivityUnit } from "@/lib/chat/presence-status";
+
+const INACTIVITY_UNITS = Object.keys(INACTIVITY_UNIT_LABELS) as InactivityUnit[];
 
 interface PipelineRules {
   posVenda: { minCompras: number; maxDiasDesdeUltimaCompra: number };
@@ -29,8 +33,13 @@ interface CrmSettings {
   metaCustoMarketing?: string;
   metaCustoUtilidade?: string;
   janelaConversaoDias?: string;
-  // Atendimento: minutos sem interação até o operador ir para Ausente (0 desliga) e assinatura nas mensagens.
+  // Atendimento: antigo limite em minutos (lido só enquanto o novo, em segundos, não foi salvo) e assinatura.
   operatorAutoAwayMinutes?: string;
+  /** Segundos sem interação até o operador ir para Offline automático (0 desliga; 10 s a 24 h). */
+  operatorInactivitySeconds?: number;
+  /** Como o admin digitou (valor + unidade), para reabrir o formulário igual. */
+  operatorInactivityValue?: string;
+  operatorInactivityUnit?: InactivityUnit;
   signMessagesWithName?: boolean;
   /** Substitui {{nome_atendente}}/{{primeiro_nome_atendente}} em disparos para contato sem operador. */
   attendantFallbackName?: string;
@@ -148,6 +157,11 @@ export default function ConfiguracoesPage() {
     setSaveMessage("");
   };
 
+  // Tempo de inatividade: valor + unidade como o admin digitou; sem isso, o valor salvo (ou o antigo em minutos).
+  const savedInactivity = splitInactivitySeconds(resolveInactivitySeconds(settings));
+  const inactivityValue = settings.operatorInactivityValue ?? String(savedInactivity.value);
+  const inactivityUnit = settings.operatorInactivityUnit ?? savedInactivity.unit;
+
   const saveSettings = async () => {
     const numericValues = [
       settings.npsServiceDelay,
@@ -170,16 +184,16 @@ export default function ConfiguracoesPage() {
       setLoadError("A janela de conversão deve ser um número inteiro de dias maior que zero.");
       return;
     }
-    const autoAway = settings.operatorAutoAwayMinutes ?? "15";
-    if (autoAway !== "" && !(Number.isInteger(Number(autoAway)) && Number(autoAway) >= 0 && Number(autoAway) <= 1440)) {
+    const inactivitySeconds = toInactivitySeconds(inactivityValue, inactivityUnit);
+    if (inactivitySeconds === null) {
       setSaveMessage("");
-      setLoadError("O tempo de inatividade deve ser um número inteiro de minutos entre 0 e 1440 (0 desativa).");
+      setLoadError(`O tempo de inatividade deve ficar entre ${MIN_INACTIVITY_SECONDS} segundos e 24 horas (0 desativa).`);
       return;
     }
     setLoadError("");
     setSaveMessage("");
     try {
-      await saveSettingsToDatabase(settings);
+      await saveSettingsToDatabase({ ...settings, operatorInactivitySeconds: inactivitySeconds, operatorInactivityValue: inactivityValue, operatorInactivityUnit: inactivityUnit });
       setSaveMessage("Configurações salvas com sucesso.");
       toast.success("Configurações salvas", "As alterações foram aplicadas.");
     } catch (error) {
@@ -241,12 +255,15 @@ export default function ConfiguracoesPage() {
 
           <SettingsCard title="Atendimento dos operadores" description="Presença no /chat e como as mensagens do atendente chegam ao cliente no WhatsApp." icon={Users}>
             <div className="grid gap-4 sm:grid-cols-2">
-              <SettingsTextField label="Tempo de inatividade para pausa automática do operador (minutos)" value={settings.operatorAutoAwayMinutes ?? "15"} type="number" onChange={(value) => updateSetting("operatorAutoAwayMinutes", value)} />
+              <div className="grid grid-cols-[minmax(0,1fr)_8.5rem] items-end gap-2">
+                <SettingsTextField label="Tempo de inatividade até ficar Offline" value={inactivityValue} type="number" onChange={(value) => { updateSetting("operatorInactivityValue", value); updateSetting("operatorInactivityUnit", inactivityUnit); }} />
+                <FormSelect label="Unidade" value={INACTIVITY_UNIT_LABELS[inactivityUnit]} options={INACTIVITY_UNITS.map((unit) => INACTIVITY_UNIT_LABELS[unit])} onChange={(label) => { updateSetting("operatorInactivityUnit", INACTIVITY_UNITS.find((unit) => INACTIVITY_UNIT_LABELS[unit] === label) ?? "minutes"); updateSetting("operatorInactivityValue", inactivityValue); }} />
+              </div>
               <SettingsToggle label="Assinar mensagens com o nome do atendente" description="Envia como *Nome do Atendente:* em negrito na primeira linha (não vale para notas internas, modelos e mídias)." checked={Boolean(settings.signMessagesWithName)} onChange={(checked) => updateSetting("signMessagesWithName", checked)} />
               <SettingsTextField label="Nome usado quando o contato ainda não tem atendente" value={settings.attendantFallbackName ?? ""} placeholder={DEFAULT_ATTENDANT_FALLBACK} onChange={(value) => updateSetting("attendantFallbackName", value)} />
             </div>
             <p className="mt-3 text-xs text-slate-500 dark:text-slate-400">As variáveis {"{{nome_atendente}}"} e {"{{primeiro_nome_atendente}}"} usam o operador da conversa; em campanhas e envios em massa para contatos sem operador atribuído, usam este nome (em branco: {DEFAULT_ATTENDANT_FALLBACK}).</p>
-            <p className="mt-3 text-xs text-slate-500 dark:text-slate-400">Operador Online sem cliques ou digitação por esse tempo vai para Ausente e para de receber novos atendimentos; ao voltar a usar o CRM, retorna a Online. Use 0 para desativar.</p>
+            <p className="mt-3 text-xs text-slate-500 dark:text-slate-400">Operador Online sem cliques, digitação ou troca de página por esse tempo (ou com o CRM fechado) vai para Offline e para de receber novos atendimentos; ao voltar a usar o CRM, retorna a Online. Quem escolheu Ausente ou Offline manualmente continua assim até mudar. Mínimo de {MIN_INACTIVITY_SECONDS} segundos; use 0 para desativar.</p>
           </SettingsCard>
 
           <SettingsCard title="Custos e conversão das campanhas" description="Preço que a Meta cobra por mensagem de modelo entregue no Brasil (R$) e prazo para atribuir uma venda do ERP à campanha." icon={DollarSign}>

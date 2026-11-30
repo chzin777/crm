@@ -43,7 +43,22 @@ export async function register() {
       .then(({ listDispatchJobs }) => listDispatchJobs())
       .catch((error) => console.error("[process] retomada automática dos disparos:", error));
   }, BOOT_RESUME_DELAY_MS).unref();
+
+  // Presença: a cada 20 s, Online sem interação além do limite de /configuracoes vira Offline (não depende do navegador
+  // aberto). Atualização condicional no banco: rodar nas duas cores do blue/green ao mesmo tempo é inofensivo.
+  let sweeping = false;
+  setInterval(() => {
+    if (sweeping || closing) return;
+    sweeping = true;
+    void import("@/lib/chat/operator-presence")
+      .then(({ autoOfflineInactive }) => autoOfflineInactive())
+      .catch((error) => console.error("[process] varredura de presença:", error))
+      .finally(() => { sweeping = false; });
+  }, PRESENCE_SWEEP_MS).unref();
 }
+
+/** Intervalo da varredura de inatividade dos operadores. */
+const PRESENCE_SWEEP_MS = 20_000;
 
 /** Espera máxima pelo envio em andamento no SIGTERM (o docker dá 30 s antes de matar o processo). */
 const SHUTDOWN_DISPATCH_MS = 20_000;

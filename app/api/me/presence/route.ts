@@ -15,14 +15,14 @@ export async function GET() {
   ]);
   const status = agent?.paused && parsePresence(agent.presenceStatus) === "ONLINE" ? "AWAY" : parsePresence(agent?.presenceStatus);
   return NextResponse.json(
-    { data: { status, awayAuto: agent?.awayAuto ?? false, stores: agent?.stores ?? [], autoAwayMinutes: settings.autoAwayMinutes } },
+    { data: { status, awayAuto: (agent?.awayAuto ?? false) && status !== "ONLINE", stores: agent?.stores ?? [], inactivitySeconds: settings.inactivitySeconds } },
     { headers: { "Cache-Control": "no-store" } },
   );
 }
 
 const body = z.object({ status: z.enum(PRESENCE_STATUSES as [string, ...string[]]) });
 
-/** Troca manual: Online / Ausente / Offline. */
+/** Troca manual: Online / Ausente / Offline (Ausente/Offline manual não é desfeito pela navegação). */
 export async function PUT(request: Request) {
   const user = await requireApiSession();
   if (!user) return NextResponse.json({ error: "Não autenticado." }, { status: 401 });
@@ -33,10 +33,10 @@ export async function PUT(request: Request) {
   return NextResponse.json({ data: { status, awayAuto: false } });
 }
 
-/** Heartbeat de interação real (o navegador manda no máximo 1 por minuto). */
+/** Heartbeat de interação real (compatível com abas antigas; o novo é POST /api/users/presence/heartbeat). */
 export async function POST() {
   const user = await requireApiSession();
   if (!user) return NextResponse.json({ error: "Não autenticado." }, { status: 401 });
-  const status = await touchActivity(user.id);
-  return NextResponse.json({ data: { status } }, { headers: { "Cache-Control": "no-store" } });
+  const result = await touchActivity(user.id);
+  return NextResponse.json({ data: result }, { headers: { "Cache-Control": "no-store" } });
 }

@@ -18,7 +18,7 @@ import { dispatchScheduledMessages, notifyDueFollowUps } from "@/lib/chat/operat
 import { planQueuePositions } from "@/lib/chat/queue-rules";
 import { listDispatchJobs, runCampaignFollowUps } from "@/lib/campaign-dispatch";
 import { distributeWaiting } from "@/lib/chat/distribution";
-import { autoAwayInactive } from "@/lib/chat/operator-presence";
+import { autoOfflineInactive } from "@/lib/chat/operator-presence";
 import { penalizeUnreadCampaigns } from "@/lib/engagement";
 import { syncWonOpportunities } from "@/lib/sales-pipeline-db";
 import { reportError } from "@/lib/monitoring/error-reporter";
@@ -244,9 +244,9 @@ export async function runClock() {
     await listDispatchJobs();
   });
 
-  // Pausa automática: Online sem interação além do limite de /configuracoes vira Ausente (sai do rodízio).
-  await block("pausa automática dos operadores", async () => {
-    await autoAwayInactive(new Date(now));
+  // Inatividade: Online sem interação além do limite de /configuracoes vira Offline (sai do rodízio).
+  await block("presença dos operadores", async () => {
+    await autoOfflineInactive(new Date(now));
   });
 
   // Filas em rodízio: quem entrou na fila pela IA, menu ou transferência é atribuído sem esperar nova mensagem.
