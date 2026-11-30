@@ -873,7 +873,7 @@ export default function SegmentosPage() {
     <div>
       <div>
 
-        <main className="space-y-6 px-6 pb-10 pt-8 sm:px-8">
+        <main className="min-w-0 space-y-6 px-0 pb-10 pt-1 sm:px-8 sm:pt-8">
           {(segmentsError || criteriaDataError || contactsError || campaignsError) && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{segmentsError || criteriaDataError || contactsError || campaignsError}</p>}
           <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
             <div>
@@ -957,7 +957,7 @@ export default function SegmentosPage() {
             </div>
 
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[760px] border-collapse text-left">
+              <table className="table-sticky-first w-full min-w-[760px] border-collapse text-left">
                 <thead className="bg-slate-50/80 text-[10px] font-bold uppercase text-slate-400 dark:bg-slate-800/40">
                   <tr>
                     <th className="px-5 py-3"><button type="button" onClick={() => handleSort("nome")} className="inline-flex items-center gap-1 cursor-pointer hover:cursor-pointer hover:text-slate-600 dark:hover:text-slate-200">Segmento<SortIndicator field="nome" /></button></th>
@@ -1010,7 +1010,7 @@ export default function SegmentosPage() {
                 </tbody>
               </table>
             </div>
-            <footer className="flex items-center justify-between border-t border-slate-100 px-5 py-3 text-[11px] text-slate-400 dark:border-slate-800"><span>Mostrando {filteredSegments.length} de {segments.length} segmentos salvos</span><span>Banco de dados</span></footer>
+            <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 px-4 py-3 text-[11px] sm:px-5 text-slate-400 dark:border-slate-800"><span>Mostrando {filteredSegments.length} de {segments.length} segmentos salvos</span><span>Banco de dados</span></footer>
           </section>
         </main>
       </div>
@@ -1717,7 +1717,7 @@ export default function SegmentosPage() {
               <button type="button" onClick={() => { setIsCriteriaManagerOpen(false); setManagerSearch(""); resetCriterionForm(); }} aria-label="Fechar critérios de segmentação" className="grid h-9 w-9 shrink-0 place-items-center rounded-lg text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-white cursor-pointer"><X className="h-5 w-5" /></button>
             </header>
             {/* Altura fixa: só o corpo rola, então trocar de filtro não mexe no tamanho do modal nem nos botões do rodapé. */}
-            <div className="custom-scrollbar min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable] px-6 py-6 sm:px-8">
+            <div className="custom-scrollbar min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable] px-4 py-5 sm:px-8 sm:py-6">
              <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_340px]">
               <div id="criterion-form" className="space-y-5">
                 <div className="grid gap-3 rounded-2xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-[#07194f] sm:grid-cols-[minmax(0,1fr)_220px]">

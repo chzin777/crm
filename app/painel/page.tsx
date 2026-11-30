@@ -200,7 +200,7 @@ export default function PainelPage() {
   const activeShare = data && data.kpis.base.total > 0 ? (data.kpis.buyers.value / data.kpis.base.total) * 100 : null;
 
   return (
-    <main className="mx-auto w-full max-w-[1600px] space-y-6 px-4 pb-12 pt-8 sm:px-8">
+    <main className="mx-auto w-full max-w-[1600px] min-w-0 space-y-6 px-0 pb-12 pt-1 sm:px-8 sm:pt-8">
       <LoadingBar active={loading && !!data} />
       <header className="flex flex-col justify-between gap-5 2xl:flex-row 2xl:items-end">
         <div>

@@ -200,8 +200,8 @@ export default function UsuariosPage() {
   return (
     <div>
       <main className="flex flex-1 flex-col overflow-hidden">
-        <div className="flex flex-1 flex-col overflow-hidden px-6 pt-8 pb-4 sm:px-8">
-          <div className="mb-6 flex items-start justify-between gap-4">
+        <div className="flex min-w-0 flex-1 flex-col overflow-hidden px-0 pb-4 pt-1 sm:px-8 sm:pt-8">
+          <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
             <div>
               <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">Usuários</h1>
               <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Gerencie os usuários e seus cargos</p>
@@ -242,7 +242,7 @@ export default function UsuariosPage() {
                 <p className="text-sm">Nenhum usuário encontrado.</p>
               </div>
             ) : (
-              <table className="w-full text-left text-sm">
+              <table className="table-sticky-first w-full min-w-[600px] text-left text-sm">
                 <thead className="sticky top-0 z-10 border-b border-slate-200 bg-slate-50 text-xs uppercase tracking-wide text-slate-500 dark:border-slate-800 dark:bg-[#07194f] dark:text-slate-400">
                   <tr>
                     <th className="px-4 py-2.5 xl:px-6 xl:py-3 cursor-pointer hover:text-[#002187] dark:hover:text-[#C4D600]" onClick={() => handleSort("name")}>
@@ -362,7 +362,7 @@ export default function UsuariosPage() {
             )}
             {formError && <p role="alert" className="text-xs font-medium text-[#9a3d12] dark:text-[#F7915E]">{formError}</p>}
           </div>
-          <footer className="mt-auto flex shrink-0 items-center justify-between gap-3 border-t border-slate-100 pt-4 dark:border-slate-800">
+          <footer className="mt-auto flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4 dark:border-slate-800">
             <div className="flex items-center gap-3">
               {editing !== "new" && (
                 <button type="button" onClick={() => removeUser(editing as UserRecord)} className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-lg border border-red-200 px-4 text-sm font-semibold text-red-600 hover:cursor-pointer hover:bg-red-50 dark:border-red-900 dark:hover:bg-red-950/30"><Trash2 className="h-4 w-4" /> Excluir</button>

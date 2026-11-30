@@ -293,7 +293,7 @@ export default function ProdutosPage() {
             </div>
           ) : (
             <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-[#07194f]">
-              <table className="w-full min-w-[900px] text-left text-sm">
+              <table className="table-sticky-first w-full min-w-[900px] text-left text-sm">
                 <thead className="bg-slate-50/80 text-[10px] font-bold uppercase text-slate-400 dark:bg-slate-800/40">
                   <tr><th className="px-4 py-3">Referência</th><th className="px-3 py-3">Produto</th><th className="px-3 py-3">Marca</th><th className="px-3 py-3 text-right">Preço</th><th className="px-3 py-3 text-right">{store ? "Na loja" : "Estoque"}</th><th className="px-3 py-3">Lojas com a peça</th><th className="px-4 py-3">Status</th></tr>
                 </thead>

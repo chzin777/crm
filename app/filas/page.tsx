@@ -86,7 +86,7 @@ export default function FilasPage() {
 
   return (
     <div>
-      <div className="mb-6 flex items-start justify-between gap-4">
+      <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">Filas de Atendimento</h1>
           <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Quem atende cada fila, carga da equipe e configuração do atendimento</p>

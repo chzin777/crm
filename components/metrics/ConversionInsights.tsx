@@ -16,7 +16,7 @@ function ConversionTable({ title, icon, rows }: { title: string; icon: React.Ele
       <PanelHeader icon={icon} tone="indigo" title={title} subtitle="Atendimentos, vendas faturadas no VMSet em até 15 dias, taxa, ticket médio e receita atribuída." />
       {rows.length === 0 ? <EmptyState icon={icon} title="Sem atendimentos" text="Nenhum atendimento com mensagem do cliente no período." /> : (
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[560px] text-sm">
+          <table className="table-sticky-first w-full min-w-[560px] text-sm">
             <thead>
               <tr className="border-b border-slate-200 text-left text-[11px] uppercase tracking-wide text-slate-500 dark:border-white/10 dark:text-slate-400">
                 <th className="py-2 pr-3 font-semibold">Grupo</th>

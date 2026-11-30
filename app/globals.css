@@ -244,6 +244,30 @@ body {
   display: none;
 }
 
+/* Nenhuma página vaza para os lados (clip não quebra position: sticky, ao contrário de hidden). */
+html,
+body {
+  overflow-x: clip;
+}
+
+/*
+ * Tabelas largas no celular: rolagem lateral contida no próprio card e a 1ª coluna (nome/cliente/loja) fixa
+ * à esquerda, para nunca perder de vista de quem é a linha.
+ */
+@media (max-width: 767px) {
+  .table-sticky-first :is(th, td):first-child {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    background-color: #ffffff;
+    box-shadow: 1px 0 0 rgb(226 232 240);
+  }
+  .dark .table-sticky-first :is(th, td):first-child {
+    background-color: #07194f;
+    box-shadow: 1px 0 0 rgb(30 41 59);
+  }
+}
+
 /* Celular: campos com 16 px para o iPhone/Safari não dar zoom ao focar. */
 @media (max-width: 767px) {
   :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), textarea, select) {

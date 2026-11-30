@@ -264,7 +264,7 @@ export default function ContatosPage() {
       <div className="flex-1 flex flex-col min-w-0">
 
         {/* Conteúdo */}
-        <main className="space-y-6 px-6 pb-10 pt-8 sm:px-8">
+        <main className="min-w-0 space-y-6 px-0 pb-10 pt-1 sm:px-8 sm:pt-8">
           {dataError && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{dataError}</p>}
           <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
             <div>
@@ -342,7 +342,39 @@ export default function ContatosPage() {
               <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Página {pagination.page.toLocaleString('pt-BR')} de {pagination.totalPages.toLocaleString('pt-BR')} ({pagination.total.toLocaleString('pt-BR')} contatos)</p>
             </div>
 
-            <div className="overflow-x-auto">
+            {/* Celular: contatos em cards empilhados (a tabela fica no tablet/desktop). */}
+            <ul className="divide-y divide-slate-100 md:hidden dark:divide-slate-800" aria-label="Contatos">
+              {contactsLoading && Array.from({ length: 6 }, (_, index) => (
+                <li key={`m-skeleton-${index}`} aria-hidden="true" className="flex animate-pulse items-center gap-3 px-4 py-3">
+                  <span className="h-10 w-10 shrink-0 rounded-full bg-slate-100 dark:bg-slate-800" />
+                  <span className="h-8 flex-1 rounded bg-slate-100 dark:bg-slate-800" />
+                </li>
+              ))}
+              {!contactsLoading && contacts.map((contact) => (
+                <li key={contact.id}>
+                  <button type="button" onClick={() => startEditingContact(contact)} className="flex min-h-16 w-full min-w-0 cursor-pointer items-center gap-3 px-4 py-3 text-left active:bg-slate-50 dark:active:bg-slate-800/40">
+                    <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-full text-[11px] font-bold ${categoryStyles[contact.categoria]}`}>{contact.iniciais}</span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-sm font-semibold text-slate-900 dark:text-white">{contact.nome}</span>
+                      <span className="mt-0.5 block truncate text-xs text-slate-500 dark:text-slate-400">{formatBrazilianPhone(contact.telefone)} · último contato {formatDateBR(contact.ultimoContato)}</span>
+                      <span className="mt-1 flex flex-wrap items-center gap-1.5">
+                        <span className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-semibold ${categoryStyles[contact.categoria]}`}>{contact.segmento}</span>
+                        <span className="text-[11px] tabular-nums text-slate-500 dark:text-slate-400">{contact.compras} compra{contact.compras === 1 ? "" : "s"}</span>
+                      </span>
+                    </span>
+                    <span className="shrink-0 text-right text-sm font-bold tabular-nums text-slate-900 dark:text-white">{contact.totalGasto ? currency(contact.totalGasto) : "—"}</span>
+                  </button>
+                </li>
+              ))}
+              {!contactsLoading && contacts.length === 0 && (
+                <li className="px-5 py-12 text-center">
+                  <Search className="mx-auto h-5 w-5 text-slate-400" />
+                  <p className="mt-2 text-sm font-semibold text-slate-700 dark:text-slate-200">Nenhum contato encontrado</p>
+                  <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Tente mudar a busca ou o filtro.</p>
+                </li>
+              )}
+            </ul>
+            <div className="hidden overflow-x-auto md:block">
               <table className="w-full min-w-[860px] border-collapse text-left">
                 <thead className="bg-slate-50/80 text-[10px] font-bold uppercase text-slate-400 dark:bg-slate-800/40">
                   <tr>
@@ -402,7 +434,7 @@ export default function ContatosPage() {
                 </tbody>
               </table>
             </div>
-            <footer className="flex items-center justify-between border-t border-slate-100 px-5 py-3 text-[11px] text-slate-400 dark:border-slate-800">
+            <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 px-4 py-3 text-[11px] text-slate-400 sm:px-5 dark:border-slate-800">
               <div className="flex items-center gap-3">
                 <label className="flex items-center gap-2 text-slate-500 dark:text-slate-400">
                   <span>Itens por página:</span>

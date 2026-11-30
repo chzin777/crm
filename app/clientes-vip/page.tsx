@@ -192,7 +192,7 @@ export default function ClientesVipPage() {
 
         <div className="relative overflow-x-auto">
           {loading && data && <div className="absolute inset-x-0 top-0 h-0.5 animate-pulse bg-[#C4D600]" aria-hidden />}
-          <table className="w-full min-w-[860px] border-collapse text-left text-sm">
+          <table className="table-sticky-first w-full min-w-[860px] border-collapse text-left text-sm">
             <thead>
               <tr className="border-b border-slate-100 text-[11px] uppercase tracking-wide text-slate-500 dark:border-slate-800 dark:text-slate-400">
                 <th className="w-12 px-4 py-2.5 font-semibold">#</th>

@@ -1677,7 +1677,7 @@ export function CampaignsView() {
 
         <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-[#07194f]">
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[960px] border-collapse text-left">
+            <table className="table-sticky-first w-full min-w-[960px] border-collapse text-left">
               <thead className="bg-slate-50/80 text-[10px] font-bold uppercase text-slate-400 dark:bg-slate-800/40">
                 <tr>
                   <th className="w-10 px-3 py-3">

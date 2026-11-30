@@ -385,7 +385,7 @@ export default function ModelosPage() {
     <div>
       <div>
 
-        <main className="space-y-6 px-6 pb-10 pt-8 sm:px-8">
+        <main className="min-w-0 space-y-6 px-0 pb-10 pt-1 sm:px-8 sm:pt-8">
           {error && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}
 
           <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">

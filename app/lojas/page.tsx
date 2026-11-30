@@ -390,7 +390,7 @@ export default function LojasPage() {
     <div>
       <div>
 
-        <main className="space-y-6 p-8">
+        <main className="min-w-0 space-y-6 px-0 pb-8 pt-1 sm:p-8">
           <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
             <div>
               <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Lojas</h1>
@@ -415,7 +415,7 @@ export default function LojasPage() {
 
           <section aria-label="Lojas cadastradas" className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-[#07194f]">
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[820px] border-collapse text-left">
+              <table className="table-sticky-first w-full min-w-[820px] border-collapse text-left">
                 <thead className="bg-slate-50/80 text-[10px] font-bold uppercase text-slate-400 dark:bg-slate-800/40">
                   <tr>
                     <th className="px-5 py-3"><button type="button" onClick={() => handleSort("number")} className="inline-flex items-center gap-1 cursor-pointer hover:cursor-pointer hover:text-slate-600 dark:hover:text-slate-200">Loja<SortIndicator field="number" /></button></th>
@@ -571,7 +571,7 @@ export default function LojasPage() {
               {radiusField}
               {activeToggle}
             </div>
-            <footer className="mt-4 flex shrink-0 items-center justify-between gap-3 border-t border-slate-100 pt-4 dark:border-slate-800">
+            <footer className="mt-4 flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-4 dark:border-slate-800">
               <div className="flex items-center gap-3">
                 <button type="button" onClick={() => removeStore(editing)} className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-lg border border-red-200 px-4 text-sm font-semibold text-red-600 hover:cursor-pointer hover:bg-red-50 dark:border-red-900 dark:hover:bg-red-950/30"><Trash2 className="h-4 w-4" /> Excluir</button>
                 <p role="alert" className="text-xs text-red-600">{formError}</p>

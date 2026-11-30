@@ -272,7 +272,7 @@ export function NpsWhatsappPanel() {
               <p className="p-6 text-center text-sm text-slate-500 dark:text-slate-400">Nenhum cliente respondeu no período.</p>
             ) : (
               <div className="max-h-96 overflow-auto">
-                <table className="w-full min-w-[640px] text-left text-xs">
+                <table className="table-sticky-first w-full min-w-[640px] text-left text-xs">
                   <thead className="sticky top-0 bg-white text-slate-500 dark:bg-[#07194f] dark:text-slate-400">
                     <tr>{["Cliente", "Nota 1 (30 min)", "Nota 2 (30 dias)", "Média do cliente", "Última resposta"].map((title) => <th key={title} scope="col" className="px-4 py-2 font-semibold">{title}</th>)}</tr>
                   </thead>
