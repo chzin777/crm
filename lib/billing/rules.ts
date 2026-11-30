@@ -335,3 +335,28 @@ export function nextBillingStatus(current: string, event: string): string | null
   if (!(event in RANK) || !(current in RANK)) return null;
   return RANK[event] > RANK[current] ? event : null;
 }
+
+// ---------------------------------------------------------------- paginação (/financeiro/inadimplentes)
+
+export const PAGE_SIZES = [25, 50, 100] as const;
+export const DEFAULT_PAGE_SIZE = 25;
+export const MAX_PAGE_SIZE = 100;
+
+/** page (1..) e pageSize (1..100, padrão 25) vindos do corpo ou da query; lixo vira o padrão. */
+export function parsePagination(raw: { page?: unknown; pageSize?: unknown; limit?: unknown }) {
+  const page = Math.floor(Number(raw.page));
+  const size = Math.floor(Number(raw.pageSize ?? raw.limit));
+  return {
+    page: Number.isFinite(page) && page >= 1 ? page : 1,
+    pageSize: Number.isFinite(size) && size >= 1 ? Math.min(size, MAX_PAGE_SIZE) : DEFAULT_PAGE_SIZE,
+  };
+}
+
+/** Fatia da lista JÁ filtrada; página além do fim cai na última (nunca devolve página vazia com dados existentes). */
+export function paginate<T>(items: T[], request: { page: number; pageSize: number }) {
+  const totalCount = items.length;
+  const totalPages = Math.max(1, Math.ceil(totalCount / request.pageSize));
+  const page = Math.min(Math.max(1, request.page), totalPages);
+  const start = (page - 1) * request.pageSize;
+  return { items: items.slice(start, start + request.pageSize), page, pageSize: request.pageSize, totalCount, totalPages };
+}

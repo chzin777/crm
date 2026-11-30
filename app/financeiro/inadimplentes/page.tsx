@@ -1,6 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Pagination } from "@/components/dashboard/DashboardKit";
+import { DEFAULT_PAGE_SIZE, PAGE_SIZES } from "@/lib/billing/rules";
 import { ChevronDown, Phone, PhoneOff, RefreshCw, Search, Users, Wallet, FileText, AlertTriangle } from "lucide-react";
 import { useToast } from "@/components/ToastProvider";
 import { LoadingSpinner } from "@/components/LoadingSpinner";
@@ -14,27 +16,33 @@ type Customer = {
   cpf: string; name: string; store: string; storeCode: string; amount: number; oldestDue: string | null; daysLate: number; stage: "none" | "call1" | "call2";
   phone: string | null; phoneValid: boolean; phoneReason: string | null; titles: Title[];
 };
-type Result = { customers: Customer[]; stores: { code: string; name: string }[]; totals: { customers: number; titles: number; amount: number; invalidPhones: number } };
-
-const PAGE = 40;
+type Result = {
+  customers: Customer[]; stores: { code: string; name: string }[]; totals: { customers: number; titles: number; amount: number; invalidPhones: number };
+  page: number; pageSize: number; totalCount: number; totalPages: number;
+};
 
 export default function InadimplentesPage() {
   const toast = useToast();
   const [filters, setFilters] = useState<FilterState>(defaultFilters);
+  // Filtros aplicados (a paginação navega sobre eles; o formulário pode estar sendo editado).
+  const [applied, setApplied] = useState<FilterState>(defaultFilters);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
   const [showFilters, setShowFilters] = useState(false);
   const [result, setResult] = useState<Result | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
-  const [visible, setVisible] = useState(PAGE);
   const [expanded, setExpanded] = useState<string | null>(null);
+  const listTop = useRef<HTMLDivElement>(null);
 
-  const load = useCallback(async (next: FilterState, fresh = false) => {
+  const load = useCallback(async (next: FilterState, nextPage: number, nextSize: number, fresh = false) => {
     setLoading(true);
     setError("");
     try {
-      const data = await readJson<Result>(await fetch("/api/financeiro/clientes", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ filters: filtersBody(next), fresh }) }));
+      const data = await readJson<Result>(await fetch("/api/financeiro/clientes", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ filters: filtersBody(next), page: nextPage, pageSize: nextSize, fresh }) }));
       setResult(data);
-      setVisible(PAGE);
+      setPage(data.page);
+      setExpanded(null);
     } catch (failure) {
       const message = failure instanceof Error ? failure.message : "Não foi possível carregar.";
       setError(message);
@@ -44,15 +52,30 @@ export default function InadimplentesPage() {
     }
   }, [toast]);
 
-  useEffect(() => { void load(defaultFilters()); }, [load]);
+  useEffect(() => { void load(defaultFilters(), 1, DEFAULT_PAGE_SIZE); }, [load]);
 
   const customers = result?.customers ?? [];
+  // Filtro novo ou tamanho de página novo: volta para a página 1. Troca de página: rola até o topo da lista.
+  const applyFilters = (next: FilterState) => { setApplied(next); setPage(1); void load(next, 1, pageSize); };
+  const goToPage = (next: number) => {
+    setPage(next);
+    void load(applied, next, pageSize);
+    listTop.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+  const changePageSize = (size: number) => {
+    setPageSize(size);
+    setPage(1);
+    void load(applied, 1, size);
+    listTop.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+  const rangeFrom = result && result.totalCount ? (result.page - 1) * result.pageSize + 1 : 0;
+  const rangeTo = result ? Math.min(result.totalCount, result.page * result.pageSize) : 0;
 
   return (
     <main className="min-w-0 space-y-5 px-0 pb-6 pt-1 sm:p-8">
       <PageHeader title="Inadimplentes" description="Títulos em aberto do VMSet por cliente: atrasados e a vencer, etapa da régua e telefone apto ao WhatsApp.">
         <FilterToggle open={showFilters} onClick={() => setShowFilters((open) => !open)} />
-        <button type="button" className={ghostButton} disabled={loading} onClick={() => void load(filters, true)}>
+        <button type="button" className={ghostButton} disabled={loading} onClick={() => void load(applied, page, pageSize, true)}>
           <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />Atualizar
         </button>
       </PageHeader>
@@ -61,8 +84,8 @@ export default function InadimplentesPage() {
         <section className={`${cardClass} space-y-3`}>
           <BillingFiltersForm value={filters} onChange={setFilters} stores={result?.stores ?? []} />
           <div className="flex flex-wrap justify-end gap-2">
-            <button type="button" className={ghostButton} onClick={() => { const next = defaultFilters(); setFilters(next); void load(next); }}>Limpar</button>
-            <button type="button" className={primaryButton} disabled={loading} onClick={() => void load(filters)}><Search className="h-3.5 w-3.5" />Aplicar</button>
+            <button type="button" className={ghostButton} onClick={() => { const next = defaultFilters(); setFilters(next); applyFilters(next); }}>Limpar</button>
+            <button type="button" className={primaryButton} disabled={loading} onClick={() => applyFilters(filters)}><Search className="h-3.5 w-3.5" />Aplicar</button>
           </div>
         </section>
       )}
@@ -81,8 +104,12 @@ export default function InadimplentesPage() {
       ) : !customers.length ? (
         <div className={`${cardClass} py-10 text-center text-sm text-slate-500`}>Nenhum título em aberto com esses filtros.</div>
       ) : (
-        <section className="min-w-0 space-y-2">
-          {customers.slice(0, visible).map((customer) => {
+        <section className={`min-w-0 space-y-2 transition-opacity ${loading ? "opacity-60" : ""}`} aria-busy={loading}>
+          <div ref={listTop} className="flex min-w-0 scroll-mt-4 flex-wrap items-center justify-between gap-x-3 gap-y-1 px-1 text-xs text-slate-500 dark:text-slate-400">
+            <span>Mostrando <b className="tabular-nums text-slate-700 dark:text-slate-200">{rangeFrom}–{rangeTo}</b> de <b className="tabular-nums text-slate-700 dark:text-slate-200">{result?.totalCount ?? 0}</b> clientes</span>
+            <span className="tabular-nums">Página {result?.page ?? 1} de {result?.totalPages ?? 1}</span>
+          </div>
+          {customers.map((customer) => {
             const open = expanded === customer.cpf;
             return (
               <article key={customer.cpf} className={`${cardClass} p-0`}>
@@ -129,10 +156,17 @@ export default function InadimplentesPage() {
               </article>
             );
           })}
-          {visible < customers.length && (
-            <div className="flex justify-center pt-2">
-              <button type="button" className={ghostButton} onClick={() => setVisible((count) => count + PAGE)}>Mostrar mais ({customers.length - visible})</button>
-            </div>
+          {result && (
+            <Pagination
+              page={result.page - 1}
+              pageSize={result.pageSize}
+              total={result.totalCount}
+              noun={`clientes · página ${result.page} de ${result.totalPages}`}
+              onChange={(zeroBased) => goToPage(zeroBased + 1)}
+              pageSizes={[...PAGE_SIZES]}
+              onPageSizeChange={changePageSize}
+              className="mt-3 min-w-0 border-t border-slate-100 pt-3 dark:border-white/5"
+            />
           )}
         </section>
       )}
