@@ -3,7 +3,7 @@ import { syncSellers } from "@/lib/seller-goals";
 
 /** Busca no VMSet os vendedores ativos com venda nos últimos 60 dias e cria/atualiza no CRM (tela ou SYNC_API_TOKEN). */
 export async function POST(request: Request) {
-  const denied = await requireSessionOrSyncToken(request, ["metas", "lojas", "usuarios"]);
+  const denied = await requireSessionOrSyncToken(request, ["metas"]);
   if (denied) return denied;
   try {
     return Response.json({ data: await syncSellers() });

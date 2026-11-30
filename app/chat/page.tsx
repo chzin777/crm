@@ -540,7 +540,7 @@ function ChatWorkspace() {
       { label: "Transferir conversa", icon: <ArrowRightLeft className="h-4 w-4" />, onSelect: () => setShowTransfer(true), hidden: !capabilities["chat.transfer"] || !!conversation.closedAt },
       { label: "Marcar como não lida", icon: <Mail className="h-4 w-4" />, onSelect: () => run("/read", "Marcada como não lida", { body: JSON.stringify({ unread: true }) }), hidden: !!conversation.closedAt },
       { label: "Finalizar atendimento", icon: <CheckCircle2 className="h-4 w-4" />, onSelect: () => run("/close", "Atendimento finalizado"), hidden: !capabilities["chat.close"] || !!conversation.closedAt },
-      { label: "Reabrir atendimento", icon: <RotateCcw className="h-4 w-4" />, onSelect: () => run("/reopen", "Atendimento reaberto"), hidden: !capabilities["chat.close"] || !canWrite || !conversation.closedAt },
+      { label: "Reabrir atendimento", icon: <RotateCcw className="h-4 w-4" />, onSelect: () => run("/reopen", "Atendimento reaberto"), hidden: !capabilities["chat.reopen"] || !canWrite || !conversation.closedAt },
       {
         label: conversation.blocked ? "Desbloquear contato" : "Bloquear contato",
         icon: <Ban className="h-4 w-4" />,
@@ -634,6 +634,7 @@ function ChatWorkspace() {
                   <p title={headerInfo} className="min-w-0 truncate text-xs text-slate-500 dark:text-slate-400">{headerInfo}</p>
                 </div>
                 <div className="flex shrink-0 items-center gap-1">
+                  {capabilities["chat.vmset"] && (
                   <button
                     type="button"
                     onClick={toggleCopilot}
@@ -645,6 +646,7 @@ function ChatWorkspace() {
                     <Database className="h-4 w-4" />
                     <span className="hidden lg:inline">Consultar VMSet</span>
                   </button>
+                  )}
                   {capabilities["chat.transfer"] && !open.closedAt && (
                     <button
                       type="button"
@@ -747,7 +749,7 @@ function ChatWorkspace() {
             tab={panelTab}
             onTab={setPanelTab}
             campaign={open.campaign?.name ?? null}
-            onOpenVmset={() => setShowCopilot(true)}
+            onOpenVmset={capabilities["chat.vmset"] ? () => setShowCopilot(true) : undefined}
             aiSlot={(
               <AiProductSuggestions
                 key={`${open.id}-ia`}
@@ -759,7 +761,7 @@ function ChatWorkspace() {
           />
         )}
 
-        {open && (
+        {open && capabilities["chat.vmset"] && (
           <VmsetCopilotPanel
             key={`${open.id}-copilot`}
             isOpen={showCopilot}

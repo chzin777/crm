@@ -12,7 +12,7 @@ const seedHandoffFlow = () => ensureDefaultHandoffFlow().catch((error) => consol
 
 /** Parâmetros da IA (página /ia): o que responde, onde atende, quando transfere e custos. */
 export async function GET() {
-  const guard = await requireModule("ia", "configuracoes");
+  const guard = await requireModule("ia");
   if (guard.response) return guard.response;
   await seedHandoffFlow();
   const [settings, queues] = await Promise.all([
@@ -24,7 +24,7 @@ export async function GET() {
 }
 
 export async function PUT(request: Request) {
-  const guard = await requireModule("ia", "configuracoes");
+  const guard = await requireModule("ia");
   if (guard.response) return guard.response;
   const body = (await request.json().catch(() => null)) as { settings?: unknown } | null;
   if (!body?.settings) return NextResponse.json({ error: "Envie as configurações da IA." }, { status: 400 });

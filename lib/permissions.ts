@@ -1,3 +1,9 @@
+/**
+ * Catálogo único de permissões do CRM (tela /permissoes, guardas das APIs e menus).
+ * - Módulos (telas): chave simples (`chat`, `vendas`...).
+ * - Ações: `recurso.acao` (`chat.assume`, `vendas.metaEditar`...).
+ * Testado em tests/permissions-catalog.test.ts.
+ */
 export const MODULES = [
   { key: "painel", label: "Painel", href: "/painel", group: "Geral" },
   { key: "pipelines", label: "Pipelines", href: "/", group: "Vendas" },
@@ -5,8 +11,8 @@ export const MODULES = [
   { key: "segmentos", label: "Segmentos", href: "/segmentos", group: "Vendas" },
   { key: "produtos", label: "Catálogo de Produtos", href: "/produtos", group: "Vendas" },
   { key: "vendas", label: "Vendas ao vivo", href: "/vendas/ao-vivo", group: "Marketing" },
-  { key: "campanhas", label: "Campanhas", href: "/campanhas", group: "Marketing" },
-  { key: "disparos", label: "Disparos pelo pipeline", href: "/campanhas", group: "Marketing" },
+  // "Disparos pelo pipeline" era a mesma tela /campanhas: consolidado em Campanhas (chave antiga migrada).
+  { key: "campanhas", label: "Campanhas e disparos", href: "/campanhas", group: "Marketing" },
   { key: "modelos", label: "Modelos WhatsApp", href: "/modelos", group: "Marketing" },
   { key: "nps", label: "Pesquisas NPS", href: "/nps", group: "Marketing" },
   { key: "automacoes", label: "Automações", href: "/automacoes", group: "Marketing" },
@@ -29,52 +35,117 @@ export const MODULES = [
 export type ModuleKey = (typeof MODULES)[number]["key"];
 export type ModuleAccess = Record<ModuleKey, boolean>;
 
-export const isAdminRole = (role: string | null | undefined) => (role ?? "").split(",").map((item) => item.trim()).includes("admin");
-
-export function resolveAccess(role: string | null | undefined, permissions: unknown): ModuleAccess {
-  const stored = typeof permissions === "object" && permissions !== null && !Array.isArray(permissions) ? (permissions as Record<string, unknown>) : {};
-  const admin = isAdminRole(role);
-  return Object.fromEntries(MODULES.map((module) => [module.key, admin || stored[module.key] === true])) as ModuleAccess;
-}
-
 export const CHAT_CAPABILITIES = [
   { key: "chat.viewAll", label: "Ver todas as conversas", description: "Supervisão de todas as filas" },
   { key: "chat.assume", label: "Assumir e responder", description: "Assumir conversas e escrever ao cliente" },
   { key: "chat.transfer", label: "Transferir", description: "Passar conversas para outra fila ou pessoa" },
-  { key: "chat.close", label: "Encerrar", description: "Encerrar e reabrir conversas" },
+  { key: "chat.close", label: "Encerrar", description: "Finalizar o atendimento" },
+  { key: "chat.reopen", label: "Reabrir", description: "Reabrir conversa finalizada" },
+  { key: "chat.vmset", label: "Consultar VMSet", description: "Copiloto VMSet: estoque, produtos e clientes" },
   { key: "chat.queues", label: "Gerenciar filas", description: "Filas, equipe, menu e respostas prontas" },
 ] as const;
 
 export type ChatCapability = (typeof CHAT_CAPABILITIES)[number]["key"];
 export type ChatCapabilities = Record<ChatCapability, boolean>;
 
-export function resolveChatCapabilities(role: string | null | undefined, permissions: unknown): ChatCapabilities {
-  const stored = typeof permissions === "object" && permissions !== null && !Array.isArray(permissions) ? (permissions as Record<string, unknown>) : {};
-  const admin = isAdminRole(role);
-  return Object.fromEntries(CHAT_CAPABILITIES.map((capability) => [capability.key, admin || stored[capability.key] === true])) as ChatCapabilities;
+/** Ações por tela (o módulo abre a tela; a ação libera o que altera dados). */
+export const ACTION_PERMISSIONS = [
+  { key: "vendas.metaEditar", module: "vendas", label: "Definir a Meta do Dia", description: "Altera a meta do /vendas/ao-vivo (ver é do módulo)" },
+  { key: "atendentes.auditar", module: "atendentes", label: "Auditar atendimentos", description: "Ver a equipe toda e aprovar/reprovar (individual e em massa)" },
+  { key: "atendentes.configurar", module: "atendentes", label: "Configurar metas e regras", description: "Metas e regras de atribuição dos atendentes" },
+  { key: "brasil_points.regras", module: "brasil_points", label: "Gerenciar regras e prêmios", description: "Regras de pontos, catálogo de prêmios e recálculo" },
+  { key: "brasil_points.lancar", module: "brasil_points", label: "Lançar pontos manualmente", description: "Crédito ou débito manual no extrato" },
+  { key: "brasil_points.resgates", module: "brasil_points", label: "Aprovar/recusar resgates", description: "Decide os pedidos de resgate de prêmios" },
+  { key: "presenca.configurar", module: "configuracoes", label: "Configurar presença", description: "Tempo de inatividade até ficar Offline" },
+  { key: "usuarios.vmset", module: "usuarios", label: "Vínculos do VMSet", description: "Lojas e CPF (vendedor VMSet) vinculados ao usuário" },
+] as const;
+
+export type ActionPermission = (typeof ACTION_PERMISSIONS)[number]["key"];
+
+/** Visão do app de celular (definida aqui para o catálogo ficar num só lugar; lib/app-view reexporta). */
+export const APP_VIEW_CAPABILITIES = [
+  { key: "app.visaoGeral", label: "Visão geral no app", description: "Vendas e metas de todas as lojas (como administrador)" },
+  { key: "app.visaoGerente", label: "Visão de gerente no app", description: "Vendas, vendedores e metas das lojas do usuário; lança metas" },
+  { key: "app.somenteMeusClientes", label: "Só os próprios clientes", description: "Funil e contatos (app e site) mostram só quem comprou com ele no VMSet ou foi atendido por ele" },
+] as const;
+
+export const PERMISSION_KEYS: readonly string[] = [
+  ...MODULES.map((item) => item.key),
+  ...CHAT_CAPABILITIES.map((item) => item.key),
+  ...ACTION_PERMISSIONS.map((item) => item.key),
+  ...APP_VIEW_CAPABILITIES.map((item) => item.key),
+];
+export type PermissionKey = ModuleKey | ChatCapability | ActionPermission | (typeof APP_VIEW_CAPABILITIES)[number]["key"];
+
+/** Chaves antigas → atual (cargos virou /permissoes; "Disparos pelo pipeline" é a tela /campanhas). */
+export const LEGACY_PERMISSION_KEYS: Record<string, PermissionKey> = { cargos: "permissoes", disparos: "campanhas" };
+
+type Raw = Record<string, unknown>;
+const on = (raw: Raw, ...keys: string[]) => keys.some((key) => raw[key] === true);
+
+/**
+ * Padrão de chave ainda não gravada no cargo: o mesmo acesso que ela já dava "por tabela" antes de existir
+ * (prisma/permissions-consolidation.sql grava esses valores; depois de salvo em /permissoes vale só o marcado).
+ */
+const DEFAULTS: Partial<Record<PermissionKey, (raw: Raw) => boolean>> = {
+  ia: (raw) => on(raw, "configuracoes"),
+  respostas: (raw) => on(raw, "chat", "filas", "configuracoes"),
+  produtos: (raw) => on(raw, "chat", "pipelines", "contatos"),
+  vendas: (raw) => on(raw, "painel", "campanhas", "metricas"),
+  metas: (raw) => on(raw, "lojas", "usuarios"),
+  premiacoes: (raw) => on(raw, "metas", "lojas", "usuarios"),
+  brasil_points: (raw) => on(raw, "metas", "usuarios"),
+  atendentes: (raw) => on(raw, "metricas", "chat"),
+  "chat.reopen": (raw) => on(raw, "chat.close"),
+  "chat.vmset": (raw) => on(raw, "chat"),
+  "vendas.metaEditar": (raw) => on(raw, "metas"),
+  "atendentes.auditar": (raw) => on(raw, "chat.viewAll"),
+  "atendentes.configurar": (raw) => on(raw, "chat.viewAll"),
+  "brasil_points.regras": (raw) => on(raw, "brasil_points", "metas", "usuarios"),
+  "brasil_points.lancar": (raw) => on(raw, "brasil_points", "metas", "usuarios"),
+  "brasil_points.resgates": (raw) => on(raw, "brasil_points", "metas", "usuarios"),
+  "presenca.configurar": (raw) => on(raw, "configuracoes"),
+  "usuarios.vmset": (raw) => on(raw, "usuarios"),
+};
+
+const asObject = (value: unknown): Raw => (typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Raw) : {});
+
+/** Permissões gravadas (com chaves antigas) → mapa completo do catálogo, sem chaves desconhecidas. */
+export function normalizePermissions(permissions: unknown): Record<PermissionKey, boolean> {
+  const raw: Raw = { ...asObject(permissions) };
+  for (const [legacy, current] of Object.entries(LEGACY_PERMISSION_KEYS)) {
+    if (!(legacy in raw)) continue;
+    if (raw[legacy] === true || !(current in raw)) raw[current] = raw[legacy] === true || raw[current] === true;
+    delete raw[legacy];
+  }
+  return Object.fromEntries(
+    PERMISSION_KEYS.map((key) => [key, key in raw ? raw[key] === true : DEFAULTS[key as PermissionKey]?.(raw) ?? false]),
+  ) as Record<PermissionKey, boolean>;
 }
 
-/** /campanhas é a tela única de disparos: quem tem campanhas ou disparos pelo pipeline abre a tela. */
+export const isAdminRole = (role: string | null | undefined) => (role ?? "").split(",").map((item) => item.trim()).includes("admin");
+
+/** Tudo que o usuário pode (admin: tudo). */
+export function resolvePermissions(role: string | null | undefined, permissions: unknown): Record<PermissionKey, boolean> {
+  const normalized = normalizePermissions(permissions);
+  if (!isAdminRole(role)) return normalized;
+  // Admin tem tudo, menos as restrições de visão do app ("só os próprios clientes").
+  return Object.fromEntries(PERMISSION_KEYS.map((key) => [key, key === "app.somenteMeusClientes" ? false : true])) as Record<PermissionKey, boolean>;
+}
+
+export function resolveAccess(role: string | null | undefined, permissions: unknown): ModuleAccess {
+  const all = resolvePermissions(role, permissions);
+  return Object.fromEntries(MODULES.map((module) => [module.key, all[module.key]])) as ModuleAccess;
+}
+
+export function resolveChatCapabilities(role: string | null | undefined, permissions: unknown): ChatCapabilities {
+  const all = resolvePermissions(role, permissions);
+  return Object.fromEntries(CHAT_CAPABILITIES.map((capability) => [capability.key, all[capability.key]])) as ChatCapabilities;
+}
+
+/** Tela liberada só pela chave dela (o que está marcado em /permissoes é o que vale). */
 export function canAccessModule(key: ModuleKey | null, modules: Partial<ModuleAccess> | null | undefined): boolean {
-  if (key === null) return true;
-  if (modules?.[key] === true) return true;
-  // A IA saiu de Configurações para /ia: quem já administrava Configurações continua com acesso.
-  if (key === "ia") return modules?.configuracoes === true;
-  // Catálogo é ferramenta de balcão: quem atende ou vende já consulta produtos.
-  // Respostas rápidas acompanham o atendimento: quem atende ou gerencia filas já administra as suas.
-  if (key === "respostas") return modules?.chat === true || modules?.filas === true || modules?.configuracoes === true;
-  if (key === "produtos") return modules?.chat === true || modules?.pipelines === true || modules?.contatos === true;
-  // Vendas ao vivo (Black Friday): gestão e marketing acompanham pelo celular sem precisar de liberação nova.
-  if (key === "vendas") return modules?.painel === true || modules?.campanhas === true || modules?.metricas === true;
-  // Metas de vendedores: quem já administra lojas ou usuários lança as metas sem liberação nova.
-  if (key === "metas") return modules?.lojas === true || modules?.usuarios === true;
-  // Campanhas com premiação: mesma gestão das metas.
-  if (key === "premiacoes") return modules?.metas === true || modules?.lojas === true || modules?.usuarios === true;
-  // Brasil Points: mesma gestão das metas de vendedores.
-  if (key === "brasil_points") return modules?.metas === true || modules?.usuarios === true;
-  // Desempenho de atendentes: gestão (métricas) audita a equipe; quem atende vê só o próprio (isolado no servidor).
-  if (key === "atendentes") return modules?.metricas === true || modules?.chat === true;
-  return key === "campanhas" && modules?.disparos === true;
+  return key === null || modules?.[key] === true;
 }
 
 export function moduleForPath(pathname: string): ModuleKey | null {

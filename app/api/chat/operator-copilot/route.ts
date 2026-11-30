@@ -12,7 +12,8 @@ const body = z.object({
 
 /** Mini-chat interno do operador: IA só leitura com as consultas do VMSet. Nunca envia nada ao cliente. */
 export async function POST(request: Request) {
-  const guard = await requireChatActor();
+  // Copiloto consulta o VMSet (estoque, produtos, clientes): ação "Consultar VMSet" do cargo.
+  const guard = await requireChatActor("chat.vmset");
   if (guard.response) return guard.response;
   const parsed = body.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return chatError("Escreva uma pergunta de até 600 caracteres.", 400);

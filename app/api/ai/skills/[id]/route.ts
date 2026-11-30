@@ -12,7 +12,7 @@ type Context = { params: Promise<{ id: string }> };
  * Mudança de texto/ordem regrava o módulo de prompt que o motor lê, valendo já na próxima resposta.
  */
 export async function PUT(request: Request, { params }: Context) {
-  const guard = await requireModule("ia", "configuracoes");
+  const guard = await requireModule("ia");
   if (guard.response) return guard.response;
   const { id } = await params;
   const current = await prisma.aiSkill.findUnique({ where: { id } });
@@ -40,7 +40,7 @@ export async function PUT(request: Request, { params }: Context) {
 
 /** Exclui skill customizada (e o módulo de prompt dela). As nativas só podem ser desligadas (ferramentas do CRM). */
 export async function DELETE(_request: Request, { params }: Context) {
-  const guard = await requireModule("ia", "configuracoes");
+  const guard = await requireModule("ia");
   if (guard.response) return guard.response;
   const { id } = await params;
   const current = await prisma.aiSkill.findUnique({ where: { id }, select: { builtin: true, slug: true } });

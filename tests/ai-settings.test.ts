@@ -72,11 +72,13 @@ describe("página /ia: novos parâmetros e permissão", () => {
   });
 
   it("quem tinha Configurações acessa /ia; quem não tinha, não", async () => {
-    const { canAccessModule, moduleForPath } = await import("@/lib/permissions");
+    const { canAccessModule, moduleForPath, resolveAccess } = await import("@/lib/permissions");
     expect(moduleForPath("/ia")).toBe("ia");
-    expect(canAccessModule("ia", { configuracoes: true })).toBe(true);
-    expect(canAccessModule("ia", { ia: true })).toBe(true);
-    expect(canAccessModule("ia", { chat: true })).toBe(false);
+    // Cargo ainda sem a chave "ia" gravada herda de Configurações; depois de salvo, vale só o marcado.
+    expect(canAccessModule("ia", resolveAccess("user", { configuracoes: true }))).toBe(true);
+    expect(canAccessModule("ia", resolveAccess("user", { configuracoes: true, ia: false }))).toBe(false);
+    expect(canAccessModule("ia", resolveAccess("user", { ia: true }))).toBe(true);
+    expect(canAccessModule("ia", resolveAccess("user", { chat: true }))).toBe(false);
   });
 });
 

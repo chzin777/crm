@@ -7,7 +7,7 @@ import { MAX_PERIOD_DAYS, validPeriod } from "@/lib/sales-live/feed";
  * com ?from=AAAA-MM-DD&to=AAAA-MM-DD, as vendas faturadas do período (Esta semana, Este mês, Personalizado).
  */
 export async function GET(request: Request) {
-  const guard = await requireModule("vendas", "painel", "campanhas", "metricas");
+  const guard = await requireModule("vendas");
   if (guard.response) return guard.response;
   const params = new URL(request.url).searchParams;
   const from = params.get("from");

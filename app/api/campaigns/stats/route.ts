@@ -6,7 +6,7 @@ export type CampaignStats = { total: number; sent: number; delivered: number; re
 
 /** Métricas rápidas de todos os disparos (campanhas e lotes do pipeline `bulk:<id>`) para a listagem unificada. */
 export async function GET() {
-  const guard = await requireModule("campanhas", "disparos");
+  const guard = await requireModule("campanhas");
   if (guard.response) return guard.response;
   const grouped = await prisma.campaignMessage.groupBy({ by: ["campaignId", "status"], _count: { _all: true } });
   const stats: Record<string, CampaignStats> = {};

@@ -84,7 +84,7 @@ describe("controle de acesso por cargo (RBAC)", () => {
   });
 
   it("toda rota protegida pela tabela tem módulos definidos para os métodos usados", () => {
-    expect(modulesFor("campaigns/dispatch", "POST")).toEqual(["campanhas", "disparos"]);
+    expect(modulesFor("campaigns/dispatch", "POST")).toEqual(["campanhas"]);
     expect(modulesFor("stores", "GET")).toEqual([]);
   });
 });

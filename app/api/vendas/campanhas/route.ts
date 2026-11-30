@@ -3,7 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { campaignDto, campaignOptions, campaignStandings } from "@/lib/sales-campaigns";
 import { parseCampaignInput } from "@/lib/sales-campaigns-shared";
 
-const MODULES = ["premiacoes", "metas", "lojas", "usuarios"] as const;
+const MODULES = ["premiacoes"] as const;
 
 /** Campanhas com o resumo de cada uma (total vendido, prêmios, valor em prêmios) e as opções do formulário. */
 export async function GET() {

@@ -2,7 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
-import { isAdminRole, resolveAccess, type ModuleAccess, type ModuleKey } from "@/lib/permissions";
+import { isAdminRole, resolveAccess, resolvePermissions, type ModuleAccess, type ModuleKey, type PermissionKey } from "@/lib/permissions";
 import { allowsAny, modulesFor, type PolicyRoute } from "@/lib/api-policy";
 
 /** Sessão válida, inclusive de quem ainda está com senha provisória (só para a tela de primeiro acesso). */
@@ -20,14 +20,25 @@ export async function requireApiSession() {
 
 export const MUST_CHANGE_PASSWORD = "MUST_CHANGE_PASSWORD";
 
-export async function getUserAccess(userId: string): Promise<{ isAdmin: boolean; modules: ModuleAccess } | null> {
+export type UserAccess = { isAdmin: boolean; modules: ModuleAccess; permissions: Record<PermissionKey, boolean> };
+
+export async function getUserAccess(userId: string): Promise<UserAccess | null> {
   const record = await prisma.user.findUnique({
     where: { id: userId },
     select: { role: true, banned: true, roleRef: { select: { permissions: true } } },
   });
   if (!record || record.banned) return null;
   const modules = resolveAccess(record.role, record.roleRef?.permissions);
-  return { isAdmin: isAdminRole(record.role), modules };
+  return { isAdmin: isAdminRole(record.role), modules, permissions: resolvePermissions(record.role, record.roleRef?.permissions) };
+}
+
+/** Exige sessão válida e a ação do catálogo (`recurso.acao`) marcada no cargo (admin sempre pode). */
+export async function requirePermission(permission: PermissionKey): Promise<ModuleGuard> {
+  const user = await requireApiSession();
+  if (!user) return { response: Response.json({ error: "Não autenticado." }, { status: 401 }) };
+  const access = await getUserAccess(user.id);
+  if (!access || !access.permissions[permission]) return { response: Response.json({ error: "Sem permissão para esta ação." }, { status: 403 }) };
+  return { user };
 }
 
 type ModuleGuard = { user: NonNullable<Awaited<ReturnType<typeof requireApiSession>>>; response?: undefined } | { user?: undefined; response: Response };

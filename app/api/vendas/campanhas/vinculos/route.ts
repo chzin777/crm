@@ -3,7 +3,7 @@ import { prisma } from "@/lib/prisma";
 
 /** Liga (ou desliga, userId null) o vendedor do VMSet ao usuário do CRM que recebe a comemoração. */
 export async function PUT(request: Request) {
-  const guard = await requireModule("premiacoes", "metas", "lojas", "usuarios");
+  const guard = await requireModule("premiacoes");
   if (guard.response) return guard.response;
   const body = (await request.json().catch(() => null)) as { sellerId?: unknown; userId?: unknown } | null;
   if (typeof body?.sellerId !== "string" || (body.userId !== null && typeof body.userId !== "string")) return Response.json({ error: "Informe o vendedor e o usuário." }, { status: 400 });

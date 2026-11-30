@@ -5,6 +5,7 @@ import { Check, Gift, PackageCheck, Pencil, Plus, X } from "lucide-react";
 import { EntityDialog } from "@/components/EntityDialog";
 import { LoadingSpinner } from "@/components/LoadingSpinner";
 import { useToast } from "@/components/ToastProvider";
+import { usePermissions } from "@/hooks/usePermissions";
 import { SegmentedControl, cardClass } from "@/components/dashboard/DashboardKit";
 import { api, ghostButton, inputClass, labelClass, primaryButton } from "@/components/brasil-points/shared";
 
@@ -20,6 +21,10 @@ const when = (iso: string) => new Date(iso).toLocaleString("pt-BR", { timeZone: 
 /** Premiações & resgates: catálogo de prêmios e fila de aprovação/entrega (recusa devolve os pontos). */
 export function RewardsTab() {
   const toast = useToast();
+  // Prêmios = "Gerenciar regras e prêmios"; resgates = "Aprovar/recusar resgates" (/permissoes).
+  const { can } = usePermissions();
+  const canEdit = can("brasil_points.regras");
+  const canReview = can("brasil_points.resgates");
   const [rewards, setRewards] = useState<Reward[] | null>(null);
   const [queue, setQueue] = useState<Queue>("open");
   const [redemptions, setRedemptions] = useState<Redemption[] | null>(null);
@@ -70,7 +75,7 @@ export function RewardsTab() {
       <section className={`${cardClass} min-w-0 overflow-hidden`}>
         <div className="flex items-center justify-between gap-2 border-b border-slate-100 px-4 py-3 dark:border-white/10">
           <h2 className="flex items-center gap-2 text-sm font-bold text-[#051647] dark:text-white"><Gift className="h-4 w-4 text-[#F7915E]" />Prêmios e benefícios</h2>
-          <button type="button" onClick={() => setDraft({ ...EMPTY })} className={primaryButton}><Plus className="h-4 w-4" />Novo prêmio</button>
+          {canEdit && <button type="button" onClick={() => setDraft({ ...EMPTY })} className={primaryButton}><Plus className="h-4 w-4" />Novo prêmio</button>}
         </div>
         {!rewards ? <div className="flex justify-center py-10"><LoadingSpinner label="Carregando..." size={28} /></div> : (
           <ul className="divide-y divide-slate-100 dark:divide-white/5">
@@ -82,7 +87,7 @@ export function RewardsTab() {
                   <p className="break-words text-sm font-semibold text-slate-800 dark:text-slate-100">{reward.title}{!reward.isActive && <span className="ml-2 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold uppercase text-slate-500 dark:bg-white/10">Desligado</span>}</p>
                   <p className="text-xs text-slate-500 dark:text-slate-400">{reward.pointsCost.toLocaleString("pt-BR")} pontos · {reward.stockQuantity === null ? "estoque ilimitado" : `${reward.stockQuantity} em estoque`}</p>
                 </div>
-                <button type="button" onClick={() => setDraft({ id: reward.id, title: reward.title, description: reward.description, imageUrl: reward.imageUrl ?? "", pointsCost: String(reward.pointsCost), stock: reward.stockQuantity === null ? "" : String(reward.stockQuantity), isActive: reward.isActive })} className={ghostButton} aria-label="Editar prêmio"><Pencil className="h-3.5 w-3.5" /></button>
+                {canEdit && <button type="button" onClick={() => setDraft({ id: reward.id, title: reward.title, description: reward.description, imageUrl: reward.imageUrl ?? "", pointsCost: String(reward.pointsCost), stock: reward.stockQuantity === null ? "" : String(reward.stockQuantity), isActive: reward.isActive })} className={ghostButton} aria-label="Editar prêmio"><Pencil className="h-3.5 w-3.5" /></button>}
               </li>
             ))}
           </ul>
@@ -104,7 +109,7 @@ export function RewardsTab() {
                   <p className="text-xs text-slate-500 dark:text-slate-400">{item.userName} · {item.pointsSpent.toLocaleString("pt-BR")} pontos · {when(item.createdAt)} · <span className="font-semibold">{STATUS[item.status] ?? item.status}</span></p>
                   {item.adminNotes && <p className="break-words text-xs text-slate-400">{item.adminNotes}</p>}
                 </div>
-                {(item.status === "pending" || item.status === "approved") && (
+                {canReview && (item.status === "pending" || item.status === "approved") && (
                   <div className="flex shrink-0 gap-1.5">
                     {item.status === "pending" && <button type="button" onClick={() => void review(item, "approved")} className={ghostButton}><Check className="h-3.5 w-3.5" />Aprovar</button>}
                     <button type="button" onClick={() => void review(item, "delivered")} className={ghostButton}><PackageCheck className="h-3.5 w-3.5" />Entregue</button>

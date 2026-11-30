@@ -1,5 +1,5 @@
 import { requireModule } from "@/lib/api-auth";
-import { canManageAttendanceAttributions } from "@/lib/attendants/access";
+import { attendanceAccess, canManageAttendanceAttributions } from "@/lib/attendants/access";
 import { attendantKpis, type AttendanceAuditFact } from "@/lib/attendants/attribution";
 import {
   categorizeRecords, dailyEvolution, goalProgress, matchesStore, monthBounds, negotiationBreakdown, npsSummary, resolveAttendantScope,
@@ -44,13 +44,14 @@ const goalOf = (row: { salesTarget: number | null; revenueTarget: { toString(): 
  * Gestor: equipe inteira ou um atendente (`attendantId`), metas da equipe e auditoria.
  */
 export async function GET(request: Request) {
-  const guard = await requireModule("atendentes", "metricas", "chat");
+  const guard = await requireModule("atendentes");
   if (guard.response) return guard.response;
   const url = new URL(request.url);
   const dates = period(url);
   if (!dates) return Response.json({ error: "Período inválido. Escolha um intervalo de até 92 dias." }, { status: 400 });
 
-  const manager = await canManageAttendanceAttributions(guard.user.id);
+  const access = await attendanceAccess(guard.user.id);
+  const manager = access.viewAll;
   const scope = resolveAttendantScope({ userId: guard.user.id, manager, requested: url.searchParams.get("attendantId") });
   if (!scope.ok) return Response.json({ error: scope.error }, { status: scope.status });
   const attendantFilter = scope.attendantId ? { attendantId: scope.attendantId } : {};
@@ -163,7 +164,8 @@ export async function GET(request: Request) {
       scope: { attendantId: scope.attendantId, attendantName: scope.attendantId ? names.get(scope.attendantId) ?? guard.user.name : null },
       period: { from: dates.from, to: dates.to, today: dates.today },
       settings,
-      canReview: manager,
+      canReview: access.audit,
+      canConfigure: access.configure,
       attendants: manager ? [...names].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name, "pt-BR")) : [],
       stores: [...new Set(records.map((row) => (row.saleKey ? row.store : row.targetStore ?? row.store)).filter((value): value is string => !!value))].sort((a, b) => a.localeCompare(b, "pt-BR", { numeric: true })),
       kpis: { ...kpis, negotiation: negotiationBreakdown(scoped), nps: npsSummary(nps.map((row) => row.score!)) },
@@ -180,10 +182,10 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
-  const guard = await requireModule("atendentes", "metricas", "chat");
+  const guard = await requireModule("atendentes");
   if (guard.response) return guard.response;
   if (!(await canManageAttendanceAttributions(guard.user.id))) {
-    return Response.json({ error: "Apenas gestores podem atualizar a apuração." }, { status: 403 });
+    return Response.json({ error: "Sem permissão para auditar atendimentos (Permissões: Auditar atendimentos)." }, { status: 403 });
   }
 
   let body: { from?: unknown; to?: unknown };

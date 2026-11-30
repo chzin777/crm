@@ -1,7 +1,7 @@
 import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import { getUserAccess, requireApiSession } from "@/lib/api-auth";
-import { allowsAny, CRM_RESOURCE_WRITE } from "@/lib/api-policy";
+import { allowsAny, CRM_RESOURCE_WRITE, presenceSettingsChanged } from "@/lib/api-policy";
 import { invalidateCache } from "@/lib/cache";
 import { emitStageChanges } from "@/lib/automations/engine-db";
 import { mergeOwnCards, ownCards, ownContactIds } from "@/lib/own-clients";
@@ -90,6 +90,14 @@ export async function PUT(request: Request, context: RouteContext<"/api/crm/[res
   const body = parsedBody as { data?: unknown; revision?: unknown };
   if (!isValidResourceValue(resource, body.data) || !("revision" in body) || (body.revision !== null && typeof body.revision !== "string")) {
     return Response.json({ error: "Formato de dados inválido para este recurso." }, { status: 400 });
+  }
+
+  // Tempo de inatividade da presença (Online/Offline) só muda com a ação "Configurar presença" do cargo.
+  if (resource === "settings" && !access.permissions["presenca.configurar"]) {
+    const current = await prisma.crmWorkspaceData.findUnique({ where: { key: resource }, select: { value: true } });
+    if (presenceSettingsChanged(current?.value, body.data)) {
+      return Response.json({ error: "Sem permissão para alterar o tempo de inatividade (Permissões: Configurar presença)." }, { status: 403 });
+    }
   }
 
   // Quem vê só os próprios clientes salva só os cards deles; os dos outros ficam como estão.

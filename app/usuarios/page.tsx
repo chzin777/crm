@@ -5,6 +5,7 @@ import { ThemeSwitch } from "@/components/ThemeSwitch";
 import { EntityDialog } from "@/components/EntityDialog";
 import { LoadingSpinner } from "@/components/LoadingSpinner";
 import { useCrmTheme } from "@/hooks/useCrmTheme";
+import { usePermissions } from "@/hooks/usePermissions";
 import { useToast } from "@/components/ToastProvider";
 import { PresenceDot } from "@/components/PresenceSelector";
 import { StoreLinkSelect } from "@/components/StoreLinkSelect";
@@ -47,6 +48,7 @@ const labelClass = "text-xs font-semibold text-slate-600 dark:text-slate-300";
 export default function UsuariosPage() {
   const { isDark, toggleTheme } = useCrmTheme();
   const toast = useToast();
+  const canLinkVmset = usePermissions().can("usuarios.vmset");
   const [users, setUsers] = useState<UserRecord[]>([]);
   const [roles, setRoles] = useState<RoleOption[]>([]);
   const [stores, setStores] = useState<StoreOption[]>([]);
@@ -319,7 +321,7 @@ export default function UsuariosPage() {
             </label>
             <label className="block space-y-1.5">
               <span className={labelClass}>CPF (liga ao vendedor do VMSet)</span>
-              <input type="text" inputMode="numeric" value={form.cpf} onChange={(e) => setForm({ ...form, cpf: e.target.value })} className={inputClass} placeholder="000.000.000-00" />
+              <input type="text" inputMode="numeric" value={form.cpf} disabled={!canLinkVmset} title={canLinkVmset ? undefined : "Sem permissão: Vínculos do VMSet"} onChange={(e) => setForm({ ...form, cpf: e.target.value })} className={`${inputClass} disabled:cursor-not-allowed disabled:opacity-60`} placeholder="000.000.000-00" />
               <span className="block text-[11px] text-slate-400">
                 {editing !== "new" && editing?.seller ? `Vendedor ligado: ${editing.seller}` : "O vínculo é automático pelo e-mail ou CPF do cadastro do vendedor no VMSet."}
               </span>
@@ -335,7 +337,8 @@ export default function UsuariosPage() {
                 {roles.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
               </select>
             </label>
-            <fieldset className="space-y-1.5">
+            {/* Lojas e CPF do VMSet: ação "Vínculos do VMSet" (/permissoes); o servidor também bloqueia. */}
+            <fieldset disabled={!canLinkVmset} className="space-y-1.5 disabled:opacity-60">
               <legend className={labelClass}>Lojas vinculadas (ERP VMSet)</legend>
               <p className="text-[11px] text-slate-500 dark:text-slate-400">Nas filas com rodízio por loja, clientes dessas lojas vão primeiro para este atendente.</p>
               {editing !== "new" && (editing as UserRecord).presence && (

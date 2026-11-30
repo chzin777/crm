@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { goalMonthKey, monthLabel, parseGoalAmount, sellerDisplayName, shiftMonth, storeGoals } from "@/lib/seller-goals-shared";
-import { canAccessModule, moduleForPath } from "@/lib/permissions";
+import { canAccessModule, moduleForPath, resolveAccess } from "@/lib/permissions";
 
 describe("metas de vendedores", () => {
   it("meta da loja é a soma das metas dos vendedores da loja, lojas em ordem numérica", () => {
@@ -38,8 +38,9 @@ describe("metas de vendedores", () => {
 
   it("/vendas/metas: gestão (lojas ou usuários) acessa sem liberação nova", () => {
     expect(moduleForPath("/vendas/metas")).toBe("metas");
-    expect(canAccessModule("metas", { lojas: true })).toBe(true);
-    expect(canAccessModule("metas", { usuarios: true })).toBe(true);
-    expect(canAccessModule("metas", { chat: true })).toBe(false);
+    expect(canAccessModule("metas", resolveAccess("user", { lojas: true }))).toBe(true);
+    expect(canAccessModule("metas", resolveAccess("user", { usuarios: true }))).toBe(true);
+    expect(canAccessModule("metas", resolveAccess("user", { lojas: true, metas: false }))).toBe(false);
+    expect(canAccessModule("metas", resolveAccess("user", { chat: true }))).toBe(false);
   });
 });

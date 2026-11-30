@@ -1,11 +1,11 @@
 import { prisma } from "@/lib/prisma";
-import { pointsErrorResponse, requirePointsAdmin, rewardBody } from "@/lib/brasil-points/api";
+import { pointsErrorResponse, requirePointsRules, rewardBody } from "@/lib/brasil-points/api";
 
 type Context = { params: Promise<{ id: string }> };
 
 /** Editar prêmio (custo, estoque, ativo). Resgates já feitos mantêm os pontos que custaram na hora. */
 export async function PUT(request: Request, context: Context) {
-  const guard = await requirePointsAdmin();
+  const guard = await requirePointsRules();
   if (guard.response) return guard.response;
   const { id } = await context.params;
   const parsed = rewardBody.safeParse(await request.json().catch(() => null));

@@ -8,7 +8,7 @@ import { readAiStatus } from "@/lib/ai/store";
  * chave, modelo e créditos. A OpenAI não informa o saldo pela chave do projeto; isso diz se ainda há crédito.
  */
 export async function POST() {
-  const guard = await requireModule("ia", "configuracoes");
+  const guard = await requireModule("ia");
   if (guard.response) return guard.response;
   if (!aiConfigured()) return NextResponse.json({ ok: false, error: "Chave da OpenAI não configurada no servidor.", status: await readAiStatus() });
   const startedAt = Date.now();

@@ -1,4 +1,5 @@
 import type { ModuleKey } from "@/lib/permissions";
+import { resolveInactivitySeconds } from "@/lib/chat/presence-status";
 
 /**
  * Quais módulos (cargo em /permissoes) liberam cada API que antes só exigia sessão.
@@ -6,7 +7,8 @@ import type { ModuleKey } from "@/lib/permissions";
  */
 const READ_CONTACT: ModuleKey[] = ["contatos", "chat", "pipelines", "segmentos", "nps", "painel", "campanhas", "automacoes"];
 const WRITE_CONTACT: ModuleKey[] = ["contatos", "chat", "pipelines"];
-const CAMPAIGN: ModuleKey[] = ["campanhas", "disparos"];
+// "Disparos pelo pipeline" foi consolidado em Campanhas (mesma tela /campanhas).
+const CAMPAIGN: ModuleKey[] = ["campanhas"];
 
 export const API_POLICY = {
   "campaigns/dispatch": { GET: CAMPAIGN, POST: CAMPAIGN },
@@ -48,15 +50,24 @@ export function modulesFor(route: PolicyRoute, method: "GET" | "POST" | "PUT" | 
 /** Escrita em /api/crm/[resource] (dados do workspace): cada lista só por quem tem o módulo dela. */
 export const CRM_RESOURCE_WRITE: Record<string, ModuleKey[]> = {
   // Telas que gravam cada lista: /segmentos, /campanhas e /contatos (segmentos); /campanhas e /segmentos (campanhas).
-  segments: ["segmentos", "campanhas", "disparos", "contatos"],
-  campaigns: ["campanhas", "disparos", "segmentos"],
+  segments: ["segmentos", "campanhas", "contatos"],
+  campaigns: ["campanhas", "segmentos"],
   pipeline: ["pipelines"],
   "pipeline-stages": ["pipelines"],
   "pipeline-dismissed": ["pipelines"],
   settings: ["configuracoes"],
-  criteria: ["pontuacao", "segmentos", "campanhas", "disparos"],
+  criteria: ["pontuacao", "segmentos", "campanhas"],
   nps: ["nps"],
 };
+
+/**
+ * Tempo de inatividade até Offline (dentro das Configurações): ação "presenca.configurar". Compara o tempo efetivo
+ * em segundos, então salvar outras configurações (mesmo regravando o campo igual) nunca é bloqueado.
+ */
+export function presenceSettingsChanged(current: unknown, next: unknown) {
+  const read = (value: unknown) => (typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : {});
+  return resolveInactivitySeconds(read(current)) !== resolveInactivitySeconds(read(next));
+}
 
 /** Usuário com acesso a algum dos módulos (lista vazia = só sessão). */
 export const allowsAny = (access: Partial<Record<ModuleKey, boolean>>, modules: readonly ModuleKey[]) =>

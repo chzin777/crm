@@ -7,13 +7,13 @@ import { listBusinessRules } from "@/lib/ai/studio-db";
 
 /** Regras da empresa (Estúdio de IA): lista e criação. */
 export async function GET() {
-  const guard = await requireModule("ia", "configuracoes");
+  const guard = await requireModule("ia");
   if (guard.response) return guard.response;
   return NextResponse.json({ rules: await listBusinessRules() });
 }
 
 export async function POST(request: Request) {
-  const guard = await requireModule("ia", "configuracoes");
+  const guard = await requireModule("ia");
   if (guard.response) return guard.response;
   const data = normalizeRuleInput(((await request.json().catch(() => null)) ?? {}) as BusinessRuleInput);
   if ("error" in data) return NextResponse.json({ error: data.error }, { status: 400 });

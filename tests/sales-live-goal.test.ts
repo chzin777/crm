@@ -3,12 +3,17 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const { store, session, access, broadcast } = vi.hoisted(() => ({
   store: new Map<string, unknown>(),
   session: { current: { id: "u-a", name: "Gestora A", email: "a@x" } as { id: string; name: string; email: string } | null },
-  access: new Map<string, { isAdmin: boolean; modules: Record<string, boolean> }>(),
+  access: new Map<string, { isAdmin: boolean; modules: Record<string, boolean>; permissions: Record<string, boolean> }>(),
   broadcast: vi.fn(),
 }));
 
 vi.mock("@/lib/api-auth", () => ({
   requireModule: async () => (session.current ? { user: session.current } : { response: Response.json({ error: "Não autenticado." }, { status: 401 }) }),
+  // Mesma regra do guard real: ação "vendas.metaEditar" do cargo (admin já vem com tudo liberado).
+  requirePermission: async (key: string) => {
+    if (!session.current) return { response: Response.json({ error: "Não autenticado." }, { status: 401 }) };
+    return access.get(session.current.id)?.permissions[key] ? { user: session.current } : { response: Response.json({ error: "Sem permissão para esta ação." }, { status: 403 }) };
+  },
   getUserAccess: async (id: string) => access.get(id) ?? null,
 }));
 vi.mock("@/lib/prisma", () => ({
@@ -40,8 +45,8 @@ describe("Meta do Dia global no /vendas/ao-vivo", () => {
     store.clear();
     broadcast.mockClear();
     access.clear();
-    access.set("u-a", { isAdmin: false, modules: { metas: true, vendas: true } });
-    access.set("u-b", { isAdmin: false, modules: { vendas: true } });
+    access.set("u-a", { isAdmin: false, modules: { metas: true, vendas: true }, permissions: { "vendas.metaEditar": true } });
+    access.set("u-b", { isAdmin: false, modules: { vendas: true }, permissions: { "vendas.metaEditar": false } });
   });
 
   it("usuário A define e depois altera; usuário B recebe exatamente a mesma meta e o mesmo percentual", async () => {
@@ -62,11 +67,12 @@ describe("Meta do Dia global no /vendas/ao-vivo", () => {
     expect(goalProgress(revenue, seenByA.data.goal as never)).toBe(goalProgress(revenue, seenByB.data.goal as never));
   });
 
-  it("só gestor (módulo Metas) ou admin altera; os demais só veem", async () => {
+  it("só quem tem a ação Definir a Meta do Dia (vendas.metaEditar) ou admin altera; os demais só veem", async () => {
     as("u-b", "Vendedor B");
     expect((await put(50000)).status).toBe(403);
+    expect((await get()).data.canEdit).toBe(false);
     expect(store.size).toBe(0);
-    access.set("u-c", { isAdmin: true, modules: {} });
+    access.set("u-c", { isAdmin: true, modules: {}, permissions: { "vendas.metaEditar": true } });
     as("u-c", "Admin");
     expect((await put(50000)).status).toBe(200);
   });

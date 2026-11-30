@@ -4,7 +4,7 @@ import { autoLinkSellers, campaignDto, campaignStandings, evaluateCampaign, toda
 import { parseCampaignInput } from "@/lib/sales-campaigns-shared";
 
 type Context = { params: Promise<{ id: string }> };
-const MODULES = ["premiacoes", "metas", "lojas", "usuarios"] as const;
+const MODULES = ["premiacoes"] as const;
 
 /** Painel da campanha: apura agora (registra conquistas novas) e devolve ranking por loja/vendedor, líderes e histórico de prêmios. */
 export async function GET(_request: Request, context: Context) {

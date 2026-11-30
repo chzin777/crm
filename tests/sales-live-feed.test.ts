@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildOrders, categoryKind, changedOrders, crmShare, dailySeries, dayKpis, dayOfInstant, hourlySeries, isNewSale, itemsSummary, mergeOrders, mixByKind, mixByPayment, paginate, paymentGroup, periodRange, phoneKey, relativeTime, saleInstant, saleWhen, topSellers, validPeriod, type SaleItem } from "@/lib/sales-live/feed";
-import { canAccessModule, moduleForPath } from "@/lib/permissions";
+import { canAccessModule, moduleForPath, resolveAccess } from "@/lib/permissions";
 
 const DAY = "2026-11-27";
 const item = (id: string, store: string, order: string, amount: number, extra: Partial<SaleItem> = {}): SaleItem => ({
@@ -69,9 +69,10 @@ describe("agregados do dia", () => {
 
   it("gestão e marketing abrem /vendas/ao-vivo sem liberação nova", () => {
     expect(moduleForPath("/vendas/ao-vivo")).toBe("vendas");
-    expect(canAccessModule("vendas", { campanhas: true })).toBe(true);
-    expect(canAccessModule("vendas", { painel: true })).toBe(true);
-    expect(canAccessModule("vendas", { chat: true })).toBe(false);
+    expect(canAccessModule("vendas", resolveAccess("user", { campanhas: true }))).toBe(true);
+    expect(canAccessModule("vendas", resolveAccess("user", { painel: true }))).toBe(true);
+    expect(canAccessModule("vendas", resolveAccess("user", { painel: true, vendas: false }))).toBe(false);
+    expect(canAccessModule("vendas", resolveAccess("user", { chat: true }))).toBe(false);
   });
 });
 

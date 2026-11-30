@@ -11,7 +11,7 @@ const select = { id: true, title: true, source: true, fileName: true, active: tr
 
 /** Base de conhecimento (RAG): lista de documentos com o status da indexação. */
 export async function GET() {
-  const guard = await requireModule("ia", "configuracoes");
+  const guard = await requireModule("ia");
   if (guard.response) return guard.response;
   // Garante os documentos das fontes automáticas (criados a partir dos antigos toggles da aba Geral).
   await readAiSettings();
@@ -20,7 +20,7 @@ export async function GET() {
 
 /** Novo documento: JSON { title, content } ou multipart com "file" (.pdf, .txt, .md) e "title" opcional. */
 export async function POST(request: Request) {
-  const guard = await requireModule("ia", "configuracoes");
+  const guard = await requireModule("ia");
   if (guard.response) return guard.response;
   let title = "";
   let content = "";

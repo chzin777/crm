@@ -1,11 +1,17 @@
 import "server-only";
 import { z } from "zod";
-import { requireModule } from "@/lib/api-auth";
+import { requireModule, requirePermission } from "@/lib/api-auth";
 import { PointsError } from "@/lib/brasil-points/engine";
 import { AUTOMATIC_EVENTS, EVENT_KEYS, parseConditions, signedPoints } from "@/lib/brasil-points/rules";
 
-/** Gestão do Brasil Points: módulo próprio ou quem já administra metas/usuários. */
-export const requirePointsAdmin = () => requireModule("brasil_points", "metas", "usuarios");
+/** Ver o Brasil Points: módulo próprio (marcado em /permissoes). */
+export const requirePointsAdmin = () => requireModule("brasil_points");
+/** Regras, prêmios e recálculo. */
+export const requirePointsRules = () => requirePermission("brasil_points.regras");
+/** Lançamento manual no extrato. */
+export const requirePointsLaunch = () => requirePermission("brasil_points.lancar");
+/** Aprovar/recusar resgates. */
+export const requirePointsRedemptions = () => requirePermission("brasil_points.resgates");
 
 export const adminName = (user: { name?: string | null; email?: string | null; id: string }) => user.name || user.email || user.id;
 

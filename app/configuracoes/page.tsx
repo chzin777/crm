@@ -7,6 +7,7 @@ import { WhatsAppSettings } from "@/components/WhatsAppSettings";
 import { Bell, CheckCircle2, Clock3, DollarSign, MessageSquareText, Save, TrendingUp, Users } from "lucide-react";
 import { QuickRepliesPanel } from "@/components/chat/QuickRepliesPanel";
 import { useCrmData } from "@/hooks/useCrmData";
+import { usePermissions } from "@/hooks/usePermissions";
 import { useToast } from "@/components/ToastProvider";
 import { FormSelect } from "@/components/FormSelect";
 import { INACTIVITY_UNIT_LABELS, MIN_INACTIVITY_SECONDS, resolveInactivitySeconds, splitInactivitySeconds, toInactivitySeconds, type InactivityUnit } from "@/lib/chat/presence-status";
@@ -133,6 +134,7 @@ function SettingsToggle({ label, description, checked, onChange }: {
 
 export default function ConfiguracoesPage() {
   const toast = useToast();
+  const canConfigurePresence = usePermissions().can("presenca.configurar");
   const { data: settings, setData: setSettings, isLoading: settingsLoading, isSaving: settingsSaving, error: settingsError, saveData: saveSettingsToDatabase } = useCrmData<CrmSettings>("settings", defaultSettings, { autoSave: false });
   const [saveMessage, setSaveMessage] = useState("");
   const [loadError, setLoadError] = useState("");
@@ -255,10 +257,11 @@ export default function ConfiguracoesPage() {
 
           <SettingsCard title="Atendimento dos operadores" description="Presença no /chat e como as mensagens do atendente chegam ao cliente no WhatsApp." icon={Users}>
             <div className="grid gap-4 sm:grid-cols-2">
-              <div className="grid grid-cols-[minmax(0,1fr)_8.5rem] items-end gap-2">
+              {/* Sem a ação "Configurar presença" (/permissoes) o campo fica só para leitura; o servidor também bloqueia. */}
+              <fieldset disabled={!canConfigurePresence} title={canConfigurePresence ? undefined : "Sem permissão: Configurar presença"} className="grid min-w-0 grid-cols-[minmax(0,1fr)_8.5rem] items-end gap-2 disabled:opacity-60">
                 <SettingsTextField label="Tempo de inatividade até ficar Offline" value={inactivityValue} type="number" onChange={(value) => { updateSetting("operatorInactivityValue", value); updateSetting("operatorInactivityUnit", inactivityUnit); }} />
                 <FormSelect label="Unidade" value={INACTIVITY_UNIT_LABELS[inactivityUnit]} options={INACTIVITY_UNITS.map((unit) => INACTIVITY_UNIT_LABELS[unit])} onChange={(label) => { updateSetting("operatorInactivityUnit", INACTIVITY_UNITS.find((unit) => INACTIVITY_UNIT_LABELS[unit] === label) ?? "minutes"); updateSetting("operatorInactivityValue", inactivityValue); }} />
-              </div>
+              </fieldset>
               <SettingsToggle label="Assinar mensagens com o nome do atendente" description="Envia como *Nome do Atendente:* em negrito na primeira linha (não vale para notas internas, modelos e mídias)." checked={Boolean(settings.signMessagesWithName)} onChange={(checked) => updateSetting("signMessagesWithName", checked)} />
               <SettingsTextField label="Nome usado quando o contato ainda não tem atendente" value={settings.attendantFallbackName ?? ""} placeholder={DEFAULT_ATTENDANT_FALLBACK} onChange={(value) => updateSetting("attendantFallbackName", value)} />
             </div>

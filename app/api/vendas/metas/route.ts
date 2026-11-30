@@ -2,7 +2,7 @@ import { requireModule } from "@/lib/api-auth";
 import { goalsForMonth, saveCompanyGoals, saveGoals, syncSellersIfStale } from "@/lib/seller-goals";
 import { parseGoalsPayload } from "@/lib/seller-goals-schema";
 
-const GOAL_MODULES = ["metas", "lojas", "usuarios"] as const;
+const GOAL_MODULES = ["metas"] as const;
 
 /** Metas do mês: vendedores (sincronizados do VMSet se a lista estiver velha), meta de cada um, realizado e soma por loja. */
 export async function GET(request: Request) {

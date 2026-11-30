@@ -1,16 +1,16 @@
 import { randomUUID } from "node:crypto";
 import { requireModule } from "@/lib/api-auth";
-import { canManageAttendanceAttributions } from "@/lib/attendants/access";
+import { canConfigureAttendance } from "@/lib/attendants/access";
 import { prisma } from "@/lib/prisma";
 import { parseGoalBody } from "@/lib/attendants/goal-input";
 
 
 /** Gestor define/edita a meta mensal individual (vendas e/ou faturamento) e a premiação própria do atendente. */
 export async function PUT(request: Request) {
-  const guard = await requireModule("atendentes", "metricas", "chat");
+  const guard = await requireModule("atendentes");
   if (guard.response) return guard.response;
-  if (!(await canManageAttendanceAttributions(guard.user.id))) {
-    return Response.json({ error: "Apenas gestores podem definir metas." }, { status: 403 });
+  if (!(await canConfigureAttendance(guard.user.id))) {
+    return Response.json({ error: "Sem permissão para definir metas (Permissões: Configurar metas e regras)." }, { status: 403 });
   }
   const parsed = parseGoalBody(await request.json().catch(() => null));
   if (!parsed.ok) return Response.json({ error: parsed.error }, { status: 400 });

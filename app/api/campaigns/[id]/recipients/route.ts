@@ -8,7 +8,7 @@ const STATUSES: CampaignMessageStatus[] = ["queued", "sent", "delivered", "read"
 
 /** Destinatários de um disparo com o status individual, paginados e com busca por nome ou telefone. */
 export async function GET(request: Request, context: { params: Promise<{ id: string }> }) {
-  const guard = await requireModule("campanhas", "disparos");
+  const guard = await requireModule("campanhas");
   if (guard.response) return guard.response;
   const { id } = await context.params;
   const url = new URL(request.url);

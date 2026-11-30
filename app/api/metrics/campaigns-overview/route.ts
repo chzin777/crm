@@ -60,7 +60,7 @@ async function loadOverview(): Promise<CampaignsOverview> {
 }
 
 export async function GET() {
-  const guard = await requireModule("campanhas", "disparos");
+  const guard = await requireModule("campanhas");
   if (guard.response) return guard.response;
   try {
     const data = await cachedStale("campaigns:overview", 120, 3600, loadOverview);

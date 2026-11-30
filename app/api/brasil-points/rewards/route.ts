@@ -1,5 +1,5 @@
 import { prisma } from "@/lib/prisma";
-import { pointsErrorResponse, requirePointsAdmin, rewardBody } from "@/lib/brasil-points/api";
+import { pointsErrorResponse, requirePointsAdmin, requirePointsRules, rewardBody } from "@/lib/brasil-points/api";
 
 /** Catálogo de prêmios (gestão): ativos e desligados. */
 export async function GET() {
@@ -10,7 +10,7 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
-  const guard = await requirePointsAdmin();
+  const guard = await requirePointsRules();
   if (guard.response) return guard.response;
   const parsed = rewardBody.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return Response.json({ error: parsed.error.issues[0]?.message ?? "Prêmio inválido." }, { status: 400 });

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { randomUUID } from "node:crypto";
 import { prisma } from "@/lib/prisma";
 import { requireModule } from "@/lib/api-auth";
+import { normalizePermissions } from "@/lib/permissions";
 
 export async function GET() {
   const guard = await requireModule("usuarios", "permissoes");
@@ -72,7 +73,11 @@ export async function PATCH(request: NextRequest) {
       updateData.name = trimmed;
     }
     if (description !== undefined) updateData.description = description?.trim() || null;
-    if (permissions !== undefined) updateData.permissions = permissions;
+    // Grava só o catálogo atual (chaves antigas migradas, desconhecidas descartadas).
+    if (permissions !== undefined) {
+      if (typeof permissions !== "object" || permissions === null || Array.isArray(permissions)) return NextResponse.json({ error: "Permissões inválidas." }, { status: 400 });
+      updateData.permissions = normalizePermissions(permissions);
+    }
 
     const role = await prisma.role.update({
       where: { id },

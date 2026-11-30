@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { adminName, pointsErrorResponse, requirePointsAdmin } from "@/lib/brasil-points/api";
+import { adminName, pointsErrorResponse, requirePointsAdmin, requirePointsLaunch } from "@/lib/brasil-points/api";
 import { balanceOf, manualEntry } from "@/lib/brasil-points/engine";
 import { LEDGER_FILTERS, ledgerPage, type LedgerFilter } from "@/lib/brasil-points/queries";
 import { prisma } from "@/lib/prisma";
@@ -26,7 +26,7 @@ const manual = z.object({
 
 /** Lançamento manual: bônus (+) ou desconto (−) com justificativa obrigatória. */
 export async function POST(request: Request) {
-  const guard = await requirePointsAdmin();
+  const guard = await requirePointsLaunch();
   if (guard.response) return guard.response;
   const parsed = manual.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return Response.json({ error: parsed.error.issues[0]?.message ?? "Lançamento inválido." }, { status: 400 });

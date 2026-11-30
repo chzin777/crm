@@ -6,7 +6,7 @@ import { ChatRuleError } from "@/lib/chat/outbound";
 type Context = { params: Promise<{ id: string }> };
 
 export async function POST(_request: Request, context: Context) {
-  const guard = await requireChatActor("chat.close");
+  const guard = await requireChatActor("chat.reopen");
   if (guard.response) return guard.response;
   if (!guard.actor.capabilities["chat.assume"]) return chatError("Sem permissão para esta ação.", 403);
   const { id } = await context.params;

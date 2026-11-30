@@ -5,10 +5,10 @@ import { reviewAttributions } from "@/lib/attendants/review";
 
 /** Aprovação/reprovação em lote da auditoria de /atendentes (somente admin/gestor), numa única transação. */
 export async function POST(request: Request) {
-  const guard = await requireModule("atendentes", "metricas", "chat");
+  const guard = await requireModule("atendentes");
   if (guard.response) return guard.response;
   if (!(await canManageAttendanceAttributions(guard.user.id))) {
-    return Response.json({ error: "Apenas gestores podem revisar a auditoria." }, { status: 403 });
+    return Response.json({ error: "Sem permissão para auditar atendimentos (Permissões: Auditar atendimentos)." }, { status: 403 });
   }
   let body: unknown;
   try {

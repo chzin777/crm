@@ -5,7 +5,7 @@ const HEARTBEAT_MS = 20_000;
 
 /** Canal SSE das vendas ao vivo: retrato ao conectar e, a cada ciclo do poller, os pedidos novos ou alterados. */
 export async function GET(request: Request) {
-  const guard = await requireModule("vendas", "painel", "campanhas", "metricas");
+  const guard = await requireModule("vendas");
   if (guard.response) return guard.response;
 
   const encoder = new TextEncoder();

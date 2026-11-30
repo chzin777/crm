@@ -1,14 +1,14 @@
 import { requireModule } from "@/lib/api-auth";
-import { canManageAttendanceAttributions } from "@/lib/attendants/access";
+import { attendanceAccess, canManageAttendanceAttributions } from "@/lib/attendants/access";
 import { prisma } from "@/lib/prisma";
 import { reviewAttributions } from "@/lib/attendants/review";
 
 type Context = { params: Promise<{ id: string }> };
 
 export async function GET(_request: Request, context: Context) {
-  const guard = await requireModule("atendentes", "metricas", "chat");
+  const guard = await requireModule("atendentes");
   if (guard.response) return guard.response;
-  const manager = await canManageAttendanceAttributions(guard.user.id);
+  const manager = (await attendanceAccess(guard.user.id)).viewAll;
 
   const { id } = await context.params;
   // Atendente abre só os próprios atendimentos (o de outro colega responde como inexistente).
@@ -106,10 +106,10 @@ export async function GET(_request: Request, context: Context) {
 }
 
 export async function PATCH(request: Request, context: Context) {
-  const guard = await requireModule("atendentes", "metricas", "chat");
+  const guard = await requireModule("atendentes");
   if (guard.response) return guard.response;
   if (!(await canManageAttendanceAttributions(guard.user.id))) {
-    return Response.json({ error: "Apenas gestores podem revisar a auditoria." }, { status: 403 });
+    return Response.json({ error: "Sem permissão para auditar atendimentos (Permissões: Auditar atendimentos)." }, { status: 403 });
   }
 
   let body: { approved?: unknown; note?: unknown };

@@ -15,7 +15,7 @@ async function skillAndModule(id: string) {
 
 /** Histórico de versões da skill (últimas 30): o texto anterior de cada salvamento, já separado em nome/gatilho/protocolo. */
 export async function GET(_request: Request, { params }: Context) {
-  const guard = await requireModule("ia", "configuracoes");
+  const guard = await requireModule("ia");
   if (guard.response) return guard.response;
   const found = await skillAndModule((await params).id);
   if (!found) return NextResponse.json({ error: "Skill não encontrada." }, { status: 404 });
@@ -26,7 +26,7 @@ export async function GET(_request: Request, { params }: Context) {
 
 /** Restaura uma versão ({ revisionId }) na skill e no motor; a versão atual também entra no histórico. */
 export async function POST(request: Request, { params }: Context) {
-  const guard = await requireModule("ia", "configuracoes");
+  const guard = await requireModule("ia");
   if (guard.response) return guard.response;
   const found = await skillAndModule((await params).id);
   if (!found?.moduleId) return NextResponse.json({ error: "Skill não encontrada." }, { status: 404 });

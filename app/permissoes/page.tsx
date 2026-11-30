@@ -1,13 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Lock, Pencil, Plus, Save, Search, ShieldCheck, Smartphone, Trash2, Users, X } from "lucide-react";
+import { KeyRound, Lock, MessageSquare, Pencil, Plus, Save, Search, ShieldCheck, Smartphone, Trash2, Users, X, type LucideIcon } from "lucide-react";
 import { EntityDialog } from "@/components/EntityDialog";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { LoadingSpinner } from "@/components/LoadingSpinner";
 import { useToast } from "@/components/ToastProvider";
-import { CHAT_CAPABILITIES, MODULES, type ModuleKey } from "@/lib/permissions";
-import { APP_VIEW_CAPABILITIES } from "@/lib/app-view";
+import { ACTION_PERMISSIONS, APP_VIEW_CAPABILITIES, CHAT_CAPABILITIES, MODULES, PERMISSION_KEYS, normalizePermissions } from "@/lib/permissions";
 
 interface RoleRecord {
   id: string;
@@ -20,10 +19,68 @@ interface RoleRecord {
 
 type Draft = Record<string, Record<string, boolean>>;
 
-const toModuleMap = (permissions: Record<string, boolean>) =>
-  Object.fromEntries([...MODULES, ...CHAT_CAPABILITIES, ...APP_VIEW_CAPABILITIES].map((item) => [item.key, permissions?.[item.key] === true])) as Record<ModuleKey, boolean> & Record<string, boolean>;
+// Mesmo cálculo do servidor: chaves antigas migradas e padrão das chaves ainda não gravadas (o que se vê é o que vale).
+const toModuleMap = (permissions: Record<string, boolean>): Record<string, boolean> => normalizePermissions(permissions);
 
 const groups = [...new Set(MODULES.map((module) => module.group))];
+
+/** Tudo que "Marcar todas" liga (a visão do app fica de fora: são restrições, não acessos). */
+const GRANT_KEYS = [...MODULES, ...CHAT_CAPABILITIES, ...ACTION_PERMISSIONS].map((item) => item.key as string);
+
+type CardItem = { key: string; label: string; description: string };
+
+/**
+ * Card de grupo de permissões: altura cheia da linha da grade (h-full + flex-col), lista flexível (flex-1)
+ * e rodapé com o total sempre alinhado na base (mt-auto).
+ */
+function PermissionCard({ icon: Icon, title, hint, items, draft, onToggle, onSetAll }: {
+  icon: LucideIcon;
+  title: string;
+  hint?: string;
+  items: CardItem[];
+  draft: Record<string, boolean>;
+  onToggle: (key: string) => void;
+  onSetAll?: (keys: string[], value: boolean) => void;
+}) {
+  const keys = items.map((item) => item.key);
+  const active = keys.filter((key) => draft[key] === true).length;
+  return (
+    <section data-permission-card className="flex h-full min-w-0 flex-col rounded-xl border border-slate-200/80 bg-white p-5 shadow-xs dark:border-slate-700/80 dark:bg-[#07194f]">
+      <div className="mb-4 flex min-w-0 items-start justify-between gap-3">
+        <div className="flex min-w-0 items-center gap-2">
+          <Icon className="h-5 w-5 shrink-0 text-[#051647] dark:text-[#C4D600]" />
+          <h3 className="line-clamp-1 min-w-0 text-sm font-bold text-slate-900 dark:text-white" title={title}>{title}</h3>
+        </div>
+        {onSetAll && (
+          <div className="flex shrink-0 items-center gap-1">
+            <button type="button" onClick={() => onSetAll(keys, true)} disabled={active === keys.length} className="cursor-pointer rounded px-2 py-1 text-[10px] font-semibold text-[#002187] hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-40 dark:text-[#C4D600] dark:hover:bg-slate-800">
+              Marcar todos
+            </button>
+            <button type="button" onClick={() => onSetAll(keys, false)} disabled={active === 0} className="cursor-pointer rounded px-2 py-1 text-[10px] font-semibold text-slate-500 hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-40 dark:text-slate-400 dark:hover:bg-slate-800">
+              Desmarcar
+            </button>
+          </div>
+        )}
+      </div>
+      {hint && <p className="-mt-2 mb-3 line-clamp-2 text-[11px] text-slate-400">{hint}</p>}
+      <ul className="flex-1 space-y-3">
+        {items.map((item) => {
+          const checked = draft[item.key] === true;
+          return (
+            <li key={item.key} className="flex min-w-0 items-center justify-between gap-3 rounded-lg border border-slate-100 bg-slate-50/50 px-3 py-2.5 transition-colors dark:border-slate-800/50 dark:bg-white/[0.03]">
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm font-medium text-slate-900 dark:text-white" title={item.label}>{item.label}</p>
+                <p className="line-clamp-1 text-[10px] text-slate-400" title={item.description}>{item.description}</p>
+              </div>
+              <Toggle checked={checked} onChange={() => onToggle(item.key)} label={`${checked ? "Remover" : "Conceder"} ${item.label}`} />
+            </li>
+          );
+        })}
+      </ul>
+      <p className="mt-auto pt-4 text-[11px] font-medium tabular-nums text-slate-500 dark:text-slate-400">{active} de {keys.length} ativas</p>
+    </section>
+  );
+}
 
 function Toggle({ checked, onChange, label }: { checked: boolean; onChange: () => void; label: string }) {
   return (
@@ -101,7 +158,7 @@ export default function PermissoesPage() {
 
   const hasChanges = useMemo(() => {
     if (!selectedRoleId || !selectedDraft || !originalPermissions) return false;
-    return [...MODULES, ...CHAT_CAPABILITIES, ...APP_VIEW_CAPABILITIES].some((m) => selectedDraft[m.key] !== originalPermissions[m.key]);
+    return PERMISSION_KEYS.some((key) => selectedDraft[key] !== originalPermissions[key]);
   }, [selectedRoleId, selectedDraft, originalPermissions]);
 
   const toggle = (key: string) => {
@@ -119,10 +176,8 @@ export default function PermissoesPage() {
       [selectedRoleId]: { ...current[selectedRoleId], ...Object.fromEntries(keys.map((k) => [k, value])) },
     }));
   };
-  const setAllForGroup = (group: string, value: boolean) => setKeys(MODULES.filter((m) => m.group === group).map((m) => m.key), value);
-  // Global: telas e ações do Atendimento, sem exceção.
-  const setAll = (value: boolean) => setKeys([...MODULES, ...CHAT_CAPABILITIES].map((item) => item.key), value);
-  const setAllChatCapabilities = (value: boolean) => setKeys(CHAT_CAPABILITIES.map((capability) => capability.key), value);
+  // Global: telas, ações do Atendimento e ações das telas (a visão do app é restrição e fica como está).
+  const setAll = (value: boolean) => setKeys(GRANT_KEYS, value);
 
   const discardChanges = () => {
     if (!selectedRole) return;
@@ -224,18 +279,22 @@ export default function PermissoesPage() {
     }
   };
 
-  const filteredModules = MODULES.filter((m) => {
-    const matchesSearch = m.label.toLowerCase().includes(searchTerm.toLowerCase());
-    const matchesGroup = filterGroup === "Todos" || m.group === filterGroup;
-    return matchesSearch && matchesGroup;
-  });
+  const term = searchTerm.trim().toLowerCase();
+  const matches = (item: { label: string; description?: string }) => !term || item.label.toLowerCase().includes(term) || (item.description ?? "").toLowerCase().includes(term);
+  const filteredModules = MODULES.filter((m) => matches(m) && (filterGroup === "Todos" || m.group === filterGroup));
 
   const filteredGroups = filterGroup === "Todos" ? groups : groups.filter((g) => g === filterGroup);
+  const showExtras = filterGroup === "Todos";
+  const moduleLabel = (key: string) => MODULES.find((module) => module.key === key)?.label ?? key;
+  const chatItems = CHAT_CAPABILITIES.filter(matches);
+  const actionItems = ACTION_PERMISSIONS.filter((item) => matches(item) || moduleLabel(item.module).toLowerCase().includes(term))
+    .map((item) => ({ key: item.key, label: item.label, description: `${moduleLabel(item.module)} · ${item.description}` }));
+  const appItems = APP_VIEW_CAPABILITIES.filter(matches);
 
   const activePermissionCount = (roleId: string) => {
     const d = draft[roleId];
     if (!d) return 0;
-    return MODULES.filter((m) => d[m.key] === true).length;
+    return GRANT_KEYS.filter((key) => d[key] === true).length;
   };
 
   return (
@@ -292,7 +351,7 @@ export default function PermissoesPage() {
           <LoadingSpinner label="Carregando cargos..." size={32} />
         </div>
       ) : (
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
+        <div data-role-grid className="grid grid-cols-1 items-stretch gap-4 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
           {roles.map((role) => {
             const isSelected = role.id === selectedRoleId;
             const permCount = activePermissionCount(role.id);
@@ -301,14 +360,14 @@ export default function PermissoesPage() {
                 key={role.id}
                 type="button"
                 onClick={() => setSelectedRoleId(role.id)}
-                className={`group relative flex flex-col gap-2 rounded-xl border p-4 text-left transition-all cursor-pointer hover:shadow-md ${
+                className={`group relative flex h-full min-w-0 flex-col gap-2 rounded-xl border p-4 text-left transition-all cursor-pointer hover:shadow-md ${
                   isSelected
                     ? "border-[#002187] bg-white shadow-md ring-1 ring-[#002187] dark:border-[#C4D600] dark:bg-[#07194f] dark:ring-[#C4D600]"
                     : "border-slate-200/80 bg-white hover:border-slate-300 dark:border-slate-700/80 dark:bg-[#07194f] dark:hover:border-slate-600"
                 }`}
               >
-                <div className="flex items-start justify-between gap-2">
-                  <h3 className={`text-base font-bold ${isSelected ? "text-[#051647] dark:text-[#C4D600]" : "text-slate-900 dark:text-white"}`}>
+                <div className="flex min-w-0 items-start justify-between gap-2">
+                  <h3 title={role.name} className={`line-clamp-1 min-w-0 text-base font-bold ${isSelected ? "text-[#051647] dark:text-[#C4D600]" : "text-slate-900 dark:text-white"}`}>
                     {role.name}
                   </h3>
                   {role.isSystem && (
@@ -317,13 +376,12 @@ export default function PermissoesPage() {
                     </span>
                   )}
                 </div>
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
+                {/* Descrição ocupa sempre 2 linhas (vazia ou não) e os totais ficam na base: cards da linha alinhados. */}
+                <p className="line-clamp-2 min-h-[2lh] flex-1 text-[11px] text-slate-400">{role.description ?? ""}</p>
+                <div className="mt-auto flex flex-wrap items-center gap-x-3 gap-y-1 text-xs tabular-nums text-slate-500 dark:text-slate-400">
                   <span className="inline-flex items-center gap-1.5"><ShieldCheck className="h-3.5 w-3.5" />{permCount} permissões ativas</span>
                   {role._count && <span className="inline-flex items-center gap-1.5"><Users className="h-3.5 w-3.5" />{role._count.users} usuário{role._count.users === 1 ? "" : "s"}</span>}
                 </div>
-                {role.description && (
-                  <p className="line-clamp-2 text-[11px] text-slate-400">{role.description}</p>
-                )}
               </button>
             );
           })}
@@ -332,7 +390,7 @@ export default function PermissoesPage() {
           <button
             type="button"
             onClick={() => setIsCreateOpen(true)}
-            className="flex flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-slate-300 p-4 text-slate-400 transition-all cursor-pointer hover:border-[#002187] hover:text-[#002187] dark:border-slate-700 dark:hover:border-[#C4D600] dark:hover:text-[#C4D600]"
+            className="flex h-full min-h-[7.5rem] flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-slate-300 p-4 text-slate-400 transition-all cursor-pointer hover:border-[#002187] hover:text-[#002187] dark:border-slate-700 dark:hover:border-[#C4D600] dark:hover:text-[#C4D600]"
           >
             <div className="flex h-10 w-10 items-center justify-center rounded-full bg-slate-100 dark:bg-slate-800">
               <Plus className="h-5 w-5" />
@@ -393,129 +451,32 @@ export default function PermissoesPage() {
             Administradores sempre têm acesso total. Usuários sem cargo não acessam telas.
           </p>
 
-          {/* Grid de Módulos com Toggles */}
-          <div className="grid grid-cols-1 gap-5 lg:grid-cols-2 xl:grid-cols-3">
+          {/* Grade de permissões: todos os cards da mesma linha com a mesma altura (items-stretch + h-full). */}
+          <div data-permission-grid className="grid grid-cols-1 items-stretch gap-5 lg:grid-cols-2 xl:grid-cols-3">
             {filteredGroups.map((group) => {
               const modulesInGroup = filteredModules.filter((m) => m.group === group);
               if (modulesInGroup.length === 0) return null;
-              const allChecked = modulesInGroup.every((m) => selectedDraft[m.key] === true);
-              const noneChecked = modulesInGroup.every((m) => selectedDraft[m.key] === false);
-
               return (
-                <div
+                <PermissionCard
                   key={group}
-                  className="rounded-xl border border-slate-200/80 bg-white p-5 shadow-xs dark:border-slate-700/80 dark:bg-[#07194f]"
-                >
-                  <div className="mb-4 flex items-start justify-between gap-3">
-                    <div className="flex items-center gap-2">
-                      <ShieldCheck className="h-5 w-5 text-[#051647] dark:text-[#C4D600]" />
-                      <h3 className="text-sm font-bold text-slate-900 dark:text-white">{group}</h3>
-                    </div>
-                    <div className="flex items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={() => setAllForGroup(group, true)}
-                        disabled={allChecked}
-                        className="cursor-pointer rounded px-2 py-1 text-[10px] font-semibold text-[#002187] hover:bg-slate-100 disabled:opacity-40 dark:text-[#C4D600] dark:hover:bg-slate-800"
-                      >
-                        Marcar todos
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setAllForGroup(group, false)}
-                        disabled={noneChecked}
-                        className="cursor-pointer rounded px-2 py-1 text-[10px] font-semibold text-slate-500 hover:bg-slate-100 disabled:opacity-40 dark:text-slate-400 dark:hover:bg-slate-800"
-                      >
-                        Desmarcar
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="space-y-3">
-                    {modulesInGroup.map((module) => {
-                      const checked = selectedDraft[module.key] === true;
-                      return (
-                        <div
-                          key={module.key}
-                          className="flex items-center justify-between rounded-lg border border-slate-100 bg-slate-50/50 px-3 py-2.5 transition-colors dark:border-slate-800/50 dark:bg-white/[0.03]"
-                        >
-                          <div className="min-w-0 flex-1">
-                            <p className="truncate text-sm font-medium text-slate-900 dark:text-white">{module.label}</p>
-                            <p className="text-[10px] text-slate-400">Acesso à tela {module.href}</p>
-                          </div>
-                          <Toggle
-                            checked={checked}
-                            onChange={() => toggle(module.key)}
-                            label={`${checked ? "Remover" : "Conceder"} acesso a ${module.label}`}
-                          />
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
+                  icon={ShieldCheck}
+                  title={`Telas · ${group}`}
+                  items={modulesInGroup.map((module) => ({ key: module.key, label: module.label, description: `Acesso à tela ${module.href}` }))}
+                  draft={selectedDraft}
+                  onToggle={toggle}
+                  onSetAll={setKeys}
+                />
               );
             })}
-            <div className="rounded-xl border border-slate-200/80 bg-white p-5 shadow-xs dark:border-slate-700/80 dark:bg-[#07194f]">
-              <div className="mb-4 flex items-start justify-between gap-3">
-                <div className="flex items-center gap-2">
-                  <ShieldCheck className="h-5 w-5 text-[#051647] dark:text-[#C4D600]" />
-                  <h3 className="text-sm font-bold text-slate-900 dark:text-white">Ações no Atendimento</h3>
-                </div>
-                <div className="flex items-center gap-1">
-                  <button
-                    type="button"
-                    onClick={() => setAllChatCapabilities(true)}
-                    disabled={CHAT_CAPABILITIES.every((c) => selectedDraft[c.key] === true)}
-                    className="cursor-pointer rounded px-2 py-1 text-[10px] font-semibold text-[#002187] hover:bg-slate-100 disabled:opacity-40 dark:text-[#C4D600] dark:hover:bg-slate-800"
-                  >
-                    Marcar todos
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setAllChatCapabilities(false)}
-                    disabled={CHAT_CAPABILITIES.every((c) => selectedDraft[c.key] !== true)}
-                    className="cursor-pointer rounded px-2 py-1 text-[10px] font-semibold text-slate-500 hover:bg-slate-100 disabled:opacity-40 dark:text-slate-400 dark:hover:bg-slate-800"
-                  >
-                    Desmarcar
-                  </button>
-                </div>
-              </div>
-              <div className="space-y-3">
-                {CHAT_CAPABILITIES.map((capability) => {
-                  const checked = selectedDraft[capability.key] === true;
-                  return (
-                    <div key={capability.key} className="flex items-center justify-between rounded-lg border border-slate-100 bg-slate-50/50 px-3 py-2.5 transition-colors dark:border-slate-800 dark:bg-white/5">
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate text-sm font-medium text-slate-900 dark:text-white">{capability.label}</p>
-                        <p className="text-[10px] text-slate-400">{capability.description}</p>
-                      </div>
-                      <Toggle checked={checked} onChange={() => toggle(capability.key)} label={`${checked ? "Remover" : "Conceder"} ${capability.label}`} />
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-            <div className="rounded-xl border border-slate-200/80 bg-white p-5 shadow-xs dark:border-slate-700/80 dark:bg-[#07194f]">
-              <div className="mb-1 flex items-center gap-2">
-                <Smartphone className="h-5 w-5 text-[#051647] dark:text-[#C4D600]" />
-                <h3 className="text-sm font-bold text-slate-900 dark:text-white">Visão no App</h3>
-              </div>
-              <p className="mb-4 text-[11px] text-slate-400">Sem nenhuma marcada, o app abre na visão de vendedor: só as próprias vendas e a própria meta.</p>
-              <div className="space-y-3">
-                {APP_VIEW_CAPABILITIES.map((capability) => {
-                  const checked = selectedDraft[capability.key] === true;
-                  return (
-                    <div key={capability.key} className="flex items-center justify-between rounded-lg border border-slate-100 bg-slate-50/50 px-3 py-2.5 transition-colors dark:border-slate-800 dark:bg-white/5">
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate text-sm font-medium text-slate-900 dark:text-white">{capability.label}</p>
-                        <p className="text-[10px] text-slate-400">{capability.description}</p>
-                      </div>
-                      <Toggle checked={checked} onChange={() => toggle(capability.key)} label={`${checked ? "Remover" : "Conceder"} ${capability.label}`} />
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
+            {showExtras && chatItems.length > 0 && (
+              <PermissionCard icon={MessageSquare} title="Ações no Atendimento" items={chatItems.map((item) => ({ ...item }))} draft={selectedDraft} onToggle={toggle} onSetAll={setKeys} />
+            )}
+            {showExtras && actionItems.length > 0 && (
+              <PermissionCard icon={KeyRound} title="Ações nas telas" hint="Ver a tela é do módulo; estas liberam o que altera dados." items={actionItems} draft={selectedDraft} onToggle={toggle} onSetAll={setKeys} />
+            )}
+            {showExtras && appItems.length > 0 && (
+              <PermissionCard icon={Smartphone} title="Visão no App" hint="Sem nenhuma marcada, o app abre na visão de vendedor: só as próprias vendas e a própria meta." items={appItems.map((item) => ({ ...item }))} draft={selectedDraft} onToggle={toggle} />
+            )}
           </div>
         </div>
       ) : !isLoading && roles.length > 0 && !selectedRole ? (

@@ -5,7 +5,7 @@ import { estimateTokens, MODULE_CATEGORIES, MODULE_CONDITIONS, MODULE_VARIABLES,
 
 /** Módulos de prompt da IA (/ia): lista (com tokens estimados) e criação. */
 export async function GET() {
-  const guard = await requireModule("ia", "configuracoes");
+  const guard = await requireModule("ia");
   if (guard.response) return guard.response;
   const modules = await listPromptModules();
   return NextResponse.json({
@@ -18,7 +18,7 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
-  const guard = await requireModule("ia", "configuracoes");
+  const guard = await requireModule("ia");
   if (guard.response) return guard.response;
   const result = await createPromptModule(((await request.json().catch(() => null)) ?? {}) as Partial<PromptModule>, guard.user.id);
   if ("error" in result) return NextResponse.json({ error: result.error }, { status: 400 });

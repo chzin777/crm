@@ -5,6 +5,7 @@ import { ChevronLeft, ChevronRight, Medal, MinusCircle, PlusCircle, RefreshCw, S
 import { EntityDialog } from "@/components/EntityDialog";
 import { LoadingSpinner } from "@/components/LoadingSpinner";
 import { useToast } from "@/components/ToastProvider";
+import { usePermissions } from "@/hooks/usePermissions";
 import { SegmentedControl, cardClass } from "@/components/dashboard/DashboardKit";
 import { api, ghostButton, inputClass, labelClass, pointsLabel, pointsTone, primaryButton } from "@/components/brasil-points/shared";
 import type { RuleRow } from "@/components/brasil-points/RulesTab";
@@ -20,6 +21,9 @@ const when = (iso: string) => new Date(iso).toLocaleString("pt-BR", { timeZone: 
 /** Ranking & extrato: placar por mês/geral e loja, extrato por vendedor e lançamento manual com justificativa. */
 export function RankingTab() {
   const toast = useToast();
+  // Ações do cargo (/permissoes): recálculo = regras; lançamento manual = lançar pontos.
+  const { can } = usePermissions();
+  const canLaunch = can("brasil_points.lancar");
   const [period, setPeriod] = useState<"month" | "all">("month");
   const [store, setStore] = useState("");
   const [data, setData] = useState<RankingData | null>(null);
@@ -60,7 +64,7 @@ export function RankingTab() {
             {(data?.stores ?? []).map((code) => <option key={code} value={code}>Loja {code}</option>)}
           </select>
         </label>
-        <button type="button" onClick={() => void sync()} disabled={syncing} className={`${ghostButton} ml-auto h-10`}><RefreshCw className={`h-4 w-4 ${syncing ? "animate-spin" : ""}`} />Recalcular agora</button>
+        <button type="button" onClick={() => void sync()} disabled={syncing || !can("brasil_points.regras")} title={can("brasil_points.regras") ? undefined : "Sem permissão: Gerenciar regras e prêmios"} className={`${ghostButton} ml-auto h-10`}><RefreshCw className={`h-4 w-4 ${syncing ? "animate-spin" : ""}`} />Recalcular agora</button>
       </div>
 
       {!data ? (
@@ -89,7 +93,7 @@ export function RankingTab() {
                       <td className="px-2 py-2.5 text-right tabular-nums text-emerald-600 dark:text-emerald-400">+{row.earnedMonth.toLocaleString("pt-BR")}</td>
                       <td className="px-2 py-2.5 text-right tabular-nums text-red-600 dark:text-red-400">−{row.lostMonth.toLocaleString("pt-BR")}</td>
                       <td className="px-2 py-2.5 text-right font-semibold tabular-nums">{row.balance.toLocaleString("pt-BR")}</td>
-                      <td className="px-4 py-2.5 text-right"><button type="button" onClick={() => setManualFor(row)} className={ghostButton}>Lançar</button></td>
+                      <td className="px-4 py-2.5 text-right">{canLaunch && <button type="button" onClick={() => setManualFor(row)} className={ghostButton}>Lançar</button>}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -99,13 +103,13 @@ export function RankingTab() {
         </section>
       )}
 
-      {viewing && <LedgerDialog row={viewing} onClose={() => setViewing(null)} onManual={() => { setManualFor(viewing); setViewing(null); }} />}
+      {viewing && <LedgerDialog row={viewing} onClose={() => setViewing(null)} onManual={canLaunch ? () => { setManualFor(viewing); setViewing(null); } : undefined} />}
       {manualFor && <ManualDialog row={manualFor} onClose={() => setManualFor(null)} onSaved={() => { setManualFor(null); void load(); }} />}
     </div>
   );
 }
 
-function LedgerDialog({ row, onClose, onManual }: { row: Row; onClose: () => void; onManual: () => void }) {
+function LedgerDialog({ row, onClose, onManual }: { row: Row; onClose: () => void; onManual?: () => void }) {
   const toast = useToast();
   const [filter, setFilter] = useState<Filter>("todos");
   const [page, setPage] = useState(1);
@@ -119,7 +123,7 @@ function LedgerDialog({ row, onClose, onManual }: { row: Row; onClose: () => voi
     <EntityDialog titleId="bp-ledger" title={`Extrato · ${row.name}`} description={data ? `Saldo atual: ${data.balance.toLocaleString("pt-BR")} pontos` : "Carregando saldo..."} onClose={onClose} size="lg">
       <div className="flex flex-wrap items-center gap-2 pb-3">
         <SegmentedControl<Filter> label="Filtro" value={filter} onChange={(value) => { setFilter(value); setPage(1); }} options={[{ value: "todos", label: "Todos" }, { value: "ganhos", label: "Ganhos" }, { value: "perdas", label: "Perdas" }, { value: "resgates", label: "Resgates" }]} />
-        <button type="button" onClick={onManual} className={`${primaryButton} ml-auto`}>Lançamento manual</button>
+        {onManual && <button type="button" onClick={onManual} className={`${primaryButton} ml-auto`}>Lançamento manual</button>}
       </div>
       {!data ? <div className="flex justify-center py-10"><LoadingSpinner label="Carregando extrato..." size={28} /></div> : (
         <>

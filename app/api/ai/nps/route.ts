@@ -3,7 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { NPS_SCALE, npsMetrics } from "@/lib/nps-scale";
 
 export async function GET() {
-  const guard = await requireModule("ia", "configuracoes");
+  const guard = await requireModule("ia");
   if (guard.response) return guard.response;
   const where = { responderType: "ai", source: "chat", surveyType: "ATENDIMENTO", scale: NPS_SCALE, createdAt: { gte: new Date(Date.now() - 30 * 86_400_000) } };
   const [sent, answered] = await Promise.all([

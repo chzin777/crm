@@ -1,11 +1,11 @@
 import { prisma } from "@/lib/prisma";
-import { pointsErrorResponse, requirePointsAdmin, ruleBody, ruleData } from "@/lib/brasil-points/api";
+import { pointsErrorResponse, requirePointsRules, ruleBody, ruleData } from "@/lib/brasil-points/api";
 
 type Context = { params: Promise<{ id: string }> };
 
 /** Editar ou ativar/desativar. Ativar começa a vigência agora (nada retroativo); desativar para de pontuar eventos novos. */
 export async function PUT(request: Request, context: Context) {
-  const guard = await requirePointsAdmin();
+  const guard = await requirePointsRules();
   if (guard.response) return guard.response;
   const { id } = await context.params;
   const current = await prisma.brasilPointsRule.findUnique({ where: { id } });
@@ -22,7 +22,7 @@ export async function PUT(request: Request, context: Context) {
 
 /** Regra que já pontuou alguém só é desligada (o extrato continua mostrando o nome dela); sem uso, é apagada. */
 export async function DELETE(_request: Request, context: Context) {
-  const guard = await requirePointsAdmin();
+  const guard = await requirePointsRules();
   if (guard.response) return guard.response;
   const { id } = await context.params;
   const used = await prisma.brasilPointsLedger.count({ where: { ruleId: id } });

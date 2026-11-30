@@ -15,7 +15,7 @@ type Payload = { settings?: unknown; messages?: unknown; profile?: unknown; igno
  * JSON (só texto) ou multipart: campo "payload" (o mesmo JSON) + "file" (anexo da última mensagem do cliente).
  */
 export async function POST(request: Request) {
-  const guard = await requireModule("ia", "configuracoes");
+  const guard = await requireModule("ia");
   if (guard.response) return guard.response;
   if (!aiConfigured()) return NextResponse.json({ error: "IA não configurada: defina OPENAI_API_KEY no servidor." }, { status: 503 });
 

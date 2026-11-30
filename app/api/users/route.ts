@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { randomUUID } from "node:crypto";
 import { hashPassword } from "better-auth/crypto";
 import { prisma } from "@/lib/prisma";
-import { requireModule } from "@/lib/api-auth";
+import { getUserAccess, requireModule } from "@/lib/api-auth";
 import { storeErpCode } from "@/lib/stores";
 import { effectivePresence } from "@/lib/chat/presence-status";
 import { linkSellersByContact, parseCpf } from "@/lib/seller-link";
@@ -20,6 +20,11 @@ async function saveStores(userId: string, stores: string[] | undefined) {
 }
 
 const MIN_PASSWORD_LENGTH = 12;
+const VMSET_DENIED = "Sem permissão para alterar lojas ou CPF do VMSet (Permissões: Vínculos do VMSet).";
+
+async function canLinkVmset(userId: string) {
+  return Boolean((await getUserAccess(userId))?.permissions["usuarios.vmset"]);
+}
 
 export async function GET(request: NextRequest) {
   const guard = await requireModule("usuarios");
@@ -85,6 +90,11 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "Já existe um usuário com este e-mail." }, { status: 409 });
     }
 
+    // Lojas e CPF (vínculo com o vendedor do VMSet): ação "Vínculos do VMSet" do cargo.
+    if ((parseStores(body.stores)?.length || parseCpf(body.cpf)) && !(await canLinkVmset(guard.user.id))) {
+      return NextResponse.json({ error: VMSET_DENIED }, { status: 403 });
+    }
+
     const id = randomUUID();
     const user = await prisma.user.create({
       data: {
@@ -140,6 +150,14 @@ export async function PATCH(request: NextRequest) {
     const cpf = parseCpf(body.cpf);
     if (body.cpf !== undefined && cpf === undefined) return NextResponse.json({ error: "CPF inválido (11 dígitos)." }, { status: 400 });
     if (cpf !== undefined) updateData.cpf = cpf;
+    // Lojas e CPF (vínculo com o VMSet) só mudam com a ação "Vínculos do VMSet"; o resto da edição segue com Usuários.
+    const requestedStores = parseStores(body.stores);
+    if ((cpf !== undefined || requestedStores !== undefined) && !(await canLinkVmset(guard.user.id))) {
+      const current = await prisma.user.findUnique({ where: { id }, select: { cpf: true, chatAgent: { select: { stores: true } } } });
+      const sameStores = requestedStores === undefined || [...requestedStores].sort().join(",") === [...(current?.chatAgent?.stores ?? [])].sort().join(",");
+      const sameCpf = cpf === undefined || cpf === (current?.cpf ?? null);
+      if (!sameStores || !sameCpf) return NextResponse.json({ error: VMSET_DENIED }, { status: 403 });
+    }
     // Bloqueado sai na hora: derruba as sessões abertas (antes seguia logado até a sessão expirar).
     if (banned === true) await prisma.session.deleteMany({ where: { userId: id } });
 

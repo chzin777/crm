@@ -5,6 +5,7 @@ import { Hand, Pencil, Plus, Power, Trash2, TrendingDown, TrendingUp, Zap } from
 import { EntityDialog } from "@/components/EntityDialog";
 import { LoadingSpinner } from "@/components/LoadingSpinner";
 import { useToast } from "@/components/ToastProvider";
+import { usePermissions } from "@/hooks/usePermissions";
 import { cardClass } from "@/components/dashboard/DashboardKit";
 import { AUTOMATIC_EVENTS, EVENT_LABELS, type EventKey, type RuleConditions } from "@/lib/brasil-points/rules";
 import { api, ghostButton, inputClass, labelClass, pointsLabel, pointsTone, primaryButton } from "@/components/brasil-points/shared";
@@ -49,6 +50,7 @@ export function conditionsSummary(rule: Pick<RuleRow, "eventKey" | "conditionsJs
 /** Critérios & Regras: CRUD de ganhos (+) e perdas (−), automáticas ou manuais, com condições. */
 export function RulesTab() {
   const toast = useToast();
+  const canEdit = usePermissions().can("brasil_points.regras");
   const [rules, setRules] = useState<RuleRow[] | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [saving, setSaving] = useState(false);
@@ -116,7 +118,7 @@ export function RulesTab() {
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm text-slate-500 dark:text-slate-400">Regras automáticas pontuam sozinhas (a cada 10 min) a partir do momento em que são ativadas. Pedido devolvido ou cancelado no VMSet estorna os pontos.</p>
-        <button type="button" onClick={() => setDraft({ ...EMPTY })} className={primaryButton}><Plus className="h-4 w-4" />Nova regra</button>
+        {canEdit && <button type="button" onClick={() => setDraft({ ...EMPTY })} className={primaryButton}><Plus className="h-4 w-4" />Nova regra</button>}
       </div>
       {(["earn", "penalty"] as const).map((type) => (
         <section key={type} className={`${cardClass} min-w-0 overflow-hidden`}>
@@ -140,7 +142,7 @@ export function RulesTab() {
                   <p className="break-words text-xs text-slate-500 dark:text-slate-400">{EVENT_LABELS[rule.eventKey as EventKey] ?? rule.eventKey}{conditionsSummary(rule) ? ` · ${conditionsSummary(rule)}` : ""}</p>
                   {rule.description && <p className="break-words text-xs text-slate-400">{rule.description}</p>}
                 </div>
-                <div className="flex shrink-0 items-center gap-1.5">
+                <div className={`${canEdit ? "flex" : "hidden"} shrink-0 items-center gap-1.5`}>
                   <button type="button" onClick={() => void toggle(rule)} className={ghostButton} title={rule.isActive ? "Desligar" : "Ativar"}><Power className="h-3.5 w-3.5" />{rule.isActive ? "Desligar" : "Ativar"}</button>
                   <button type="button" onClick={() => setDraft(toDraft(rule))} className={ghostButton} aria-label="Editar regra"><Pencil className="h-3.5 w-3.5" /></button>
                   <button type="button" onClick={() => void remove(rule)} className={ghostButton} aria-label="Remover regra"><Trash2 className="h-3.5 w-3.5" /></button>

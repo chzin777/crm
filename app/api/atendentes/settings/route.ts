@@ -1,10 +1,10 @@
 import { requireModule } from "@/lib/api-auth";
-import { canManageAttendanceAttributions } from "@/lib/attendants/access";
+import { canConfigureAttendance } from "@/lib/attendants/access";
 import { readAttendanceSettings } from "@/lib/attendants/service";
 import { prisma } from "@/lib/prisma";
 
 export async function GET() {
-  const guard = await requireModule("atendentes", "metricas", "chat");
+  const guard = await requireModule("atendentes");
   if (guard.response) return guard.response;
   try {
     return Response.json({ settings: await readAttendanceSettings() }, { headers: { "Cache-Control": "private, no-store" } });
@@ -15,10 +15,10 @@ export async function GET() {
 }
 
 export async function PATCH(request: Request) {
-  const guard = await requireModule("atendentes", "metricas", "chat");
+  const guard = await requireModule("atendentes");
   if (guard.response) return guard.response;
-  if (!(await canManageAttendanceAttributions(guard.user.id))) {
-    return Response.json({ error: "Apenas gestores podem alterar as regras de apuração." }, { status: 403 });
+  if (!(await canConfigureAttendance(guard.user.id))) {
+    return Response.json({ error: "Sem permissão para alterar as regras (Permissões: Configurar metas e regras)." }, { status: 403 });
   }
 
   let body: { attributionWindowDays?: unknown; commissionMode?: unknown; commissionValue?: unknown };

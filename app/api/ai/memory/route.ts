@@ -7,14 +7,14 @@ export const maxDuration = 300;
 
 /** Status da memória vetorial da IA (/ia). */
 export async function GET() {
-  const guard = await requireModule("ia", "configuracoes");
+  const guard = await requireModule("ia");
   if (guard.response) return guard.response;
   return NextResponse.json(await vectorMemoryStats(), { headers: { "Cache-Control": "no-store" } });
 }
 
 /** "Reindexar base agora": documentos ativos, regras da empresa e catálogo (só gera embedding do que mudou). */
 export async function POST() {
-  const guard = await requireModule("ia", "configuracoes");
+  const guard = await requireModule("ia");
   if (guard.response) return guard.response;
   if (!aiConfigured()) return NextResponse.json({ error: "IA não configurada: defina OPENAI_API_KEY no servidor." }, { status: 503 });
   try {

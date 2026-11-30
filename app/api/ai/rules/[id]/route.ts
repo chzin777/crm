@@ -8,7 +8,7 @@ type Context = { params: Promise<{ id: string }> };
 
 /** Atualiza a regra (campos enviados por cima dos atuais). */
 export async function PUT(request: Request, { params }: Context) {
-  const guard = await requireModule("ia", "configuracoes");
+  const guard = await requireModule("ia");
   if (guard.response) return guard.response;
   const { id } = await params;
   const current = await prisma.aiBusinessRule.findUnique({ where: { id } });
@@ -24,7 +24,7 @@ export async function PUT(request: Request, { params }: Context) {
 }
 
 export async function DELETE(_request: Request, { params }: Context) {
-  const guard = await requireModule("ia", "configuracoes");
+  const guard = await requireModule("ia");
   if (guard.response) return guard.response;
   const { id } = await params;
   await prisma.aiBusinessRule.delete({ where: { id } }).catch(() => null);

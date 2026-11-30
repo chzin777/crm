@@ -11,7 +11,7 @@ import {
   type SaleRow,
   type SellerRef,
 } from "@/lib/sales-campaigns-shared";
-import { canAccessModule, moduleForPath } from "@/lib/permissions";
+import { canAccessModule, moduleForPath, resolveAccess } from "@/lib/permissions";
 
 const base: CampaignRule = {
   name: "Foco Stepper",
@@ -158,8 +158,10 @@ describe("formulário e acesso", () => {
 
   it("/vendas/campanhas: quem gerencia metas acessa", () => {
     expect(moduleForPath("/vendas/campanhas")).toBe("premiacoes");
-    expect(canAccessModule("premiacoes", { metas: true })).toBe(true);
-    expect(canAccessModule("premiacoes", { lojas: true })).toBe(true);
-    expect(canAccessModule("premiacoes", { chat: true })).toBe(false);
+    // Cargo ainda sem a chave gravada herda da gestão de metas/lojas; marcado em /permissoes, vale o marcado.
+    expect(canAccessModule("premiacoes", resolveAccess("user", { metas: true }))).toBe(true);
+    expect(canAccessModule("premiacoes", resolveAccess("user", { lojas: true }))).toBe(true);
+    expect(canAccessModule("premiacoes", resolveAccess("user", { lojas: true, premiacoes: false }))).toBe(false);
+    expect(canAccessModule("premiacoes", resolveAccess("user", { chat: true }))).toBe(false);
   });
 });

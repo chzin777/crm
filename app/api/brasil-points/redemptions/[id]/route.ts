@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { adminName, pointsErrorResponse, requirePointsAdmin } from "@/lib/brasil-points/api";
+import { adminName, pointsErrorResponse, requirePointsRedemptions } from "@/lib/brasil-points/api";
 import { reviewRedemption } from "@/lib/brasil-points/engine";
 
 type Context = { params: Promise<{ id: string }> };
@@ -7,7 +7,7 @@ const body = z.object({ status: z.enum(["approved", "delivered", "rejected"]), n
 
 /** Aprovar, marcar como entregue ou recusar (recusa devolve os pontos e o estoque). */
 export async function PUT(request: Request, context: Context) {
-  const guard = await requirePointsAdmin();
+  const guard = await requirePointsRedemptions();
   if (guard.response) return guard.response;
   const { id } = await context.params;
   const parsed = body.safeParse(await request.json().catch(() => null));

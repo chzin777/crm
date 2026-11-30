@@ -68,6 +68,7 @@ type Payload = {
   period: { from: string; to: string; today: string };
   settings: Settings;
   canReview: boolean;
+  canConfigure?: boolean;
   attendants: { id: string; name: string }[];
   stores: string[];
   kpis: {
@@ -198,6 +199,9 @@ export function AttendantDashboard() {
   }, [load]);
 
   const manager = data?.view === "manager";
+  // Ações separadas em /permissoes: auditar (aprovar/reprovar) e configurar (metas e regras).
+  const canReview = data?.canReview === true;
+  const canConfigure = data?.canConfigure === true;
   const tabs = useMemo(() => {
     const items = data?.items ?? [];
     return {
@@ -212,7 +216,7 @@ export function AttendantDashboard() {
   }, [tabs, tab, search]);
   const paged = visible.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
   // Seleção em massa (só gestor): vale apenas para vendas atribuídas (com pedido) visíveis no filtro atual.
-  const selectable = useMemo(() => (manager ? visible.filter((item) => item.saleKey) : []), [manager, visible]);
+  const selectable = useMemo(() => (canReview ? visible.filter((item) => item.saleKey) : []), [canReview, visible]);
   const selectedItems = useMemo(() => selectable.filter((item) => selected.has(item.id)), [selectable, selected]);
   const selectedTotal = selectedItems.reduce((sum, item) => sum + (item.netAmount ?? 0), 0);
   const allSelected = selectable.length > 0 && selectedItems.length === selectable.length;
@@ -316,7 +320,7 @@ export function AttendantDashboard() {
           <h1 className="text-2xl font-bold tracking-tight text-[#051647] dark:text-white">{title}</h1>
           {subtitle && <p className="mt-0.5 text-sm text-slate-500 dark:text-slate-400">{subtitle}</p>}
         </div>
-        {manager && (
+        {canConfigure && (
           <div className="flex flex-wrap items-center gap-2">
             <button type="button" onClick={() => setRulesOpen(true)} className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-sm font-semibold text-[#051647] transition-colors hover:bg-slate-50 dark:border-white/10 dark:bg-white/5 dark:text-white dark:hover:bg-white/10">
               <Settings2 className="h-4 w-4" /> Regras
@@ -333,7 +337,7 @@ export function AttendantDashboard() {
         {preset === "custom" && <DateRange start={range.from} end={range.to} max={brToday()} onChange={({ start, end }) => { setRange({ from: start, to: end }); setPage(1); }} />}
         <FilterSelect icon={Store} label="Loja de destino" allLabel="Todas as lojas" value={store} onChange={(value) => { setStore(value); setPage(1); }} options={(data?.stores ?? []).map((code) => ({ value: code, label: `Loja ${code}` }))} />
         {manager && <FilterSelect icon={Users} label="Atendente" allLabel="Todos os atendentes" value={attendantId} onChange={(value) => { setAttendantId(value); setPage(1); }} options={(data?.attendants ?? []).map((item) => ({ value: item.id, label: item.name }))} />}
-        <RefreshButton loading={loading || syncing} onClick={() => (manager ? void refreshAttributions() : void load())} />
+        <RefreshButton loading={loading || syncing} onClick={() => (canReview ? void refreshAttributions() : void load())} />
       </div>
 
       {error && <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700 dark:border-rose-900 dark:bg-rose-950/30 dark:text-rose-300">{error}</div>}
@@ -342,7 +346,7 @@ export function AttendantDashboard() {
         <div className="flex h-64 items-center justify-center"><LoaderCircle className="h-6 w-6 animate-spin text-[#002187] dark:text-[#C4D600]" aria-label="Carregando" /></div>
       ) : data && kpis ? (
         <>
-          <GoalHero goal={data.goal} manager={manager} scopeName={data.scope.attendantName} onConfigure={manager ? () => setGoalOpen(true) : undefined} />
+          <GoalHero goal={data.goal} manager={manager} scopeName={data.scope.attendantName} onConfigure={canConfigure ? () => setGoalOpen(true) : undefined} />
 
           <section className="grid grid-cols-2 gap-3 lg:grid-cols-5">
             <KpiCard icon={BadgeCheck} tone="emerald" label="Vendas geradas" value={kpis.validSales.toLocaleString("pt-BR")} hint="Vendas validadas no VMSet originadas nos atendimentos" meta={<span className="tabular-nums">{money(kpis.revenue)} líquido</span>} />
@@ -411,7 +415,7 @@ export function AttendantDashboard() {
                     showAttendant={manager && !data.scope.attendantId}
                     opening={opening === item.id}
                     onOpen={() => void openDetail(item)}
-                    selection={manager && item.saleKey ? { checked: selected.has(item.id), onToggle: () => toggleOne(item.id) } : undefined}
+                    selection={canReview && item.saleKey ? { checked: selected.has(item.id), onToggle: () => toggleOne(item.id) } : undefined}
                   />
                 ))}
               </ul>
@@ -448,7 +452,7 @@ export function AttendantDashboard() {
           <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
             <DetailBody detail={detail} />
           </div>
-          {manager && detail.saleKey && (
+          {canReview && detail.saleKey && (
             <footer className="mt-4 flex shrink-0 flex-wrap items-center gap-2 border-t border-slate-200 pt-3 dark:border-slate-700">
               <input value={reviewNote} onChange={(event) => setReviewNote(event.target.value)} maxLength={500} placeholder="Justificativa (opcional)" className="h-10 min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-3 text-sm outline-none focus:border-[#002187] dark:border-slate-700 dark:bg-slate-900 dark:text-white" />
               <button type="button" onClick={() => void saveReview(true)} disabled={savingReview} className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-lg bg-[#C4D600] px-4 text-sm font-bold text-[#051647] hover:bg-[#CFDB6D] disabled:opacity-60"><Check className="h-4 w-4" />Aprovar</button>
@@ -458,7 +462,7 @@ export function AttendantDashboard() {
         </EntityDialog>
       )}
 
-      {goalOpen && data && manager && (
+      {goalOpen && data && canConfigure && (
         <GoalDialog
           attendants={data.attendants}
           month={data.goal.month}
@@ -469,7 +473,7 @@ export function AttendantDashboard() {
           onSaved={() => { setGoalOpen(false); void load(true); }}
         />
       )}
-      {rulesOpen && data && manager && (
+      {rulesOpen && data && canConfigure && (
         <RulesDialog settings={data.settings} onClose={() => setRulesOpen(false)} onSaved={async () => { setRulesOpen(false); await refreshAttributions(); }} />
       )}
     </main>

@@ -11,7 +11,7 @@ const MAX_TEXT = 400_000;
 
 /** Documento com o texto completo (edição do Markdown). */
 export async function GET(_request: Request, { params }: Context) {
-  const guard = await requireModule("ia", "configuracoes");
+  const guard = await requireModule("ia");
   if (guard.response) return guard.response;
   const { id } = await params;
   const document = await prisma.knowledgeDocument.findUnique({ where: { id }, select: { ...select, content: true } });
@@ -21,7 +21,7 @@ export async function GET(_request: Request, { params }: Context) {
 
 /** Liga/desliga o documento, renomeia, edita o texto ({ content }) ou reindexa ({ reindex: true }). */
 export async function PATCH(request: Request, { params }: Context) {
-  const guard = await requireModule("ia", "configuracoes");
+  const guard = await requireModule("ia");
   if (guard.response) return guard.response;
   const { id } = await params;
   const body = (await request.json().catch(() => null)) as { active?: unknown; title?: unknown; content?: unknown; reindex?: unknown } | null;
@@ -43,7 +43,7 @@ export async function PATCH(request: Request, { params }: Context) {
 }
 
 export async function DELETE(_request: Request, { params }: Context) {
-  const guard = await requireModule("ia", "configuracoes");
+  const guard = await requireModule("ia");
   if (guard.response) return guard.response;
   const { id } = await params;
   const document = await prisma.knowledgeDocument.findUnique({ where: { id }, select: { systemKey: true } });
