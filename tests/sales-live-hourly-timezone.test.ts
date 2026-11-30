@@ -35,7 +35,7 @@ describe("ritmo hora a hora: nunca venda em hora futura", () => {
   it("às 14h nenhuma barra depois das 14h tem venda; a soma das barras = vendas do dia (bate com o Faturamento + devoluções)", () => {
     const series = hourlySeries(orders, 14);
     expect(series.filter((point) => point.hour > 14).every((point) => point.revenue === 0 && point.orders === 0)).toBe(true);
-    expect(series[0]).toMatchObject({ hour: CARRIED_HOUR, label: "Antes", revenue: 2000, orders: 1 });
+    expect(series[0]).toMatchObject({ hour: CARRIED_HOUR, label: "Sem hora", revenue: 2000, orders: 1 });
     // Relógio da loja adiantado (16:02 às 14h20): conta na hora atual.
     expect(series.find((point) => point.hour === 14)).toMatchObject({ revenue: 450, orders: 2 });
     const kpis = dayKpis(orders, [{ store: "8", order: "90", day: TODAY, amount: 250 }]);
@@ -60,5 +60,47 @@ describe("ritmo hora a hora: nunca venda em hora futura", () => {
     expect(sql).toContain("T.HORA_PEDIDO2");
     expect(sql).toContain("T.DATA_PEDIDO");
     expect(source).toContain('"orderDate": ordered.strftime("%Y-%m-%d") if ordered else None');
+  });
+});
+
+describe("ritmo hora a hora: hora real da nota e hora zerada do VMSet", () => {
+  const withInvoice = (base: SaleItem, invoiceTime: string | null): SaleItem => ({ ...base, invoiceTime });
+
+  it("pedido de outro dia faturado hoje entra na hora da emissão da nota (Brasília), não em Antes/Sem hora", () => {
+    const orders = buildOrders([withInvoice(item("d", "49005", "18:08:21", 2000, "2026-11-26"), "09:14:47")], TODAY, { storeLabel: label });
+    const carried = orders[0];
+    expect(carried.orderDay).toBe("2026-11-26");
+    expect(carried.invoiceTime).toBe("09:14");
+    // 09:14:47 BRT = 12:14:47 UTC
+    expect(carried.at).toBe("2026-11-27T12:14:47.000Z");
+    expect(saleWhen(carried, new Date("2026-11-27T17:20:00Z"), TODAY)).toBe("Pedido de 26/11 · 18:08 · nota hoje 09:14");
+    const series = hourlySeries(orders, 14);
+    expect(series.some((point) => point.hour === CARRIED_HOUR)).toBe(false);
+    expect(series.find((point) => point.hour === 9)).toMatchObject({ revenue: 2000, orders: 1 });
+  });
+
+  it("hora zerada (00:00:00) sem hora de emissão nunca vira venda de madrugada: vai para Sem hora e a soma fecha", () => {
+    const orders = buildOrders([item("z", "7", "00:00:00", 800), item("a", "8", "10:05:00", 200)], TODAY, { storeLabel: label });
+    const series = hourlySeries(orders, 14);
+    expect(series.some((point) => point.hour === 0)).toBe(false);
+    expect(series[0]).toMatchObject({ hour: CARRIED_HOUR, label: "Sem hora", revenue: 800, orders: 1 });
+    expect(series[1].hour).toBe(8);
+    expect(series.reduce((sum, point) => sum + point.revenue, 0)).toBe(1000);
+    expect(orders.find((order) => order.order === "7")!.time).toBe("--:--");
+  });
+
+  it("hora zerada com hora de emissão da nota usa a nota; venda real das 07:20 continua na barra das 07h", () => {
+    const orders = buildOrders([withInvoice(item("z", "7", "00:00:00", 800), "10:40:00"), item("e", "9", "07:20:40", 300)], TODAY, { storeLabel: label });
+    const series = hourlySeries(orders, 14);
+    expect(series.find((point) => point.hour === 10)).toMatchObject({ revenue: 800, orders: 1 });
+    expect(series.find((point) => point.hour === 7)).toMatchObject({ revenue: 300, orders: 1 });
+    expect(series.some((point) => point.hour === CARRIED_HOUR)).toBe(false);
+  });
+
+  it("a consulta do VMSet traz a hora da emissão (MOVI_DATA_EMISSAO) e não inventa 00:00:00", () => {
+    const source = readFileSync(join(process.cwd(), "scripts", "vmset-stock-api.py"), "utf8");
+    expect(source).toContain("M.MOVI_DATA_EMISSAO");
+    expect(source).toContain('"invoiceTime"');
+    expect(source).not.toContain('else "00:00:00"');
   });
 });

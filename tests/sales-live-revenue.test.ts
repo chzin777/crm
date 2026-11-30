@@ -19,7 +19,11 @@ describe("faturamento do /vendas/ao-vivo igual ao relatório do VMSET", () => {
     const sql = salesSql();
     expect(sql).toContain("FROM tab_dados_dinamicos T");
     expect(sql).toContain("T.TIPO = 'Venda' AND T.DATA_NOTA >= :a AND T.DATA_NOTA < :b");
-    expect(sql).not.toMatch(/PEDIDO_SAIDA|PDSD_|\bJOIN\b/);
+    expect(sql).not.toMatch(/PEDIDO_SAIDA|PDSD_/);
+    // Só os LEFT JOINs 1:1 por chave primária do item (hora da emissão da nota): nunca multiplicam linhas nem valores.
+    expect(sql.match(/\bJOIN\b/g)).toHaveLength(2);
+    expect(sql).toContain("LEFT JOIN ITEM_MOVI_ESTOQUE I ON I.ITEM_MOVI_ESTOQUE_ID = T.ITEM_MOVI_ESTOQUE_ID");
+    expect(sql).toContain("LEFT JOIN MOVIMENTO_ESTOQUE M ON M.MOVIMENTO_ESTOQUE_ID = I.MOVIMENTO_ESTOQUE_ID");
   });
 
   it("total do pedido no período repetido em orderTotal (não soma duas vezes)", () => {

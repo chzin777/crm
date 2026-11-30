@@ -24,6 +24,8 @@ export type SaleItem = {
   date?: string | null;
   /** Dia do PEDIDO (DATA_PEDIDO): a hora (time) é do pedido; pedido de outro dia faturado em `date` não tem hora no dia. */
   orderDate?: string | null;
+  /** Hora real da emissão da nota no dia `date` (MOVI_DATA_EMISSAO, Brasília): posiciona no hora a hora o pedido de outro dia. */
+  invoiceTime?: string | null;
   /** Total líquido oficial do pedido no VMSet (PDSD_VLR_TOTAL), repetido em cada item: vale mais que a soma dos itens. */
   orderTotal?: number | null;
 };
@@ -45,6 +47,8 @@ export type LiveOrder = {
   day?: string;
   /** Dia em que o pedido foi feito, quando é anterior ao dia da nota (faturado depois): fica fora do hora a hora. */
   orderDay?: string;
+  /** Hora real da emissão da nota (HH:MM): no hora a hora vale para o pedido de outro dia faturado hoje. */
+  invoiceTime?: string;
   time: string;
   amount: number;
   items: number;
@@ -163,6 +167,12 @@ export function shortName(value: string | null | undefined) {
 
 const money2 = (value: number) => Math.round(value * 100) / 100;
 
+/** Hora válida do VMSet ("HH:MM[:SS]"); "00:00:00" é hora zerada (sem hora registrada), nunca venda à meia-noite. */
+function realClock(value: string | null | undefined) {
+  const clock = (value ?? "").trim();
+  return /^\d{1,2}:\d{2}(:\d{2})?$/.test(clock) && !/^0?0:00(:00)?$/.test(clock) ? (clock.indexOf(":") === 1 ? `0${clock}` : clock) : null;
+}
+
 /** "14:32:10" de hoje em Brasília → ISO UTC. */
 export function saleInstant(day: string, time: string | null) {
   const clock = /^(\d{1,2}):(\d{2})(?::(\d{2}))?$/.exec((time ?? "").trim());
@@ -190,18 +200,23 @@ export function buildOrders(items: SaleItem[], day: string, input: { storeLabel:
     // Total oficial do pedido (líquido, com descontos) quando o VMSet manda; senão a soma dos itens (cada item uma vez).
     const official = sorted.find((item) => typeof item.orderTotal === "number" && Number.isFinite(item.orderTotal))?.orderTotal;
     const amount = official != null ? money2(official) : money2(sorted.reduce((sum, item) => sum + (Number.isFinite(item.amount) ? item.amount : 0), 0));
-    const time = (first.time ?? "").slice(0, 5) || "--:--";
     const saleDay = first.date && /^\d{4}-\d{2}-\d{2}$/.test(first.date) ? first.date : day;
-    // Pedido de dia anterior faturado hoje: a hora é a do pedido (outro dia); entra no início do dia da nota.
+    // Pedido de dia anterior faturado hoje: a hora do pedido é de outro dia; no dia da nota vale a hora da emissão.
     const orderDay = first.orderDate && /^\d{4}-\d{2}-\d{2}$/.test(first.orderDate) && first.orderDate < saleDay ? first.orderDate : undefined;
+    const orderClock = sorted.map((item) => realClock(item.time)).find(Boolean) ?? null;
+    const invoiceClock = sorted.map((item) => realClock(item.invoiceTime)).filter((clock): clock is string => !!clock).sort()[0] ?? null;
+    const time = (orderClock ?? invoiceClock)?.slice(0, 5) ?? "--:--";
+    // Sem hora real (hora zerada e nota sem emissão): instante no início do dia, mas fora das barras de hora.
+    const placed = orderDay ? invoiceClock : orderClock ?? invoiceClock;
     orders.push({
       key,
       store: first.store!,
       storeLabel: withClosedTag(first.store!, input.storeLabel(first.store!)),
       order: first.order!,
-      at: saleInstant(saleDay, orderDay ? "00:00" : first.time),
+      at: saleInstant(saleDay, placed ?? "00:00"),
       day: saleDay,
       ...(orderDay ? { orderDay } : {}),
+      ...(invoiceClock ? { invoiceTime: invoiceClock.slice(0, 5) } : {}),
       time,
       amount,
       items: sorted.reduce((sum, item) => sum + Math.max(1, Math.round(item.quantity || 1)), 0),
@@ -308,29 +323,32 @@ const orderHour = (order: Pick<LiveOrder, "time">) => {
 
 export type HourPoint = { hour: number; label: string; revenue: number; orders: number; cumulative: number };
 
-/** Barra dos pedidos de dias anteriores faturados hoje (sem hora no dia da nota). */
+/** Barra dos pedidos sem hora real no dia da nota (hora zerada no VMSet ou nota sem hora de emissão). */
 export const CARRIED_HOUR = -1;
 
 /**
  * Faturamento e pedidos por hora (mínimo 08h–21h, estende se houver venda fora da faixa ou a hora atual passar).
- * Nenhuma venda cai em hora futura: pedido de outro dia faturado hoje vai para a barra "Antes" (a soma das barras
- * continua igual às vendas do dia) e hora maior que a atual (relógio de loja adiantado) conta na hora atual.
+ * Pedido de outro dia faturado hoje entra na hora da emissão da nota; pedido sem hora real nenhuma vai para a barra
+ * "Sem hora" (nunca vira venda de madrugada; a soma das barras continua igual às vendas do dia). Nenhuma venda cai
+ * em hora futura: hora maior que a atual (relógio de loja adiantado) conta na hora atual.
  */
-export function hourlySeries(orders: Pick<LiveOrder, "time" | "amount" | "orderDay">[], currentHour?: number): HourPoint[] {
-  const bucket = (order: Pick<LiveOrder, "time" | "orderDay">) => {
-    if (order.orderDay) return CARRIED_HOUR;
-    const hour = orderHour(order);
-    return hour !== null && currentHour !== undefined && hour > currentHour ? currentHour : hour;
+export function hourlySeries(orders: Pick<LiveOrder, "time" | "amount" | "orderDay" | "invoiceTime">[], currentHour?: number): HourPoint[] {
+  const bucket = (order: Pick<LiveOrder, "time" | "orderDay" | "invoiceTime">) => {
+    const clock = order.orderDay ? order.invoiceTime : order.time;
+    const hour = clock && realClock(clock) ? orderHour({ time: realClock(clock)! }) : null;
+    if (hour === null) return CARRIED_HOUR;
+    return currentHour !== undefined && hour > currentHour ? currentHour : hour;
   };
-  const hours = orders.map(bucket).filter((hour): hour is number => hour !== null && hour >= 0);
+  const buckets = orders.map(bucket);
+  const hours = buckets.filter((hour) => hour >= 0);
   const start = Math.min(8, ...hours);
   const end = Math.max(21, currentHour ?? 0, ...hours);
   const points: HourPoint[] = [];
-  if (orders.some((order) => order.orderDay)) points.push({ hour: CARRIED_HOUR, label: "Antes", revenue: 0, orders: 0, cumulative: 0 });
+  if (buckets.includes(CARRIED_HOUR)) points.push({ hour: CARRIED_HOUR, label: "Sem hora", revenue: 0, orders: 0, cumulative: 0 });
   for (let hour = start; hour <= end; hour += 1) points.push({ hour, label: `${String(hour).padStart(2, "0")}h`, revenue: 0, orders: 0, cumulative: 0 });
-  for (const order of orders) {
-    const hour = bucket(order);
-    const point = hour === null ? undefined : points.find((item) => item.hour === hour);
+  for (const [index, order] of orders.entries()) {
+    const hour = buckets[index];
+    const point = points.find((item) => item.hour === hour);
     if (!point) continue;
     point.revenue = money2(point.revenue + order.amount);
     point.orders += 1;
@@ -392,10 +410,10 @@ export function validPeriod(from: string | null | undefined, to: string | null |
 }
 
 /** Hoje: "há 3 min · 14:20"; outros dias: "25/11 · 14:20". */
-export function saleWhen(order: Pick<LiveOrder, "at" | "time" | "day" | "orderDay">, now: Date, today: string) {
+export function saleWhen(order: Pick<LiveOrder, "at" | "time" | "day" | "orderDay" | "invoiceTime">, now: Date, today: string) {
   const day = order.day ?? dayOfInstant(order.at);
-  // Faturado no dia, pedido feito antes: mostra quando foi o pedido (nunca "há 14 h").
-  if (order.orderDay) return `Pedido de ${order.orderDay.slice(8, 10)}/${order.orderDay.slice(5, 7)} · ${order.time} · nota ${day === today ? "hoje" : `${day.slice(8, 10)}/${day.slice(5, 7)}`}`;
+  // Faturado no dia, pedido feito antes: mostra quando foi o pedido (nunca "há 14 h") e a hora da nota.
+  if (order.orderDay) return `Pedido de ${order.orderDay.slice(8, 10)}/${order.orderDay.slice(5, 7)} · ${order.time} · nota ${day === today ? "hoje" : `${day.slice(8, 10)}/${day.slice(5, 7)}`}${order.invoiceTime ? ` ${order.invoiceTime}` : ""}`;
   return day === today ? relativeTime(order.at, now, order.time) : `${day.slice(8, 10)}/${day.slice(5, 7)} · ${order.time}`;
 }
 

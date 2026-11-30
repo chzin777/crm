@@ -26,7 +26,7 @@ GET /orders/credit?days=30  (cabeçalho x-api-key)  ->  {"at", "items": [{"id", 
   - também "uf"/"city" da loja e "attempt" (1 = primeiro envio, 2+ = reenvio);
 GET /orders/credit/history?date=YYYY-MM-DD  (cabeçalho x-api-key)  ->  {"at", "items": [{"id", "number", "sentAt", "analysisAt", "answeredAt", "analyst", "store", "storeCode", "uf", "status", "denied", "total"}]}
   - solicitações de crédito enviadas no dia (resumo do painel: tempo de resposta, por analista, por loja);
-GET /sales/today  (cabeçalho x-api-key)  ->  {"at", "day", "items": [{"id", "store", "order", "invoice", "date", "time", "seller", "customer", "cpf", "phone", "brand", "description", "category", "quantity", "amount", "payment", "terms", "orderTotal"}]}
+GET /sales/today  (cabeçalho x-api-key)  ->  {"at", "day", "items": [{"id", "store", "order", "invoice", "date", "time", "seller", "customer", "cpf", "phone", "brand", "description", "category", "quantity", "amount", "payment", "terms", "orderTotal", "orderDate", "invoiceTime"}]}
 GET /sales/range?from=YYYY-MM-DD&to=YYYY-MM-DD  (cabeçalho x-api-key)  ->  {"at", "from", "to", "items": [...mesmo formato]} (até 93 dias)
   - itens das vendas faturadas (PEDIDO_SAIDA, emissão em horário de Brasília) para o painel ao vivo e os períodos;
     Oracle no máximo a cada 10 s (hoje), 60 s (período com hoje) ou 10 min (período fechado);
@@ -628,8 +628,12 @@ SALES_SQL = """
 SELECT NVL(T.ITEM_MOVI_ESTOQUE_ID, T.LOJA || '-' || T.NUM_PEDIDO || '-' || T.CODIGO), T.LOJA, T.NUM_PEDIDO, T.NUM_NOTA,
        T.DATA_NOTA, T.HORA_PEDIDO2, T.VENDEDOR, T.NOME_CLIENTE, T.PARCEIRO_CPF, T.CELULAR, T.TELEFONE, T.MARCA,
        T.DESCRICAO, T.NOME_CATEGORIA, T.QTDE_ITEM_VENDA, T.VALOR_TOTAL, T.PAGTO, T.COND_PAGTO,
-       SUM(T.VALOR_TOTAL) OVER (PARTITION BY T.LOJA, T.NUM_PEDIDO), T.DATA_PEDIDO
+       SUM(T.VALOR_TOTAL) OVER (PARTITION BY T.LOJA, T.NUM_PEDIDO), T.DATA_PEDIDO,
+       TO_CHAR(MIN(CASE WHEN TRUNC(M.MOVI_DATA_EMISSAO) = T.DATA_NOTA AND M.MOVI_DATA_EMISSAO > T.DATA_NOTA THEN M.MOVI_DATA_EMISSAO END)
+         OVER (PARTITION BY T.LOJA, T.NUM_PEDIDO, T.DATA_NOTA), 'HH24:MI:SS')
 FROM tab_dados_dinamicos T
+LEFT JOIN ITEM_MOVI_ESTOQUE I ON I.ITEM_MOVI_ESTOQUE_ID = T.ITEM_MOVI_ESTOQUE_ID
+LEFT JOIN MOVIMENTO_ESTOQUE M ON M.MOVIMENTO_ESTOQUE_ID = I.MOVIMENTO_ESTOQUE_ID
 WHERE T.TIPO = 'Venda' AND T.DATA_NOTA >= :a AND T.DATA_NOTA < :b
   AND T.LOJA NOT BETWEEN 100 AND 199 AND T.LOJA NOT BETWEEN 1000 AND 2999
 """
@@ -670,15 +674,19 @@ def digits(value, pad=0):
 
 def sale_item(row):
     (item_id, store, order, invoice, issued, hour, seller, customer, cpf, mobile, phone, brand, description, category,
-     quantity, amount, payment, terms, total, ordered) = row
+     quantity, amount, payment, terms, total, ordered, invoiced) = row
     hour = text(hour)
+    invoiced = text(invoiced)
     # DATA_NOTA não tem hora; HORA_PEDIDO2 é a hora do PEDIDO. Pedido de outro dia faturado hoje leva "orderDate"
     # diferente de "date": o painel não o põe na hora do pedido (que seria "18h de hoje", hora futura às 14h).
+    # "invoiceTime" = hora real da emissão da nota (MOVIMENTO_ESTOQUE.MOVI_DATA_EMISSAO, Brasília): é ela que posiciona
+    # no hora a hora o pedido de outro dia. Sem hora válida vai None (nunca um "00:00:00" falso de madrugada).
     return {
         "id": text(item_id), "store": text(store), "order": text(order), "invoice": text(invoice),
         "date": issued.strftime("%Y-%m-%d") if issued else None,
         "orderDate": ordered.strftime("%Y-%m-%d") if ordered else None,
-        "time": hour if hour and re.fullmatch(r"\d{2}:\d{2}(:\d{2})?", hour) else "00:00:00",
+        "time": hour if hour and re.fullmatch(r"\d{2}:\d{2}(:\d{2})?", hour) and hour != "00:00:00" else None,
+        "invoiceTime": invoiced if invoiced and re.fullmatch(r"\d{2}:\d{2}:\d{2}", invoiced) and invoiced != "00:00:00" else None,
         "seller": text(seller), "customer": text(customer), "cpf": digits(cpf, 11),
         "phone": digits(mobile) or digits(phone), "brand": text(brand),
         "description": text(description), "category": text(category), "quantity": float(quantity or 0),
