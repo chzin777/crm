@@ -102,6 +102,13 @@ async function findQuoted(externalId: string | undefined) {
   return { author: original.authorName ?? (original.author === "customer" ? "Cliente" : "Atendimento"), text: original.text.slice(0, 300), messageId: original.id };
 }
 
+/** Payload bruto só dos tipos fora do comum (texto e mídia comuns não precisam), limitado a 8 KB. */
+const keepRaw = (message: MetaInboundMessage) => !["text", "image", "video", "audio", "document"].includes(message.type ?? "");
+function rawOf(message: MetaInboundMessage): Prisma.InputJsonValue {
+  const json = JSON.stringify(message);
+  return json.length <= 8192 ? JSON.parse(json) as Prisma.InputJsonValue : { truncated: true, type: message.type ?? null, id: message.id ?? null, errors: JSON.parse(JSON.stringify(message.errors ?? null)) };
+}
+
 /**
  * Reação do cliente (❤️ numa mensagem): entra na conversa da mensagem reagida como linha leve do cliente, citando a
  * original. Não abre atendimento, não aciona IA/menu/timer. Idempotente pelo wamid (externalId único).
@@ -125,6 +132,7 @@ export async function recordReaction(message: MetaInboundMessage) {
         externalId: message.id,
         createdAt: message.timestamp ? new Date(Number(message.timestamp) * 1000) : new Date(),
         ...(quoted ? { replyTo: quoted as Prisma.InputJsonValue } : {}),
+        metaRaw: rawOf(message),
       },
       select: { id: true },
     });
@@ -249,6 +257,7 @@ export async function recordInbound(message: MetaInboundMessage, profileName: st
         ...(attachment ? { attachment: attachment as unknown as Prisma.InputJsonValue } : {}),
         ...(metaMedia ? { metaMedia: metaMedia as Prisma.InputJsonValue } : {}),
         ...(replyTo ? { replyTo: replyTo as Prisma.InputJsonValue } : {}),
+        ...(keepRaw(message) ? { metaRaw: rawOf(message) } : {}),
       },
     });
   } catch (error) {
@@ -325,6 +334,7 @@ export async function recordEcho(message: MetaInboundMessage & { to?: string }):
         ...(attachment ? { attachment: attachment as unknown as Prisma.InputJsonValue } : {}),
         ...(metaMedia ? { metaMedia: metaMedia as Prisma.InputJsonValue } : {}),
         ...(replyTo ? { replyTo: replyTo as Prisma.InputJsonValue } : {}),
+        ...(keepRaw(message) ? { metaRaw: rawOf(message) } : {}),
       },
     });
   } catch (error) {

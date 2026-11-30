@@ -25,7 +25,7 @@ const reportLoadError = (error: unknown) => {
 const CACHED_MESSAGES = 40;
 import type { ChatDelivery, ChatMessageItem, ScheduledMessageItem } from "@/lib/chat/types";
 import { describeFailure } from "@/lib/chat/meta-failure";
-import { displayInboundText } from "@/lib/chat/inbound-content";
+import { collapseUnsupportedRuns, displayInboundText, isUnsupportedText, UNSUPPORTED_HINT } from "@/lib/chat/inbound-content";
 import { isHandoffBriefNote } from "@/lib/commercial/insights";
 
 /** add/replace/remove levam a conversa de origem: se a tela já trocou de conversa, a chamada é ignorada. */
@@ -507,6 +507,8 @@ export function MessageList({ conversationId, tick, onReply, listRef, scheduled,
   // O resumo do transbordo já aparece fixado acima da conversa (HandoffBriefCard): a mesma nota de sistema não se
   // repete no meio das mensagens.
   const timeline = messages.filter((message) => !isHandoffBriefNote(message));
+  // "Não suportada" em rajada do mesmo cliente: uma linha discreta com "×N" em vez de vários balões.
+  const unsupportedRuns = collapseUnsupportedRuns(timeline);
 
   if (loading) {
     return <div className="flex min-h-0 flex-1 items-center justify-center bg-slate-100/70 dark:bg-[#040e2e]"><LoadingSpinner label="Carregando mensagens..." size={32} /></div>;
@@ -534,6 +536,33 @@ export function MessageList({ conversationId, tick, onReply, listRef, scheduled,
           {timeline.map((message, index) => {
             const newDay = index === 0 || dayLabel(timeline[index - 1].createdAt) !== dayLabel(message.createdAt);
             const divider = index > 0 ? sessionBreak(timeline[index - 1], message, sessions) : null;
+            if (unsupportedRuns.hidden.has(message.id) && !newDay && !divider) return null;
+            if (message.author === "customer" && isUnsupportedText(message.text)) {
+              const repeat = unsupportedRuns.counts.get(message.id) ?? 1;
+              return (
+                <div key={message.id} id={`msg-${message.id}`} className="min-w-0 shrink-0 scroll-mt-4">
+                  {divider && (
+                    <div role="separator" className="my-5 space-y-1.5">
+                      {divider.closed && <SessionLine icon={<CircleCheck className="h-3.5 w-3.5 shrink-0" />} text={divider.closed} />}
+                      <SessionLine icon={<MessageSquarePlus className="h-3.5 w-3.5 shrink-0" />} text={divider.opened} />
+                    </div>
+                  )}
+                  {newDay && (
+                    <div className="mb-3 flex justify-center">
+                      <span className="rounded-full bg-white/80 px-3 py-1 text-[10px] font-medium text-slate-500 shadow-sm dark:bg-slate-800 dark:text-slate-300">{dayLabel(message.createdAt)}</span>
+                    </div>
+                  )}
+                  <div className="flex justify-start">
+                    <span title={UNSUPPORTED_HINT} className="inline-flex max-w-[85%] min-w-0 items-center gap-1.5 rounded-full border border-dashed border-slate-300 bg-white/70 px-3 py-1 text-xs italic text-slate-500 dark:border-slate-600 dark:bg-slate-800/60 dark:text-slate-400">
+                      <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+                      <span className="min-w-0 truncate">{displayInboundText(message.text)}</span>
+                      {repeat > 1 && <strong className="shrink-0 not-italic tabular-nums">×{repeat}</strong>}
+                      <span className="shrink-0 not-italic text-[10px] opacity-70">{clockTime(message.createdAt)}</span>
+                    </span>
+                  </div>
+                </div>
+              );
+            }
             const fromUs = message.author === "agent" || message.author === "bot";
             const sticker = message.attachment?.kind === "sticker" && !message.text;
             const missing = message.author === "customer" && !message.attachment ? message.pendingMedia ?? LABEL_KINDS[message.text] : undefined;

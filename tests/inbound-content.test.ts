@@ -41,7 +41,7 @@ describe("leitura do payload do webhook da Meta", () => {
   });
 
   it("tipo desconhecido é registrado sem quebrar", () => {
-    expect(readContent(message({ type: "order" })).text).toBe('Mensagem do tipo "order" não exibida pelo CRM. Peça ao cliente para enviar de outra forma.');
+    expect(readContent(message({ type: "novo_tipo" })).text).toBe('Mensagem do tipo "novo_tipo" (não exibida pelo CRM)');
   });
 });
 

@@ -573,6 +573,8 @@ model ChatMessage {
   internal            Boolean          @default(false)
   attachment          Json?
   metaMedia           Json?
+  /// Payload bruto da Meta (só tipos fora do comum: unsupported, reação, pedido...), para diagnóstico.
+  metaRaw             Json?
   replyTo             Json?
   externalId          String?          @unique
   /// Texto do áudio do cliente (whisper); status: pending | done | failed.

@@ -28,6 +28,8 @@ export type MetaInboundMessage = {
   };
   /** Reação do cliente a uma mensagem (emoji vazio = removeu a reação). */
   reaction?: { message_id?: string; emoji?: string };
+  /** Pedido do catálogo do WhatsApp. */
+  order?: { catalog_id?: string; text?: string; product_items?: { product_retailer_id?: string; quantity?: number | string; item_price?: number | string; currency?: string }[] };
   /** "unsupported": a Meta explica o motivo aqui (ex.: 131051 tipo desconhecido). */
   errors?: MetaMessageError[];
 };
@@ -36,24 +38,67 @@ export type MetaMessageError = { code?: number; title?: string; message?: string
 
 /** Texto gravado por versões antigas para mensagens "unsupported" (sem o motivo). */
 export const LEGACY_UNSUPPORTED_TEXT = "[Mensagem do tipo unsupported]";
-const UNSUPPORTED_HINT = "Cliente enviou algo que o WhatsApp Business API não entrega (enquete, visualização única, chamada, evento, figurinha animada/avatar ou mídia não suportada). Peça para enviar de outra forma.";
+/** Texto curto gravado para o "unsupported" real (o motivo da Meta, quando vem, entra entre parênteses). */
+export const UNSUPPORTED_TEXT = "Mensagem não suportada pelo WhatsApp";
+/** Explicação para a atendente: fica só na dica (tooltip), nunca repetida no balão. */
+export const UNSUPPORTED_HINT = "O cliente enviou algo que a API do WhatsApp Business não entrega (enquete, visualização única, mensagem editada, chamada, evento ou mídia não suportada). Peça para enviar de outra forma.";
 
-/**
- * "unsupported" real da Meta: descrição útil para a atendente, com o código/motivo da Meta quando vier.
- * Ex.: "Mensagem não suportada pelo WhatsApp: ... (Meta 131051: Message type unknown)".
- */
+/** "unsupported" real da Meta, curto: "Mensagem não suportada pelo WhatsApp (Meta 131051: Message type unknown)". */
 export function describeUnsupported(errors: MetaMessageError[] | undefined) {
   const error = errors?.[0];
-  const reason = [error?.title ?? error?.message, error?.error_data?.details].filter((item, index, list) => item && list.indexOf(item) === index).join(" · ");
-  const code = error?.code ? `Meta ${error.code}${reason ? `: ${reason}` : ""}` : reason;
-  return `Mensagem não suportada pelo WhatsApp: ${UNSUPPORTED_HINT}${code ? ` (${code})` : ""}`;
+  const title = (error?.title ?? error?.message ?? "").trim().slice(0, 60);
+  const code = error?.code ? `Meta ${error.code}${title ? `: ${title}` : ""}` : title;
+  return `${UNSUPPORTED_TEXT}${code ? ` (${code})` : ""}`;
+}
+
+/** Texto de "unsupported" (antigo, longo ou curto) → só a forma curta. */
+export function isUnsupportedText(text: string) {
+  return text === LEGACY_UNSUPPORTED_TEXT || text.startsWith(UNSUPPORTED_TEXT);
 }
 
 /** Texto antigo/técnico gravado no banco → o que a atendente lê (registros anteriores não têm o payload). */
 export function displayInboundText(text: string) {
-  if (text === LEGACY_UNSUPPORTED_TEXT) return describeUnsupported(undefined);
+  if (text === LEGACY_UNSUPPORTED_TEXT) return UNSUPPORTED_TEXT;
+  if (text.startsWith(`${UNSUPPORTED_TEXT}:`)) {
+    // Formato longo da v1.155.2: mantém só o código da Meta do final, se houver.
+    const code = /\((Meta [^()]*)\)\s*$/.exec(text)?.[1];
+    return `${UNSUPPORTED_TEXT}${code ? ` (${code.split(" · ")[0]})` : ""}`;
+  }
   const other = /^\[Mensagem do tipo ([\w-]+)\]$/.exec(text);
-  return other ? `Mensagem do tipo "${other[1]}" não exibida pelo CRM. Peça ao cliente para enviar de outra forma.` : text;
+  return other ? `Mensagem do tipo "${other[1]}" (não exibida pelo CRM)` : text;
+}
+
+/** Pedido do catálogo: "Pedido do catálogo · 2 itens · R$ 350,00". */
+export function describeOrder(order: NonNullable<MetaInboundMessage["order"]>) {
+  const items = order.product_items ?? [];
+  const units = items.reduce((sum, item) => sum + (Number(item.quantity) || 1), 0);
+  const total = items.reduce((sum, item) => sum + (Number(item.item_price) || 0) * (Number(item.quantity) || 1), 0);
+  const currency = items.find((item) => item.currency)?.currency ?? "BRL";
+  const money = total ? ` · ${new Intl.NumberFormat("pt-BR", { style: "currency", currency }).format(total)}` : "";
+  return [`Pedido do catálogo · ${units} ${units === 1 ? "item" : "itens"}${money}`, order.text?.trim()].filter(Boolean).join("\n");
+}
+
+/**
+ * Sequência de "não suportada" seguidas do mesmo cliente (até 5 min entre uma e outra, mesmo dia): a primeira mostra
+ * "×N" e as demais somem da timeline. Devolve a contagem por id da primeira e o conjunto das escondidas.
+ */
+export function collapseUnsupportedRuns(messages: { id: string; author: string; text: string; createdAt: string }[], gapMs = 5 * 60_000) {
+  const counts = new Map<string, number>();
+  const hidden = new Set<string>();
+  let head: { id: string; at: number; day: string } | null = null;
+  for (const message of messages) {
+    const at = Date.parse(message.createdAt);
+    const day = message.createdAt.slice(0, 10);
+    if (message.author !== "customer" || !isUnsupportedText(message.text)) { head = null; continue; }
+    if (head && day === head.day && at - head.at <= gapMs) {
+      counts.set(head.id, (counts.get(head.id) ?? 1) + 1);
+      hidden.add(message.id);
+      head.at = at;
+      continue;
+    }
+    head = { id: message.id, at, day };
+  }
+  return { counts, hidden };
 }
 
 /** Reação: "Reagiu com ❤️" (ou "Removeu a reação" quando o emoji vem vazio), com o trecho da mensagem quando achada. */
@@ -124,6 +169,8 @@ export function readContent(message: MetaInboundMessage): { text: string; media:
       if (flow) return { text: flow.body?.trim() || `Formulário enviado${flow.name ? ` (${flow.name})` : ""}`, media: null };
       return { text: message.interactive?.button_reply?.title ?? reply?.title ?? "[Resposta interativa]", media: null };
     }
+    case "order":
+      return { text: message.order ? describeOrder(message.order) : "Pedido do catálogo", media: null };
     case "unsupported":
       return { text: describeUnsupported(message.errors), media: null };
     default:
