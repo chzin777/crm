@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Inter } from "next/font/google";
 import "./globals.css";
 import { ToastProvider } from "@/components/ToastProvider";
@@ -14,6 +14,9 @@ export const metadata: Metadata = {
   title: "Óticas Brasil | CRM",
   description: "Sistema de Gestão e Relacionamento com Clientes - Óticas Brasil",
 };
+
+// viewport-fit=cover: o cabeçalho e a barra inferior do celular respeitam o notch e a barra de gestos (safe-area).
+export const viewport: Viewport = { width: "device-width", initialScale: 1, viewportFit: "cover" };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (

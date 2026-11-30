@@ -708,7 +708,7 @@ function KnowledgeCreateDialog({ onClose, onCreated }: { onClose: () => void; on
   return (
     <EntityDialog titleId="knowledge-create" title="Adicionar conhecimento" description="O conteúdo é dividido em trechos e indexado (busca textual + vetorial) para a IA consultar nas respostas." onClose={saving ? () => undefined : onClose} size="lg">
       <form onSubmit={(event) => void submit(event)} className="space-y-3" noValidate>
-        <div role="tablist" aria-label="Tipo de conteúdo" className="flex gap-1 rounded-lg bg-slate-100 p-1 dark:bg-white/5">
+        <div role="tablist" aria-label="Tipo de conteúdo" className="no-scrollbar flex max-w-full gap-1 overflow-x-auto rounded-lg bg-slate-100 p-1 dark:bg-white/5 [&>button]:shrink-0">
           {tab("texto", "Texto / Markdown", FileText)}
           {tab("arquivo", "Arquivo (.pdf, .txt, .md)", FileUp)}
         </div>

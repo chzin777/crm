@@ -158,7 +158,7 @@ export function StageEditorDialog({ stageName, config, position, stageCount, onC
       size="lg"
     >
       <div className="flex h-full min-h-0 flex-col gap-4">
-        <div role="tablist" aria-label="Configurações da etapa" className="flex shrink-0 gap-1 border-b border-slate-200 dark:border-slate-700">
+        <div role="tablist" aria-label="Configurações da etapa" className="no-scrollbar flex shrink-0 gap-1 overflow-x-auto border-b border-slate-200 dark:border-slate-700 [&>button]:shrink-0">
           {tabs.map((item) => (
             <button
               key={item.id}

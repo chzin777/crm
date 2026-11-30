@@ -1515,7 +1515,7 @@ export default function SegmentosPage() {
 
             <div className="shrink-0 space-y-4 border-b border-slate-100 p-5 dark:border-slate-800 sm:px-6">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div role="tablist" aria-label="Visão da lista de contatos" className="inline-flex rounded-lg bg-slate-100 p-1 dark:bg-slate-800/80">
+                <div role="tablist" aria-label="Visão da lista de contatos" className="no-scrollbar inline-flex max-w-full overflow-x-auto rounded-lg bg-slate-100 p-1 dark:bg-slate-800/80 [&>button]:shrink-0">
                   {([
                     { id: "todos", label: "Todos os contatos" },
                     { id: "selecionados", label: `Selecionados (${selectedContactIds.length.toLocaleString("pt-BR")})` },

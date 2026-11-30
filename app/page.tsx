@@ -725,7 +725,7 @@ export default function Home() {
 
 
           <div className="mt-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <div role="tablist" aria-label="Pipelines de clientes" className={`${searchActive ? "hidden" : "inline-flex"} rounded-xl bg-slate-100 p-1 dark:bg-slate-800/80`}>
+            <div role="tablist" aria-label="Pipelines de clientes" className={`${searchActive ? "hidden" : "inline-flex"} no-scrollbar max-w-full overflow-x-auto rounded-xl bg-slate-100 p-1 dark:bg-slate-800/80 [&>button]:shrink-0`}>
               <button
                 type="button"
                 role="tab"
@@ -1551,7 +1551,7 @@ export default function Home() {
             </div>
 
             {/* Tab bar */}
-            <div role="tablist" aria-label="Detalhes do cliente" className="mt-4 flex shrink-0 gap-1 rounded-xl border border-slate-200 bg-slate-50 p-1 dark:border-slate-700 dark:bg-slate-800/50">
+            <div role="tablist" aria-label="Detalhes do cliente" className="no-scrollbar mt-4 flex shrink-0 gap-1 overflow-x-auto [&>button]:shrink-0 rounded-xl border border-slate-200 bg-slate-50 p-1 dark:border-slate-700 dark:bg-slate-800/50">
               {([
                 { key: "dados", label: "Dados", icon: UserCheck },
                 { key: "compras", label: "Compras", icon: ShoppingBag },

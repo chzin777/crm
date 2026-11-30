@@ -252,7 +252,8 @@ const controlBase = "h-10 rounded-xl border border-slate-200/80 bg-white/90 text
 export function SegmentedControl<T extends string | number>({ value, options, onChange, label }: { value: T; options: { value: T; label: string; title?: string }[]; onChange: (value: T) => void; label: string }) {
   const layoutId = useId();
   return (
-    <div role="radiogroup" aria-label={label} className={`${controlBase} inline-flex items-center gap-0.5 p-1`}>
+    // Celular: rola na horizontal (sem barra visível) em vez de quebrar ou esmagar os botões.
+    <div role="radiogroup" aria-label={label} className={`${controlBase} no-scrollbar inline-flex max-w-full items-center gap-0.5 overflow-x-auto p-1 [&>button]:shrink-0`}>
       {options.map((option) => {
         const active = option.value === value;
         return (

@@ -133,7 +133,7 @@ export default function FilasPage() {
             <div><label htmlFor="queue-name" className={labelClass}>Nome</label><input id="queue-name" value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} className={field} /></div>
             <div><label htmlFor="queue-description" className={labelClass}>Descrição</label><input id="queue-description" value={form.description} onChange={(event) => setForm({ ...form, description: event.target.value })} className={field} /></div>
             <div><label htmlFor="queue-hours" className={labelClass}>Horário</label><input id="queue-hours" value={form.hours} onChange={(event) => setForm({ ...form, hours: event.target.value })} placeholder="Seg a sex, 8h às 18h" className={field} /></div>
-            <div className="grid grid-cols-3 gap-3">
+            <div className="grid grid-cols-1 gap-3 min-[400px]:grid-cols-3">
               <div><label htmlFor="queue-sla" className={labelClass}>1ª resposta (min)</label><input id="queue-sla" type="number" min={1} value={form.firstResponseSlaMin} onChange={(event) => setForm({ ...form, firstResponseSlaMin: Number(event.target.value) })} className={field} /></div>
               <div><label htmlFor="queue-order" className={labelClass}>Ordem</label><input id="queue-order" type="number" min={0} value={form.order} onChange={(event) => setForm({ ...form, order: Number(event.target.value) })} className={field} /></div>
               <div><label htmlFor="queue-color" className={labelClass}>Cor</label><input id="queue-color" type="color" value={form.color} onChange={(event) => setForm({ ...form, color: event.target.value })} className={`${field} cursor-pointer p-1`} /></div>

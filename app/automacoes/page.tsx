@@ -177,7 +177,7 @@ export default function AutomationsPage() {
 
       {creating && (
         <EntityDialog titleId="nova-automacao" title="Nova automação" description="Comece do zero, por um modelo pronto ou descreva o fluxo para a IA montar (você ajusta tudo no editor)." onClose={() => { if (busy !== "ai") setCreating(false); }} size="md">
-          <div role="tablist" aria-label="Como criar" className="mb-3 flex shrink-0 gap-1 rounded-lg bg-slate-100 p-1 dark:bg-white/5">
+          <div role="tablist" aria-label="Como criar" className="no-scrollbar mb-3 flex shrink-0 gap-1 overflow-x-auto rounded-lg bg-slate-100 p-1 dark:bg-white/5 [&>button]:shrink-0">
             {([["manual", "Criar manualmente", FilePlus2], ["ai", "Criar com IA", Sparkles]] as const).map(([value, label, Icon]) => (
               <button key={value} type="button" role="tab" aria-selected={mode === value} disabled={busy === "ai"} onClick={() => setMode(value)} className={`inline-flex h-8 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-md text-xs font-semibold transition disabled:cursor-not-allowed ${mode === value ? "bg-white text-[#051647] shadow-sm dark:bg-slate-900 dark:text-white" : "text-slate-500 hover:text-[#051647] dark:text-slate-400 dark:hover:text-white"}`}>
                 <Icon className="h-3.5 w-3.5" />{label}

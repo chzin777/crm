@@ -44,7 +44,7 @@ export function ManualShell({ chapters, guide }: { chapters: ManualChapter[]; gu
             {mode === "guia" ? "Tudo o que o sistema faz, tela por tela, para consultar quando precisar." : "Aulas em vídeo para aprender cada módulo no seu ritmo."}
           </p>
         </div>
-        <div role="tablist" aria-label="Modo do manual" className="inline-flex shrink-0 self-start rounded-xl bg-slate-100 p-1 sm:self-auto dark:bg-slate-800/80">
+        <div role="tablist" aria-label="Modo do manual" className="no-scrollbar inline-flex max-w-full shrink-0 self-start overflow-x-auto [&>button]:shrink-0 rounded-xl bg-slate-100 p-1 sm:self-auto dark:bg-slate-800/80">
           {MODES.map((item) => {
             const Icon = item.icon;
             const selected = mode === item.id;

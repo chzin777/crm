@@ -211,7 +211,7 @@ export function MenuSettingsPanel({ queues, agents }: { queues: Queues; agents: 
 
   return (
     <div className={dirty ? "pb-20" : ""}>
-      <div role="tablist" aria-label="Modo de edição do menu" className="mb-4 inline-flex max-w-full gap-1 rounded-xl border border-slate-200/80 bg-white p-1 shadow-xs dark:border-slate-700/80 dark:bg-[#07194f]">
+      <div role="tablist" aria-label="Modo de edição do menu" className="no-scrollbar mb-4 inline-flex max-w-full gap-1 overflow-x-auto [&>button]:shrink-0 rounded-xl border border-slate-200/80 bg-white p-1 shadow-xs dark:border-slate-700/80 dark:bg-[#07194f]">
         {views.map(({ id, label, icon: Icon }) => (
           <button key={id} type="button" role="tab" aria-selected={view === id} onClick={() => setView(id)} className={`inline-flex cursor-pointer items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold transition-colors ${view === id ? "bg-[#051647] text-white dark:bg-[#C4D600] dark:text-[#051647]" : "text-slate-600 hover:bg-slate-50 dark:text-slate-300 dark:hover:bg-white/5"}`}><Icon className="h-4 w-4 shrink-0" />{label}</button>
         ))}

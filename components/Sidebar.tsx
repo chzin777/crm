@@ -9,46 +9,18 @@ import { authClient } from "@/lib/auth-client";
 import { usePermissions } from "@/hooks/usePermissions";
 import { canAccessModule, moduleForPath } from "@/lib/permissions";
 import { PresenceSelector } from "@/components/PresenceSelector";
-import {
-  Kanban,
-  LayoutDashboard,
-  Users,
-  Layers,
-  Store,
-  MessageSquare,
-  ListOrdered,
-  FileText,
-  Award,
-  UserCog,
-  Settings,
-  Sparkles,
-  ChevronDown,
-  Megaphone,
-  LogOut,
-  User as UserIcon,
-  KeyRound,
-  TrendingUp,
-  Target,
-  Building2,
-  BookOpen,
-  BarChart3,
-  Workflow,
-  Gem,
-  PackageSearch,
-  MessageSquareText,
-  Zap,
-  Trophy,
-  Coins,
-} from "lucide-react";
+import { ChevronDown, LogOut, User as UserIcon, TrendingUp, Target, Building2, BookOpen } from "lucide-react";
+import { MENU_ITEMS } from "@/components/nav-items";
 
 const ITEM_ACTIVE = "bg-[#051647]/[0.07] text-[#051647] dark:bg-white/10 dark:text-[#C4D600]";
 const ICON_ACTIVE = "text-[#051647] dark:text-[#C4D600]";
 const ICON_IDLE = "text-[#8992a4] group-hover:text-[#58657c] dark:text-slate-500 dark:group-hover:text-slate-300";
 
-export function Sidebar({ collapsed }: { collapsed?: boolean }) {
+/** `mobile`: mesma navegação dentro da gaveta do celular (sempre expandida; o status fica no cabeçalho do celular). */
+export function Sidebar({ collapsed, mobile = false }: { collapsed?: boolean; mobile?: boolean }) {
   const pathname = usePathname();
   const router = useRouter();
-  const isCollapsed = collapsed ?? false;
+  const isCollapsed = mobile ? false : (collapsed ?? false);
   const [isProfileMenuOpen, setIsProfileMenuOpen] = useState(false);
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({});
   const profileMenuRef = useRef<HTMLDivElement>(null);
@@ -96,32 +68,7 @@ export function Sidebar({ collapsed }: { collapsed?: boolean }) {
     });
   }
 
-  const menuItems = [
-    { title: "Painel", href: "/painel", icon: LayoutDashboard },
-    { title: "Pipelines", href: "/", icon: Kanban },
-    { title: "Contatos & Clientes", href: "/contatos", icon: Users },
-    { title: "Segmentos", href: "/segmentos", icon: Layers },
-    { title: "Atendimento", href: "/chat", icon: MessageSquare },
-    { title: "Catálogo de Produtos", href: "/produtos", icon: PackageSearch },
-    { title: "Filas", href: "/filas", icon: ListOrdered },
-    { title: "Respostas Rápidas", href: "/respostas-rapidas", icon: MessageSquareText },
-    { title: "Métricas de Atendimento", href: "/metricas-atendimento", icon: BarChart3 },
-    { title: "Desempenho de Atendentes", href: "/atendentes", icon: Users },
-    { title: "Vendas ao vivo", href: "/vendas/ao-vivo", icon: Zap },
-    { title: "Lojas", href: "/lojas", icon: Store },
-    { title: "Metas de vendedores", href: "/vendas/metas", icon: Target },
-    { title: "Campanhas e premiações", href: "/vendas/campanhas", icon: Trophy },
-    { title: "Brasil Points", href: "/brasil-points", icon: Coins },
-    { title: "Campanhas e disparos", href: "/campanhas", icon: Megaphone },
-    { title: "Modelos WhatsApp", href: "/modelos", icon: FileText },
-    { title: "Pesquisas NPS", href: "/nps", icon: Award },
-    { title: "Automações", href: "/automacoes", icon: Workflow },
-    { title: "Clientes VIP & Pontuação", href: "/clientes-vip", icon: Gem },
-    { title: "Usuários", href: "/usuarios", icon: UserCog },
-    { title: "Permissões", href: "/permissoes", icon: KeyRound },
-    { title: "Inteligência Artificial", href: "/ia", icon: Sparkles },
-    { title: "Configurações", href: "/configuracoes", icon: Settings },
-  ];
+  const menuItems = MENU_ITEMS;
 
   const byHref = (href: string) => menuItems.find((item) => item.href === href)!;
 
@@ -139,7 +86,9 @@ export function Sidebar({ collapsed }: { collapsed?: boolean }) {
 
   return (
     <aside
-      className={`sticky top-4 relative z-30 hidden h-[calc(100vh-2rem)] compact:top-2 compact:h-[calc(100vh-1rem)] shrink-0 flex-col overflow-visible rounded-2xl border border-[#e2e6ee] bg-white shadow-sm transition-[width] duration-200 ease-out lg:flex dark:border-slate-800 dark:bg-[#051647] ${isCollapsed ? "w-20" : "w-56 xl:w-64"}`}
+      className={mobile
+        ? "flex h-full w-full flex-col overflow-hidden bg-white dark:bg-[#051647]"
+        : `sticky top-4 relative z-30 hidden h-[calc(100vh-2rem)] compact:top-2 compact:h-[calc(100vh-1rem)] shrink-0 flex-col overflow-visible rounded-2xl border border-[#e2e6ee] bg-white shadow-sm transition-[width] duration-200 ease-out lg:flex dark:border-slate-800 dark:bg-[#051647] ${isCollapsed ? "w-20" : "w-56 xl:w-64"}`}
     >
       <div className="flex h-full flex-col text-[#47536a] dark:text-slate-300">
         {/* Header da logo — igual ao ecommerce */}
@@ -292,7 +241,7 @@ export function Sidebar({ collapsed }: { collapsed?: boolean }) {
 
         {/* Footer: perfil + ver site */}
         <div className={`border-t border-[#e2e6ee] p-4 dark:border-slate-800 ${isCollapsed ? "space-y-3" : "space-y-2"}`}>
-          <PresenceSelector collapsed={isCollapsed} />
+          {!mobile && <PresenceSelector collapsed={isCollapsed} />}
           <div ref={profileMenuRef} className="relative">
             {isProfileMenuOpen && (
               <div
