@@ -10,7 +10,8 @@ export async function GET() {
   try {
     const templates = (await approvedTemplates())
       .filter((template) => (!template.headerFormat || template.headerFormat === "TEXT") && !/\{\{\d+\}\}/.test(template.headerText ?? ""))
-      .map((template) => ({ name: template.name, language: template.language, category: template.category, body: template.body, params: templateParamCount(template.body) }));
+      .map((template) => ({ name: template.name, language: template.language, category: template.category, body: template.body, params: templateParamCount(template.body),
+        headerText: template.headerText || null, footer: template.footer || null, buttons: template.buttons.map((button) => button.text).filter(Boolean) }));
     return Response.json({ templates });
   } catch (error) {
     return billingErrorResponse(error, "templates");

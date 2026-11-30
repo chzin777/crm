@@ -6,7 +6,7 @@ import { storeNameForErpCode } from "@/lib/stores";
 import { listTemplates, sendTemplate, type WhatsAppTemplate } from "@/lib/meta-whatsapp";
 import { ownTemplates } from "@/lib/meta-sample-templates";
 import {
-  CALL_LABEL, checkBillingPhone, groupCustomers, nextBillingStatus, parseVariables, planCampaign, summarizePlan, templateParamCount, templateParams,
+  CALL_LABEL, checkBillingPhone, groupCustomers, nextBillingStatus, parseVariables, planCampaign, summarizePlan, templateParamCount, templateParams, variableValues,
   type BillingFilters, type CallLookup, type CallNumber, type CallRecord, type CustomerGroup, type PlannedDispatch, type Receivable, type StageRule, type TemplateVariable,
 } from "@/lib/billing/rules";
 
@@ -143,19 +143,21 @@ export async function saveStage(input: Record<string, unknown>, userId: string) 
 
 export type CampaignInput = { name: string; callNumber: CallNumber; filters: BillingFilters; allowSkip: boolean; templateName?: string; templateLanguage?: string; variables?: TemplateVariable[] };
 
-async function campaignSetup(input: CampaignInput) {
+async function campaignSetup(input: CampaignInput, audienceOnly = false) {
   const stage = (await getStages()).find((item) => item.callNumber === input.callNumber)!;
   const templateName = input.templateName || stage.templateName;
   const templateLanguage = input.templateLanguage || stage.templateLanguage;
   const variables = input.variables?.length ? input.variables : stage.variables;
+  const rule: StageRule = { callNumber: input.callNumber, daysOverdue: stage.daysOverdue, minIntervalDays: stage.minIntervalDays };
+  // Etapa "Público" do assistente: contagem e auditoria sem exigir o modelo (ele é escolhido na etapa seguinte).
+  if (audienceOnly) return { template: null, templateName: templateName ?? "", templateLanguage, variables, rule };
   if (!templateName) throw new BillingError(`Configure o modelo da ${CALL_LABEL[input.callNumber]} em Régua de Cobrança.`);
   const template = await checkTemplate(templateName, templateLanguage, variables);
-  const rule: StageRule = { callNumber: input.callNumber, daysOverdue: stage.daysOverdue, minIntervalDays: stage.minIntervalDays };
   return { template, templateName, templateLanguage, variables, rule };
 }
 
-async function buildPlan(input: CampaignInput, fresh = false) {
-  const setup = await campaignSetup(input);
+async function buildPlan(input: CampaignInput, fresh = false, audienceOnly = false) {
+  const setup = await campaignSetup(input, audienceOnly);
   const { groups } = await getCustomers(input.filters, { fresh });
   const blocked = await blockedPhones();
   const plan = planCampaign(groups, setup.rule, new Date(), { allowSkip: input.allowSkip, isFlagged: (phone) => blocked.invalid.has(phone) })
@@ -170,14 +172,14 @@ async function buildPlan(input: CampaignInput, fresh = false) {
   return { ...setup, plan, storeName };
 }
 
-export async function previewCampaign(input: CampaignInput) {
-  const { plan, template, variables, storeName, rule } = await buildPlan(input);
+export async function previewCampaign(input: CampaignInput, options: { audienceOnly?: boolean } = {}) {
+  const { plan, template, variables, storeName, rule } = await buildPlan(input, false, options.audienceOnly === true);
   const sampleItem = plan.find((item) => item.status === "eligible");
   return {
     summary: summarizePlan(plan),
     rule,
-    template: { name: template.name, language: template.language, body: template.body },
-    sample: sampleItem ? { name: sampleItem.group.name, params: templateParams(variables, sampleItem, storeName(sampleItem.group)) } : null,
+    template: template ? { name: template.name, language: template.language, body: template.body } : null,
+    sample: sampleItem ? { name: sampleItem.group.name, params: templateParams(variables, sampleItem, storeName(sampleItem.group)), values: variableValues(sampleItem, storeName(sampleItem.group)) } : null,
     rows: plan.slice(0, 200).map((item) => ({
       cpf: item.group.cpf, name: item.group.name, store: item.group.store, phone: item.phone, status: item.status, reason: item.reason,
       amount: item.status === "eligible" ? item.amount : item.group.amount, daysLate: item.daysLate, titles: item.titles.length || item.group.titles.length,

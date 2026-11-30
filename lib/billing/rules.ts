@@ -288,10 +288,10 @@ const titleCase = (value: string) => value.toLowerCase().replace(/(^|\s)(\p{L})/
 const brDate = (iso: string | null) => (iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}` : "-");
 export const brMoney = (value: number) => value.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 
-/** Valores das variáveis do modelo, na ordem configurada (Meta recusa variável vazia: sempre "-" no mínimo). */
-export function templateParams(variables: TemplateVariable[], item: Pick<PlannedDispatch, "group" | "titles" | "amount" | "oldestDue" | "daysLate">, storeName: string) {
+/** Valor de cada variável de cobrança para um cliente (prévia ao vivo na tela e envio). */
+export function variableValues(item: Pick<PlannedDispatch, "group" | "titles" | "amount" | "oldestDue" | "daysLate">, storeName: string): Record<TemplateVariable, string> {
   const full = titleCase(item.group.name || "Cliente");
-  const values: Record<TemplateVariable, string> = {
+  return {
     nome: full.split(" ")[0] || "Cliente",
     nome_completo: full,
     loja: storeName || "Óticas Brasil",
@@ -301,6 +301,11 @@ export function templateParams(variables: TemplateVariable[], item: Pick<Planned
     referencia: item.titles.map((title) => `${title.number}${title.installment ? `/${title.installment}` : ""}`).join(", ").slice(0, 120) || "-",
     parcelas: String(item.titles.length),
   };
+}
+
+/** Valores das variáveis do modelo, na ordem configurada (Meta recusa variável vazia: sempre "-" no mínimo). */
+export function templateParams(variables: TemplateVariable[], item: Pick<PlannedDispatch, "group" | "titles" | "amount" | "oldestDue" | "daysLate">, storeName: string) {
+  const values = variableValues(item, storeName);
   return variables.map((key) => values[key] || "-");
 }
 

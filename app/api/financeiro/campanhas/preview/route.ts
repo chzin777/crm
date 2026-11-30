@@ -8,7 +8,7 @@ export async function POST(request: Request) {
   if (guard.response) return guard.response;
   try {
     const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
-    return Response.json(await previewCampaign(parseCampaignInput(body)));
+    return Response.json(await previewCampaign(parseCampaignInput(body), { audienceOnly: body.audienceOnly === true }));
   } catch (error) {
     return billingErrorResponse(error, "preview");
   }
