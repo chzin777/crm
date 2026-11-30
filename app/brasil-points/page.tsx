@@ -23,7 +23,9 @@ export default function BrasilPointsPage() {
             <p className="mt-0.5 text-sm text-slate-500 dark:text-slate-400">Pontos por vendas faturadas no VMSet, WhatsApp e NPS; estorno automático em devolução ou cancelamento; prêmios resgatados pelo app.</p>
           </div>
         </div>
-        <SegmentedControl<Tab> label="Seção" value={tab} onChange={setTab} options={[{ value: "ranking", label: "Ranking & Extrato" }, { value: "regras", label: "Critérios & Regras" }, { value: "premios", label: "Premiações & Resgates" }]} />
+        <div className="max-w-full shrink-0 overflow-x-auto">
+          <SegmentedControl<Tab> label="Seção" value={tab} onChange={setTab} options={[{ value: "ranking", label: "Ranking & Extrato" }, { value: "regras", label: "Critérios & Regras" }, { value: "premios", label: "Premiações & Resgates" }]} />
+        </div>
       </header>
       {tab === "ranking" ? <RankingTab /> : tab === "regras" ? <RulesTab /> : <RewardsTab />}
     </main>
