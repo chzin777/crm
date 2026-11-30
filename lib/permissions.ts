@@ -21,6 +21,7 @@ export const MODULES = [
   { key: "filas", label: "Filas de Atendimento", href: "/filas", group: "Vendas" },
   { key: "respostas", label: "Respostas Rápidas", href: "/respostas-rapidas", group: "Vendas" },
   { key: "metricas", label: "Métricas de Atendimento", href: "/metricas-atendimento", group: "Vendas" },
+  { key: "atendentes", label: "Desempenho de Atendentes", href: "/atendentes", group: "Vendas" },
   { key: "configuracoes", label: "Configurações", href: "/configuracoes", group: "Geral" },
   { key: "ia", label: "Inteligência Artificial", href: "/ia", group: "Geral" },
 ] as const;
@@ -71,11 +72,12 @@ export function canAccessModule(key: ModuleKey | null, modules: Partial<ModuleAc
   if (key === "premiacoes") return modules?.metas === true || modules?.lojas === true || modules?.usuarios === true;
   // Brasil Points: mesma gestão das metas de vendedores.
   if (key === "brasil_points") return modules?.metas === true || modules?.usuarios === true;
+  // Desempenho de atendentes: gestão (métricas) audita a equipe; quem atende vê só o próprio (isolado no servidor).
+  if (key === "atendentes") return modules?.metricas === true || modules?.chat === true;
   return key === "campanhas" && modules?.disparos === true;
 }
 
 export function moduleForPath(pathname: string): ModuleKey | null {
-  if (pathname === "/atendentes" || pathname.startsWith("/atendentes/")) return "metricas";
   const match = MODULES.find((module) => (module.href === "/" ? pathname === "/" : pathname === module.href || pathname.startsWith(`${module.href}/`)));
   return match?.key ?? null;
 }

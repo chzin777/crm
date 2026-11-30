@@ -4,7 +4,7 @@ import { readAttendanceSettings } from "@/lib/attendants/service";
 import { prisma } from "@/lib/prisma";
 
 export async function GET() {
-  const guard = await requireModule("metricas");
+  const guard = await requireModule("atendentes", "metricas", "chat");
   if (guard.response) return guard.response;
   try {
     return Response.json({ settings: await readAttendanceSettings() }, { headers: { "Cache-Control": "private, no-store" } });
@@ -15,7 +15,7 @@ export async function GET() {
 }
 
 export async function PATCH(request: Request) {
-  const guard = await requireModule("metricas");
+  const guard = await requireModule("atendentes", "metricas", "chat");
   if (guard.response) return guard.response;
   if (!(await canManageAttendanceAttributions(guard.user.id))) {
     return Response.json({ error: "Apenas gestores podem alterar as regras de apuração." }, { status: 403 });

@@ -1,24 +1,21 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { Bar, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import {
-  BadgeCheck,
-  CalendarDays,
-  Check,
-  Clock3,
-  Coins,
-  LoaderCircle,
-  RefreshCw,
-  Store,
-  Users,
-  X,
+  Activity, BadgeCheck, CalendarDays, Check, ChevronRight, CircleDollarSign, Coins, Flag, Gauge, Handshake, LoaderCircle, MessageCircleHeart,
+  Percent, Receipt, Search, Settings2, ShieldAlert, Store, Target, Trophy, Users, X,
 } from "lucide-react";
 import { EntityDialog } from "@/components/EntityDialog";
-import { attendantKpis } from "@/lib/attendants/attribution";
+import { ChartTooltip, DateRange, EmptyState, FilterSelect, KpiCard, Pagination, PanelHeader, RefreshButton, SegmentedControl, cardClass, chartTheme } from "@/components/dashboard/DashboardKit";
+import { useCrmTheme } from "@/hooks/useCrmTheme";
+import { remainingLabel, type GoalStatus, type ItemCategory } from "@/lib/attendants/performance";
 
+type RewardRule = { mode: "sale" | "percentage"; value: number };
 type Settings = { attributionWindowDays: 7 | 15; commissionMode: "sale" | "percentage"; commissionValue: number };
-type AttendanceRow = {
+type Item = {
   id: string;
+  category: ItemCategory;
   conversationId: string;
   saleKey: string | null;
   customerName: string;
@@ -33,7 +30,7 @@ type AttendanceRow = {
   store: string | null;
   seller: string | null;
   netAmount: number | null;
-  windowDays: number;
+  reward: number | null;
   aiStatus: string;
   aiQualified: boolean | null;
   aiConfidence: number | null;
@@ -41,26 +38,56 @@ type AttendanceRow = {
   targetStore: string | null;
   manualDecision: boolean | null;
   reviewNote: string | null;
-  reviewedAt: string | null;
-  eligible: boolean;
 };
-type DashboardPayload = {
-  period: { from: string; to: string };
+type Goal = {
+  month: string;
+  salesTarget: number | null;
+  revenueTarget: number | null;
+  validSales: number;
+  revenue: number;
+  percent: number | null;
+  salesPercent: number | null;
+  revenuePercent: number | null;
+  salesRemaining: number | null;
+  revenueRemaining: number | null;
+  businessDaysLeft: number;
+  businessDaysElapsed: number;
+  currentSalesPerDay: number;
+  requiredSalesPerDay: number | null;
+  currentRevenuePerDay: number;
+  requiredRevenuePerDay: number | null;
+  reward: number;
+  status: GoalStatus;
+  rule: RewardRule | null;
+};
+type Payload = {
+  view: "manager" | "attendant";
+  me: { id: string; name: string };
+  scope: { attendantId: string | null; attendantName: string | null };
+  period: { from: string; to: string; today: string };
   settings: Settings;
-  kpis: { qualifiedAttendances: number; validSales: number; revenue: number; conversionRate: number | null; averageTicket: number | null; commissionForecast: number };
-  attendants: string[];
-  stores: string[];
   canReview: boolean;
-  data: AttendanceRow[];
+  attendants: { id: string; name: string }[];
+  stores: string[];
+  kpis: {
+    qualifiedAttendances: number; validSales: number; revenue: number; conversionRate: number | null; averageTicket: number | null; commissionForecast: number;
+    negotiation: { total: number; awaitingPurchase: number; analyzing: number };
+    nps: { responses: number; average: number | null; promotersPercent: number | null; nps: number | null };
+  };
+  goal: Goal;
+  goalInput: { salesTarget: number | null; revenueTarget: number | null; reward: RewardRule | null } | null;
+  evolution: { day: string; attendances: number; sales: number; revenue: number }[];
+  ranking: { store: string; sales: number; revenue: number }[];
+  items: Item[];
 };
 type Detail = {
   id: string;
+  saleKey: string | null;
   customerName: string;
   phone: string;
   orderNumber: string | null;
   invoiceNumber: string | null;
   attendanceAt: string;
-  orderDate: string | null;
   saleDate: string | null;
   store: string | null;
   seller: string | null;
@@ -73,165 +100,130 @@ type Detail = {
   manualDecision: boolean | null;
   reviewNote: string | null;
   messages: { id: string; author: string; attendant: boolean; authorName: string | null; text: string; transcription: string | null; hasAttachment: boolean; createdAt: string }[];
-  orderLines: { type: string | null; productCode: string | null; description: string | null; brand: string | null; category: string | null; quantity: number | null; amount: number | null; discount: number | null; invoiceNumber: string | null }[];
+  orderLines: { type: string | null; productCode: string | null; description: string | null; brand: string | null; category: string | null; quantity: number | null; amount: number | null }[];
 };
 
 type RangePreset = "today" | "week" | "month" | "custom";
-type AuditFilter = "all" | "approved" | "superficial" | "pending";
+type Tab = "sales" | "negotiation" | "audit";
 
+const PAGE_SIZE = 12;
 const brToday = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(new Date());
-const shiftDay = (day: string, count: number) => {
-  const date = new Date(`${day}T12:00:00.000Z`);
-  date.setUTCDate(date.getUTCDate() + count);
-  return date.toISOString().slice(0, 10);
-};
+const shiftDay = (day: string, count: number) => new Date(Date.parse(`${day}T12:00:00Z`) + count * 86_400_000).toISOString().slice(0, 10);
 const monthStart = (day: string) => `${day.slice(0, 7)}-01`;
-const initialRange = () => {
-  const today = brToday();
-  return { from: monthStart(today), to: today };
-};
-const money = (value: number | null | undefined) => value === null || value === undefined
-  ? "—"
-  : new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(value);
-const dayLabel = (value: string | null) => value
-  ? new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric", timeZone: "UTC" }).format(new Date(`${value.slice(0, 10)}T12:00:00Z`))
-  : "—";
-const dateTimeLabel = (value: string) => new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short", timeZone: "America/Sao_Paulo" }).format(new Date(value));
-
-function daysUntilSale(attendanceAt: string, saleDate: string | null) {
-  if (!saleDate) return "—";
-  const attendedDay = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(new Date(attendanceAt));
-  const days = (Date.parse(`${saleDate}T00:00:00Z`) - Date.parse(`${attendedDay}T00:00:00Z`)) / 86_400_000;
-  return `${Math.max(0, Math.round(days))} ${Math.round(days) === 1 ? "dia" : "dias"}`;
-}
-
-function verdictLabel(row: Pick<AttendanceRow, "aiStatus" | "aiQualified" | "manualDecision">) {
-  if (row.manualDecision === true) return "Aprovada manualmente";
-  if (row.manualDecision === false) return "Reprovada manualmente";
-  if (row.aiStatus === "processing" || row.aiStatus === "pending") return "Pendente";
-  if (row.aiStatus === "failed") return "Falha na análise";
-  return row.aiQualified ? "Atendimento validado" : "Interação superficial";
-}
-
-function verdictClass(row: Pick<AttendanceRow, "aiStatus" | "aiQualified" | "manualDecision">) {
-  if (row.manualDecision === true || (row.manualDecision === null && row.aiStatus === "completed" && row.aiQualified)) {
-    return "border-[#C4D600]/60 bg-[#C4D600]/15 text-[#051647] dark:text-[#eaf28b]";
-  }
-  if (row.aiStatus === "pending" || row.aiStatus === "processing") return "border-slate-200 bg-slate-100 text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300";
-  return "border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-900 dark:bg-rose-950/30 dark:text-rose-300";
-}
+const money = (value: number | null | undefined) => (value === null || value === undefined ? "—" : new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(value));
+const decimal = (value: number, digits = 1) => value.toLocaleString("pt-BR", { minimumFractionDigits: 0, maximumFractionDigits: digits });
+const shortDay = (day: string | null) => (day ? `${day.slice(8, 10)}/${day.slice(5, 7)}` : "—");
+const dateTime = (value: string) => new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short", timeZone: "America/Sao_Paulo" }).format(new Date(value));
+const monthName = (month: string) => new Intl.DateTimeFormat("pt-BR", { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(`${month}-15T12:00:00Z`));
+const ruleLabel = (rule: RewardRule | null) => (!rule ? "regra de cada atendente" : rule.mode === "sale" ? `${money(rule.value)} por venda validada` : `${decimal(rule.value, 2)}% do faturamento validado`);
 
 function presetRange(preset: RangePreset) {
   const today = brToday();
   if (preset === "today") return { from: today, to: today };
   if (preset === "week") {
     const weekday = new Date(`${today}T12:00:00Z`).getUTCDay();
-    const mondayOffset = weekday === 0 ? -6 : 1 - weekday;
-    return { from: shiftDay(today, mondayOffset), to: today };
+    return { from: shiftDay(today, weekday === 0 ? -6 : 1 - weekday), to: today };
   }
   return { from: monthStart(today), to: today };
 }
 
+const STATUS: Record<GoalStatus, { label: string; className: string }> = {
+  achieved: { label: "Meta batida", className: "bg-[#C4D600] text-[#051647]" },
+  on_track: { label: "No ritmo", className: "bg-emerald-500/15 text-emerald-700 ring-1 ring-emerald-500/30 dark:text-emerald-300" },
+  behind: { label: "Abaixo do ritmo", className: "bg-[#F7915E]/15 text-[#c2551f] ring-1 ring-[#F7915E]/40 dark:text-[#F7915E]" },
+  no_goal: { label: "Sem meta", className: "bg-slate-500/10 text-slate-600 ring-1 ring-slate-500/20 dark:text-slate-300" },
+};
+
+function verdict(item: Pick<Item, "aiStatus" | "aiQualified" | "manualDecision">) {
+  if (item.manualDecision === true) return { label: "Aprovado pelo gestor", tone: "ok" as const };
+  if (item.manualDecision === false) return { label: "Reprovado pelo gestor", tone: "bad" as const };
+  if (item.aiStatus === "pending" || item.aiStatus === "processing") return { label: "IA analisando", tone: "wait" as const };
+  if (item.aiStatus === "failed") return { label: "Falha na análise", tone: "bad" as const };
+  return item.aiQualified ? { label: "Validado pela IA", tone: "ok" as const } : { label: "Interação superficial", tone: "bad" as const };
+}
+const VERDICT_CLASS = {
+  ok: "bg-[#C4D600]/20 text-[#051647] ring-[#C4D600]/50 dark:text-[#eaf28b]",
+  wait: "bg-slate-500/10 text-slate-600 ring-slate-500/20 dark:text-slate-300",
+  bad: "bg-rose-500/10 text-rose-700 ring-rose-500/20 dark:text-rose-300",
+};
+
 export function AttendantDashboard() {
-  const initial = initialRange();
-  const [range, setRange] = useState(initial);
+  const { isDark } = useCrmTheme();
   const [preset, setPreset] = useState<RangePreset>("month");
-  const [dashboard, setDashboard] = useState<DashboardPayload | null>(null);
+  const [range, setRange] = useState(() => presetRange("month"));
+  const [attendantId, setAttendantId] = useState("");
+  const [store, setStore] = useState("");
+  const [data, setData] = useState<Payload | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-  const [attendant, setAttendant] = useState("all");
-  const [store, setStore] = useState("all");
-  const [auditFilter, setAuditFilter] = useState<AuditFilter>("all");
+  const [tab, setTab] = useState<Tab>("sales");
+  const [search, setSearch] = useState("");
+  const [page, setPage] = useState(1);
   const [detail, setDetail] = useState<Detail | null>(null);
-  const [detailLoading, setDetailLoading] = useState(false);
+  const [opening, setOpening] = useState<string | null>(null);
   const [reviewNote, setReviewNote] = useState("");
   const [savingReview, setSavingReview] = useState(false);
   const [syncing, setSyncing] = useState(false);
-  const [savingSettings, setSavingSettings] = useState(false);
-  const [windowDays, setWindowDays] = useState<7 | 15>(7);
-  const [commissionMode, setCommissionMode] = useState<"sale" | "percentage">("sale");
-  const [commissionValue, setCommissionValue] = useState("0");
+  const [goalOpen, setGoalOpen] = useState(false);
+  const [rulesOpen, setRulesOpen] = useState(false);
 
-  const loadData = useCallback(async (quiet = false) => {
+  const load = useCallback(async (quiet = false) => {
     if (!quiet) setLoading(true);
     try {
       const query = new URLSearchParams({ from: range.from, to: range.to });
+      if (attendantId) query.set("attendantId", attendantId);
+      if (store) query.set("store", store);
       const response = await fetch(`/api/atendentes?${query}`, { cache: "no-store" });
-      const payload = await response.json() as DashboardPayload | { error?: string };
-      if (!response.ok || !("data" in payload)) throw new Error("error" in payload ? payload.error : "Não foi possível carregar o painel.");
-      setDashboard(payload);
-      if (!quiet) {
-        setWindowDays(payload.settings.attributionWindowDays);
-        setCommissionMode(payload.settings.commissionMode);
-        setCommissionValue(String(payload.settings.commissionValue));
-      }
+      const payload = await response.json() as Payload | { error?: string };
+      if (!response.ok || !("items" in payload)) throw new Error("error" in payload && payload.error ? payload.error : "Não foi possível carregar o painel.");
+      setData(payload);
       setError("");
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Não foi possível carregar o painel.");
     } finally {
       if (!quiet) setLoading(false);
     }
-  }, [range.from, range.to]);
+  }, [range.from, range.to, attendantId, store]);
 
   useEffect(() => {
-    const initialLoad = window.setTimeout(() => void loadData(), 0);
-    const timer = window.setInterval(() => void loadData(true), 15_000);
-    return () => {
-      window.clearTimeout(initialLoad);
-      window.clearInterval(timer);
+    const first = window.setTimeout(() => void load(), 0);
+    const timer = window.setInterval(() => void load(true), 60_000);
+    return () => { window.clearTimeout(first); window.clearInterval(timer); };
+  }, [load]);
+
+  const manager = data?.view === "manager";
+  const tabs = useMemo(() => {
+    const items = data?.items ?? [];
+    return {
+      sales: items.filter((item) => item.category === "confirmed" || item.category === "validating"),
+      negotiation: items.filter((item) => item.category === "negotiation"),
+      audit: items.filter((item) => item.category === "discarded"),
     };
-  }, [loadData]);
+  }, [data]);
+  const visible = useMemo(() => {
+    const term = search.trim().toLocaleLowerCase("pt-BR");
+    return term ? tabs[tab].filter((item) => [item.customerName, item.attendantName, item.store, item.seller, item.orderNumber].some((value) => value?.toLocaleLowerCase("pt-BR").includes(term))) : tabs[tab];
+  }, [tabs, tab, search]);
+  const paged = visible.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
 
-  const sales = useMemo(() => (dashboard?.data ?? []).filter((row) => row.saleKey !== null), [dashboard]);
-  const attendantSales = useMemo(
-    () => sales.filter((row) => (attendant === "all" || row.attendantName === attendant) && (store === "all" || row.store === store)),
-    [sales, attendant, store],
-  );
-  const filteredSales = useMemo(() => attendantSales.filter((row) => {
-    if (auditFilter === "approved") return row.aiStatus === "completed" && row.aiQualified === true && row.manualDecision === null;
-    if (auditFilter === "superficial") return row.aiStatus === "completed" && row.aiQualified === false && row.manualDecision === null;
-    if (auditFilter === "pending") return row.aiStatus === "pending" || row.aiStatus === "processing" || row.aiStatus === "failed";
-    return true;
-  }), [attendantSales, auditFilter]);
-  const metricRows = useMemo(() => {
-    const visibleConversations = store === "all" ? null : new Set(attendantSales.map((row) => row.conversationId));
-    const markers = (dashboard?.data ?? []).filter((row) =>
-      row.saleKey === null &&
-      (attendant === "all" || row.attendantName === attendant) &&
-      (!visibleConversations || visibleConversations.has(row.conversationId)),
-    );
-    return [...markers, ...attendantSales];
-  }, [dashboard, attendantSales, attendant, store]);
-  const kpis = dashboard
-    ? attendantKpis(metricRows.map((row) => ({
-      conversationId: row.conversationId,
-      saleKey: row.saleKey,
-      aiStatus: row.aiStatus,
-      aiQualified: row.aiQualified,
-      manualDecision: row.manualDecision,
-      netAmount: row.netAmount,
-    })), { mode: commissionMode, value: Number(commissionValue) || 0 })
-    : null;
-
-  function choosePreset(value: RangePreset) {
+  const choosePreset = (value: RangePreset) => {
     setPreset(value);
     if (value !== "custom") setRange(presetRange(value));
-  }
+    setPage(1);
+  };
 
-  async function openDetail(row: AttendanceRow) {
-    if (!dashboard?.canReview || !row.saleKey) return;
-    setDetail(null);
+  async function openDetail(item: Item) {
+    setOpening(item.id);
     setReviewNote("");
-    setDetailLoading(true);
     try {
-      const response = await fetch(`/api/atendentes/${row.id}`, { cache: "no-store" });
+      const response = await fetch(`/api/atendentes/${item.id}`, { cache: "no-store" });
       const payload = await response.json() as { data?: Detail; error?: string };
-      if (!response.ok || !payload.data) throw new Error(payload.error ?? "Não foi possível abrir a auditoria.");
+      if (!response.ok || !payload.data) throw new Error(payload.error ?? "Não foi possível abrir os detalhes.");
       setDetail(payload.data);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Não foi possível abrir a auditoria.");
+      setError(reason instanceof Error ? reason.message : "Não foi possível abrir os detalhes.");
     } finally {
-      setDetailLoading(false);
+      setOpening(null);
     }
   }
 
@@ -239,19 +231,12 @@ export function AttendantDashboard() {
     if (!detail) return;
     setSavingReview(true);
     try {
-      const response = await fetch(`/api/atendentes/${detail.id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ approved, note: reviewNote }),
-      });
+      const response = await fetch(`/api/atendentes/${detail.id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ approved, note: reviewNote }) });
       const payload = await response.json() as { error?: string };
       if (!response.ok) throw new Error(payload.error ?? "Não foi possível salvar a revisão.");
-      await loadData(true);
-      const refreshed = await fetch(`/api/atendentes/${detail.id}`, { cache: "no-store" });
-      const refreshedPayload = await refreshed.json() as { data?: Detail; error?: string };
-      if (!refreshed.ok || !refreshedPayload.data) throw new Error(refreshedPayload.error ?? "A revisão foi salva, mas não foi possível atualizar a auditoria.");
-      setDetail(refreshedPayload.data);
+      setDetail({ ...detail, manualDecision: approved, reviewNote: reviewNote.trim() || null });
       setReviewNote("");
+      await load(true);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Não foi possível salvar a revisão.");
     } finally {
@@ -262,14 +247,10 @@ export function AttendantDashboard() {
   async function refreshAttributions() {
     setSyncing(true);
     try {
-      const response = await fetch("/api/atendentes", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(range),
-      });
+      const response = await fetch("/api/atendentes", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(range) });
       const payload = await response.json() as { error?: string };
       if (!response.ok) throw new Error(payload.error ?? "Não foi possível atualizar as atribuições.");
-      await loadData(true);
+      await load(true);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Não foi possível atualizar as atribuições.");
     } finally {
@@ -277,200 +258,441 @@ export function AttendantDashboard() {
     }
   }
 
-  async function saveSettings() {
-    const parsedValue = Number(commissionValue);
-    if (!Number.isFinite(parsedValue) || parsedValue < 0 || (commissionMode === "percentage" && parsedValue > 100)) {
-      setError("Informe uma regra de premiação válida.");
-      return;
-    }
-    setSavingSettings(true);
-    try {
-      const response = await fetch("/api/atendentes/settings", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ attributionWindowDays: windowDays, commissionMode, commissionValue: parsedValue }),
-      });
-      const payload = await response.json() as { error?: string };
-      if (!response.ok) throw new Error(payload.error ?? "Não foi possível salvar as regras.");
-      await refreshAttributions();
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Não foi possível salvar as regras.");
-    } finally {
-      setSavingSettings(false);
-    }
-  }
+  const title = !data ? "Desempenho de Atendentes" : manager ? "Performance & Auditoria de Atendentes" : "Meu Desempenho & Metas";
+  const subtitle = !data ? "" : manager
+    ? `${data.scope.attendantName ?? "Todos os atendentes"} · vendas do VMSET originadas no WhatsApp, metas e auditoria da IA`
+    : `Olá, ${data.me.name.split(" ")[0]} · suas vendas, metas e premiação do mês`;
+  const kpis = data?.kpis;
 
   return (
-    <main className="min-w-0 space-y-5 px-3 pb-10 pt-4 md:px-6 md:pt-6">
+    <main className="w-full min-w-0 space-y-5 px-3 pb-24 pt-4 md:px-6 md:pt-6">
       <header className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#F7915E]">Gestão · WhatsApp + VMSET</p>
-          <h1 className="mt-1 text-2xl font-bold tracking-tight text-[#051647] dark:text-white">Desempenho de Atendentes</h1>
-          <p className="mt-1 max-w-3xl text-sm text-slate-500 dark:text-slate-400">Audite atendimentos humanos e vendas faturadas atribuídas, com validação por IA e revisão do gestor.</p>
+        <div className="min-w-0">
+          <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#F7915E]">Atendimento · WhatsApp + VMSet</p>
+          <h1 className="text-2xl font-bold tracking-tight text-[#051647] dark:text-white">{title}</h1>
+          {subtitle && <p className="mt-0.5 text-sm text-slate-500 dark:text-slate-400">{subtitle}</p>}
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {dashboard?.canReview && (
-            <button type="button" onClick={refreshAttributions} disabled={syncing} className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-[#051647] hover:bg-slate-50 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-900 dark:text-white cursor-pointer hover:cursor-pointer">
-              {syncing ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
-              Atualizar atribuições
+        {manager && (
+          <div className="flex flex-wrap items-center gap-2">
+            <button type="button" onClick={() => setRulesOpen(true)} className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-sm font-semibold text-[#051647] transition-colors hover:bg-slate-50 dark:border-white/10 dark:bg-white/5 dark:text-white dark:hover:bg-white/10">
+              <Settings2 className="h-4 w-4" /> Regras
             </button>
-          )}
-        </div>
+            <button type="button" onClick={() => setGoalOpen(true)} className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-xl bg-[#051647] px-4 text-sm font-semibold text-white transition-colors hover:bg-[#002187] dark:bg-[#C4D600] dark:text-[#051647] dark:hover:bg-[#d4e33a]">
+              <Target className="h-4 w-4" /> Configurar Meta
+            </button>
+          </div>
+        )}
       </header>
 
-      {error && <div role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700 dark:border-rose-900 dark:bg-rose-950/30 dark:text-rose-300">{error}</div>}
+      <div className="flex flex-wrap items-center gap-2">
+        <SegmentedControl<RangePreset> label="Período" value={preset} onChange={choosePreset} options={[{ value: "today", label: "Hoje" }, { value: "week", label: "Esta semana" }, { value: "month", label: "Este mês" }, { value: "custom", label: "Personalizado" }]} />
+        {preset === "custom" && <DateRange start={range.from} end={range.to} max={brToday()} onChange={({ start, end }) => { setRange({ from: start, to: end }); setPage(1); }} />}
+        <FilterSelect icon={Store} label="Loja de destino" allLabel="Todas as lojas" value={store} onChange={(value) => { setStore(value); setPage(1); }} options={(data?.stores ?? []).map((code) => ({ value: code, label: `Loja ${code}` }))} />
+        {manager && <FilterSelect icon={Users} label="Atendente" allLabel="Todos os atendentes" value={attendantId} onChange={(value) => { setAttendantId(value); setPage(1); }} options={(data?.attendants ?? []).map((item) => ({ value: item.id, label: item.name }))} />}
+        <RefreshButton loading={loading || syncing} onClick={() => (manager ? void refreshAttributions() : void load())} />
+      </div>
 
-      <section className="rounded-xl border border-slate-200 bg-white p-3 shadow-sm dark:border-slate-800 dark:bg-[#07194f] md:p-4">
-        <div className="flex flex-wrap items-end gap-3">
-          <label className="min-w-[170px]">
-            <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-slate-500">Período</span>
-            <select value={preset} onChange={(event) => choosePreset(event.target.value as RangePreset)} className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-700 outline-none focus:border-[#002187] dark:border-slate-700 dark:bg-slate-900 dark:text-white">
-              <option value="today">Hoje</option><option value="week">Esta semana</option><option value="month">Este mês</option><option value="custom">Personalizado</option>
-            </select>
-          </label>
-          {preset === "custom" && (
-            <>
-              <label><span className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-slate-500">De</span><input type="date" value={range.from} onChange={(event) => setRange((current) => ({ ...current, from: event.target.value }))} className="h-10 rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-700 outline-none focus:border-[#002187] dark:border-slate-700 dark:bg-slate-900 dark:text-white" /></label>
-              <label><span className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-slate-500">Até</span><input type="date" value={range.to} onChange={(event) => setRange((current) => ({ ...current, to: event.target.value }))} className="h-10 rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-700 outline-none focus:border-[#002187] dark:border-slate-700 dark:bg-slate-900 dark:text-white" /></label>
-            </>
-          )}
-          <label className="min-w-[190px]">
-            <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-slate-500">Atendente</span>
-            <select value={attendant} onChange={(event) => setAttendant(event.target.value)} className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-700 outline-none focus:border-[#002187] dark:border-slate-700 dark:bg-slate-900 dark:text-white">
-              <option value="all">Todos</option>{dashboard?.attendants.map((name) => <option key={name} value={name}>{name}</option>)}
-            </select>
-          </label>
-          <label className="min-w-[170px]">
-            <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-slate-500">Loja de fechamento</span>
-            <select value={store} onChange={(event) => setStore(event.target.value)} className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-700 outline-none focus:border-[#002187] dark:border-slate-700 dark:bg-slate-900 dark:text-white">
-              <option value="all">Todas</option>{dashboard?.stores.map((code) => <option key={code} value={code}>Loja {code}</option>)}
-            </select>
-          </label>
-          <label className="min-w-[220px]">
-            <span className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-slate-500">Auditoria IA</span>
-            <select value={auditFilter} onChange={(event) => setAuditFilter(event.target.value as AuditFilter)} className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-700 outline-none focus:border-[#002187] dark:border-slate-700 dark:bg-slate-900 dark:text-white">
-              <option value="all">Todas</option><option value="approved">Aprovadas pela IA</option><option value="superficial">Descartadas / superficiais</option><option value="pending">Pendentes</option>
-            </select>
-          </label>
-          {loading && <LoaderCircle className="mb-2 h-4 w-4 animate-spin text-[#002187]" aria-label="Carregando" />}
-        </div>
-      </section>
+      {error && <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700 dark:border-rose-900 dark:bg-rose-950/30 dark:text-rose-300">{error}</div>}
 
-      {dashboard?.canReview && (
-        <section className="flex flex-wrap items-end gap-3 rounded-xl border border-slate-200 bg-white p-3 shadow-sm dark:border-slate-800 dark:bg-[#07194f] md:p-4">
-          <div className="mr-auto min-w-[180px]">
-            <p className="text-sm font-bold text-[#051647] dark:text-white">Regra de atribuição e premiação</p>
-            <p className="mt-0.5 text-xs text-slate-500">A previsão usa apenas vendas elegíveis.</p>
-          </div>
-          <label><span className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-slate-500">Janela</span><select value={windowDays} onChange={(event) => setWindowDays(Number(event.target.value) as 7 | 15)} className="h-10 rounded-lg border border-slate-200 bg-white px-3 text-sm dark:border-slate-700 dark:bg-slate-900 dark:text-white"><option value={7}>7 dias</option><option value={15}>15 dias</option></select></label>
-          <label><span className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-slate-500">Premiação</span><select value={commissionMode} onChange={(event) => setCommissionMode(event.target.value as "sale" | "percentage")} className="h-10 rounded-lg border border-slate-200 bg-white px-3 text-sm dark:border-slate-700 dark:bg-slate-900 dark:text-white"><option value="sale">Valor por venda válida</option><option value="percentage">Percentual do faturamento</option></select></label>
-          <label><span className="mb-1 block text-[11px] font-semibold uppercase tracking-wide text-slate-500">{commissionMode === "sale" ? "R$ por venda" : "Comissão %"}</span><input type="number" min="0" max={commissionMode === "percentage" ? "100" : undefined} step="0.01" value={commissionValue} onChange={(event) => setCommissionValue(event.target.value)} className="h-10 w-36 rounded-lg border border-slate-200 bg-white px-3 text-sm dark:border-slate-700 dark:bg-slate-900 dark:text-white" /></label>
-          <button type="button" onClick={saveSettings} disabled={savingSettings || syncing} className="inline-flex h-10 items-center gap-2 rounded-lg bg-[#051647] px-4 text-sm font-semibold text-white hover:bg-[#002187] disabled:opacity-60 dark:bg-[#C4D600] dark:text-[#051647] cursor-pointer hover:cursor-pointer">
-            {savingSettings ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}Salvar regra
-          </button>
-        </section>
-      )}
+      {!data && loading ? (
+        <div className="flex h-64 items-center justify-center"><LoaderCircle className="h-6 w-6 animate-spin text-[#002187] dark:text-[#C4D600]" aria-label="Carregando" /></div>
+      ) : data && kpis ? (
+        <>
+          <GoalHero goal={data.goal} manager={manager} scopeName={data.scope.attendantName} onConfigure={manager ? () => setGoalOpen(true) : undefined} />
 
-      <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
-        <KpiCard icon={Users} title="Atendimentos qualificados" value={kpis?.qualifiedAttendances.toLocaleString("pt-BR") ?? "—"} detail="Conversas conduzidas por atendente" />
-        <KpiCard icon={BadgeCheck} title="Vendas válidas" value={kpis?.validSales.toLocaleString("pt-BR") ?? "—"} detail={money(kpis?.revenue)} />
-        <KpiCard icon={CalendarDays} title="Conversão real" value={kpis?.conversionRate === null || kpis?.conversionRate === undefined ? "—" : `${kpis.conversionRate.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%`} detail="Conversas qualificadas com venda válida" />
-        <KpiCard icon={Store} title="Ticket médio" value={money(kpis?.averageTicket)} detail="Por venda elegível" />
-        <KpiCard icon={Coins} title="Previsão de premiação" value={money(kpis?.commissionForecast)} detail={commissionMode === "sale" ? `${money(Number(commissionValue) || 0)} por venda válida` : `${commissionValue || 0}% do faturamento`} />
-      </section>
+          <section className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+            <KpiCard icon={BadgeCheck} tone="emerald" label="Vendas geradas" value={kpis.validSales.toLocaleString("pt-BR")} hint="Vendas validadas no VMSet originadas nos atendimentos" meta={<span className="tabular-nums">{money(kpis.revenue)} líquido</span>} />
+            <KpiCard icon={Users} tone="indigo" label="Atendimentos qualificados" value={kpis.qualifiedAttendances.toLocaleString("pt-BR")} hint="Conversas com atendimento real" meta={<span className="tabular-nums">{kpis.negotiation.awaitingPurchase} aguardando compra · {kpis.negotiation.analyzing} em análise</span>} />
+            <KpiCard icon={Percent} tone="violet" label="Conversão real" value={kpis.conversionRate === null ? "—" : `${decimal(kpis.conversionRate)}%`} hint="Atendimentos qualificados que viraram venda no VMSet" meta="qualificados que compraram" />
+            <KpiCard icon={Receipt} tone="sky" label="Ticket médio" value={money(kpis.averageTicket)} hint="Valor médio por venda originada no atendimento" meta="por venda validada" />
+            <KpiCard icon={MessageCircleHeart} tone="amber" label="NPS do atendimento" value={kpis.nps.average === null ? "—" : decimal(kpis.nps.average)} hint="Nota média (0 a 10) das pesquisas respondidas no período" meta={kpis.nps.responses ? <span className="tabular-nums">{decimal(kpis.nps.promotersPercent ?? 0)}% promotores · {kpis.nps.responses} {kpis.nps.responses === 1 ? "resposta" : "respostas"}</span> : "sem respostas no período"} />
+          </section>
 
-      <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-[#07194f]">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-4 py-3 dark:border-slate-800">
-          <div><h2 className="text-sm font-bold text-[#051647] dark:text-white">Vendas atribuídas</h2><p className="text-xs text-slate-500">{filteredSales.length} registros no período · selecione uma linha para auditar</p></div>
-          <div className="inline-flex items-center gap-1 text-xs text-slate-500"><Clock3 className="h-3.5 w-3.5" /> Atualização automática a cada minuto</div>
-        </div>
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[1060px] border-collapse text-left text-sm">
-            <thead className="bg-slate-50 text-[11px] uppercase tracking-wide text-slate-500 dark:bg-slate-900/60">
-              <tr><th className="px-4 py-3 font-semibold">Cliente / pedido</th><th className="px-4 py-3 font-semibold">Atendente CRM</th><th className="px-4 py-3 font-semibold">Loja / vendedor VMSET</th><th className="px-4 py-3 font-semibold">Atendimento → compra</th><th className="px-4 py-3 text-right font-semibold">Líquido</th><th className="px-4 py-3 font-semibold">Veredito IA</th><th className="px-4 py-3 font-semibold">Justificativa</th></tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-              {filteredSales.map((row) => (
-                <tr key={row.id} tabIndex={dashboard?.canReview ? 0 : undefined} onClick={() => void openDetail(row)} onKeyDown={(event) => { if (dashboard?.canReview && (event.key === "Enter" || event.key === " ")) void openDetail(row); }} className={`${dashboard?.canReview ? "cursor-pointer hover:cursor-pointer hover:bg-slate-50 dark:hover:bg-white/[0.03]" : ""}`}>
-                  <td className="max-w-[220px] px-4 py-3"><p className="truncate font-semibold text-[#051647] dark:text-white">{row.customerName}</p><p className="mt-0.5 text-xs text-slate-500">Pedido {row.orderNumber ?? "—"}{row.invoiceNumber ? ` · NF ${row.invoiceNumber}` : ""}</p></td>
-                  <td className="px-4 py-3 text-slate-700 dark:text-slate-200">{row.attendantName}</td>
-                  <td className="px-4 py-3"><p className="text-slate-700 dark:text-slate-200">Loja {row.store ?? "—"}</p><p className="mt-0.5 text-xs text-slate-500">{row.seller ?? "Vendedor não informado"}</p></td>
-                  <td className="px-4 py-3"><p className="text-xs text-slate-600 dark:text-slate-300">{dateTimeLabel(row.attendanceAt)}</p><p className="mt-0.5 text-xs font-medium text-[#002187] dark:text-[#CFDB6D]">{dayLabel(row.saleDate)} · {daysUntilSale(row.attendanceAt, row.saleDate)}</p></td>
-                  <td className="px-4 py-3 text-right font-bold tabular-nums text-[#051647] dark:text-white">{money(row.netAmount)}</td>
-                  <td className="px-4 py-3"><span className={`inline-flex whitespace-nowrap rounded-full border px-2.5 py-1 text-[11px] font-semibold ${verdictClass(row)}`}>{verdictLabel(row)}</span>{row.aiConfidence !== null && <p className="mt-1 text-[10px] text-slate-400">Confiança {row.aiConfidence}%</p>}</td>
-                  <td className="max-w-[300px] px-4 py-3 text-xs leading-relaxed text-slate-600 dark:text-slate-300">{row.aiSummary ?? (row.aiStatus === "failed" ? "A análise automática falhou; revise ou tente atualizar a apuração." : "Aguardando validação da IA.")}{row.targetStore && <p className="mt-1 text-[10px] text-slate-400">Direcionada para: {row.targetStore}</p>}</td>
-                </tr>
-              ))}
-              {!filteredSales.length && (
-                <tr><td colSpan={7} className="px-4 py-12 text-center text-sm text-slate-500">{loading ? "Carregando vendas e atendimentos..." : "Nenhuma venda atribuída encontrada para estes filtros."}</td></tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-      </section>
+          <section className="grid gap-4 xl:grid-cols-3">
+            <div className={`${cardClass} min-w-0 p-4 sm:p-5 xl:col-span-2`}>
+              <PanelHeader icon={Activity} tone="indigo" title="Evolução no período" subtitle="Atendimentos por dia × vendas convertidas (pela data da nota)" />
+              <EvolutionChart data={data.evolution} isDark={isDark} />
+            </div>
+            <div className={`${cardClass} min-w-0 p-4 sm:p-5`}>
+              <PanelHeader icon={Trophy} tone="amber" title="Lojas que mais fecharam" subtitle="Clientes encaminhados que compraram" />
+              {data.ranking.length ? (
+                <ol className="space-y-3">
+                  {data.ranking.map((entry, index) => {
+                    const top = data.ranking[0].sales || 1;
+                    return (
+                      <li key={entry.store} className="min-w-0">
+                        <div className="flex items-baseline justify-between gap-2 text-sm">
+                          <span className="min-w-0 truncate font-medium text-slate-700 dark:text-slate-200"><span className="mr-1.5 tabular-nums text-slate-400">{index + 1}.</span>Loja {entry.store}</span>
+                          <span className="shrink-0 tabular-nums text-slate-500 dark:text-slate-400"><strong className="text-slate-900 dark:text-white">{entry.sales}</strong> · {money(entry.revenue)}</span>
+                        </div>
+                        <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-slate-100 dark:bg-white/5"><div className="h-full rounded-full bg-[#002187] dark:bg-[#C4D600]" style={{ width: `${Math.max(6, entry.sales / top * 100)}%` }} /></div>
+                      </li>
+                    );
+                  })}
+                </ol>
+              ) : <EmptyState icon={Store} title="Nenhuma venda ainda" text="As lojas aparecem quando um cliente atendido comprar." />}
+            </div>
+          </section>
 
-      {detailLoading && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-[#051647]/40 backdrop-blur-sm" role="status">
-          <div className="flex items-center gap-3 rounded-xl bg-white px-5 py-4 text-sm font-semibold text-[#051647] shadow-xl dark:bg-[#07194f] dark:text-white"><LoaderCircle className="h-5 w-5 animate-spin" />Carregando auditoria...</div>
-        </div>
-      )}
+          <section className={`${cardClass} min-w-0 p-4 sm:p-5`}>
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+              <SegmentedControl<Tab> label="Lista" value={tab} onChange={(value) => { setTab(value); setPage(1); }} options={[
+                { value: "sales", label: `Vendas confirmadas (${tabs.sales.length})` },
+                { value: "negotiation", label: `Em negociação (${tabs.negotiation.length})` },
+                { value: "audit", label: `Auditoria IA / descartados (${tabs.audit.length})` },
+              ]} />
+              <label className="relative min-w-0 flex-1 sm:max-w-xs">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                <input value={search} onChange={(event) => { setSearch(event.target.value); setPage(1); }} placeholder="Buscar cliente, loja, vendedor..." aria-label="Buscar" className="h-10 w-full rounded-xl border border-slate-200 bg-white pl-9 pr-3 text-sm outline-none focus:border-[#002187] dark:border-white/10 dark:bg-white/5 dark:text-white dark:focus:border-[#C4D600]" />
+              </label>
+            </div>
+            <p className="mb-3 text-xs text-slate-500 dark:text-slate-400">
+              {tab === "sales" ? "Vendas faturadas no VMSet atribuídas ao atendimento. Só as validadas contam na meta e na premiação."
+                : tab === "negotiation" ? "Clientes atendidos que ainda não compraram: faça o follow-up para converter dentro da janela de atribuição."
+                  : "Conversas que não contaram como atendimento qualificado e o motivo apontado pela IA ou pelo gestor."}
+            </p>
+            {paged.length ? (
+              <ul className="divide-y divide-slate-100 dark:divide-white/5">
+                {paged.map((item) => <ItemRow key={item.id} item={item} tab={tab} showAttendant={manager && !data.scope.attendantId} opening={opening === item.id} onOpen={() => void openDetail(item)} />)}
+              </ul>
+            ) : (
+              <EmptyState icon={tab === "sales" ? BadgeCheck : tab === "negotiation" ? Handshake : ShieldAlert} title="Nada por aqui" text={search ? "Nenhum item corresponde à busca." : "Sem registros nesta aba para o período e filtros escolhidos."} />
+            )}
+            {visible.length > PAGE_SIZE && <Pagination page={page} pageSize={PAGE_SIZE} total={visible.length} noun="itens" onChange={setPage} />}
+          </section>
+        </>
+      ) : null}
 
       {detail && (
-        <EntityDialog titleId="attendance-audit-title" title={`Auditoria · ${detail.customerName}`} description="Transcrição do WhatsApp e pedido faturado no VMSET" size="drawer" onClose={() => setDetail(null)}>
-          <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-1 rounded-lg bg-slate-50 px-3 py-2 text-xs text-slate-600 dark:bg-slate-900/60 dark:text-slate-300">
-            <span>{detail.customerName} · {detail.phone}</span><span>Pedido {detail.orderNumber ?? "—"}{detail.invoiceNumber ? ` · NF ${detail.invoiceNumber}` : ""}</span><span>Atendimento {dateTimeLabel(detail.attendanceAt)} → compra {dayLabel(detail.saleDate)}</span>
-            <strong className="text-[#051647] dark:text-[#CFDB6D]">{money(detail.netAmount)}</strong>
-          </div>
-          <div className="grid min-h-0 flex-1 gap-4 lg:grid-cols-2">
-            <section className="flex min-h-0 flex-col overflow-hidden rounded-xl border border-slate-200 dark:border-slate-700">
-              <header className="shrink-0 border-b border-slate-200 px-3 py-2 dark:border-slate-700"><h3 className="text-sm font-bold text-[#051647] dark:text-white">Conversa WhatsApp</h3><p className="text-[11px] text-slate-500">Mensagens do atendente destacadas</p></header>
-              <div className="min-h-0 flex-1 space-y-2 overflow-y-auto bg-slate-50/70 p-3 dark:bg-slate-950/30">
-                {detail.messages.map((message) => (
-                  <article key={message.id} className={`max-w-[92%] rounded-xl border p-2.5 text-xs leading-relaxed ${message.attendant ? "ml-auto border-[#002187]/20 bg-[#002187]/[0.06] text-[#051647] dark:border-[#CFDB6D]/20 dark:bg-[#C4D600]/10 dark:text-slate-100" : "border-slate-200 bg-white text-slate-700 dark:border-slate-700 dark:bg-[#07194f] dark:text-slate-200"}`}>
-                    <div className="mb-1 flex items-center justify-between gap-3 text-[10px] text-slate-400"><strong className={message.attendant ? "text-[#002187] dark:text-[#CFDB6D]" : ""}>{message.attendant ? message.authorName ?? "Atendente" : message.author === "customer" ? detail.customerName : "Automação"}</strong><time>{dateTimeLabel(message.createdAt)}</time></div>
-                    <p className="whitespace-pre-wrap break-words">{message.text || (message.transcription ? "Áudio recebido" : "Anexo de mídia")}</p>
-                    {message.transcription && <p className="mt-1 border-l-2 border-[#C4D600] pl-2 text-slate-500">Áudio: {message.transcription}</p>}
-                    {message.hasAttachment && <p className="mt-1 text-[10px] text-slate-400">Mensagem com anexo</p>}
-                  </article>
-                ))}
-                {!detail.messages.length && <p className="py-8 text-center text-xs text-slate-500">Não há mensagens disponíveis nesta conversa.</p>}
-              </div>
-            </section>
-            <section className="flex min-h-0 flex-col overflow-hidden rounded-xl border border-slate-200 dark:border-slate-700">
-              <header className="shrink-0 border-b border-slate-200 px-3 py-2 dark:border-slate-700"><h3 className="text-sm font-bold text-[#051647] dark:text-white">Pedido VMSET</h3><p className="text-[11px] text-slate-500">Loja {detail.store ?? "—"} · {detail.seller ?? "Vendedor não informado"}</p></header>
-              <div className="min-h-0 flex-1 overflow-y-auto p-3">
-                {detail.targetStore && <p className="mb-3 rounded-lg border border-[#C4D600]/40 bg-[#C4D600]/10 p-2 text-xs text-slate-700 dark:text-slate-200">Destino indicado pelo atendimento: <strong>{detail.targetStore}</strong></p>}
-                <div className="space-y-2">
-                  {detail.orderLines.map((line, index) => (
-                    <article key={`${line.productCode}-${index}`} className={`rounded-lg border p-3 ${line.type === "Devolucao Cliente" ? "border-rose-200 bg-rose-50/60 dark:border-rose-900 dark:bg-rose-950/20" : "border-slate-200 dark:border-slate-700"}`}>
-                      <div className="flex items-start justify-between gap-3"><div className="min-w-0"><p className="break-words text-xs font-semibold text-[#051647] dark:text-white">{line.description ?? "Item sem descrição"}</p><p className="mt-1 text-[10px] text-slate-500">{line.brand ?? line.category ?? "VMSET"}{line.productCode ? ` · ${line.productCode}` : ""}{line.quantity !== null ? ` · qtd. ${line.quantity}` : ""}</p></div><strong className="shrink-0 text-xs tabular-nums text-slate-700 dark:text-slate-200">{money(line.amount)}</strong></div>
-                      {line.type === "Devolucao Cliente" && <p className="mt-1 text-[10px] font-semibold text-rose-600 dark:text-rose-300">Item devolvido</p>}
-                    </article>
-                  ))}
-                  {!detail.orderLines.length && <p className="py-8 text-center text-xs text-slate-500">Os itens do pedido não estão disponíveis no espelho do VMSET.</p>}
-                </div>
-                <div className="mt-4 flex justify-between border-t border-slate-200 pt-3 text-sm dark:border-slate-700"><span className="font-semibold text-slate-600 dark:text-slate-300">Valor líquido atribuído</span><strong className="text-[#051647] dark:text-white">{money(detail.netAmount)}</strong></div>
-              </div>
-            </section>
-          </div>
-          {dashboard?.canReview && (
+        <EntityDialog titleId="attendance-detail-title" title={detail.customerName} description={detail.saleKey ? `Pedido ${detail.orderNumber ?? "—"} · Loja ${detail.store ?? "—"}` : "Atendimento sem compra registrada"} size="drawer" onClose={() => setDetail(null)}>
+          <DetailBody detail={detail} />
+          {manager && detail.saleKey && (
             <footer className="mt-4 flex flex-wrap items-center gap-2 border-t border-slate-200 pt-3 dark:border-slate-700">
-              <input value={reviewNote} onChange={(event) => setReviewNote(event.target.value)} maxLength={500} placeholder="Justificativa opcional da revisão" className="h-10 min-w-[240px] flex-1 rounded-lg border border-slate-200 bg-white px-3 text-sm outline-none focus:border-[#002187] dark:border-slate-700 dark:bg-slate-900 dark:text-white" />
-              <button type="button" onClick={() => void saveReview(true)} disabled={savingReview} className="inline-flex h-10 items-center gap-2 rounded-lg bg-[#C4D600] px-4 text-sm font-bold text-[#051647] hover:bg-[#CFDB6D] disabled:opacity-60 cursor-pointer hover:cursor-pointer"><Check className="h-4 w-4" />Aprovar</button>
-              <button type="button" onClick={() => void saveReview(false)} disabled={savingReview} className="inline-flex h-10 items-center gap-2 rounded-lg border border-rose-200 px-4 text-sm font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-60 dark:border-rose-900 dark:text-rose-300 dark:hover:bg-rose-950/30 cursor-pointer hover:cursor-pointer"><X className="h-4 w-4" />Reprovar</button>
+              <input value={reviewNote} onChange={(event) => setReviewNote(event.target.value)} maxLength={500} placeholder="Justificativa (opcional)" className="h-10 min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-3 text-sm outline-none focus:border-[#002187] dark:border-slate-700 dark:bg-slate-900 dark:text-white" />
+              <button type="button" onClick={() => void saveReview(true)} disabled={savingReview} className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-lg bg-[#C4D600] px-4 text-sm font-bold text-[#051647] hover:bg-[#CFDB6D] disabled:opacity-60"><Check className="h-4 w-4" />Aprovar</button>
+              <button type="button" onClick={() => void saveReview(false)} disabled={savingReview} className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-lg border border-rose-200 px-4 text-sm font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-60 dark:border-rose-900 dark:text-rose-300 dark:hover:bg-rose-950/30"><X className="h-4 w-4" />Reprovar</button>
             </footer>
           )}
         </EntityDialog>
+      )}
+
+      {goalOpen && data && manager && (
+        <GoalDialog
+          attendants={data.attendants}
+          month={data.goal.month}
+          initialAttendant={data.scope.attendantId ?? ""}
+          initial={data.goalInput}
+          fallback={{ mode: data.settings.commissionMode, value: data.settings.commissionValue }}
+          onClose={() => setGoalOpen(false)}
+          onSaved={() => { setGoalOpen(false); void load(true); }}
+        />
+      )}
+      {rulesOpen && data && manager && (
+        <RulesDialog settings={data.settings} onClose={() => setRulesOpen(false)} onSaved={async () => { setRulesOpen(false); await refreshAttributions(); }} />
       )}
     </main>
   );
 }
 
-function KpiCard({ icon: Icon, title, value, detail }: { icon: typeof Users; title: string; value: string; detail: string }) {
+/* ------------------------------------------------------------------ */
+/* Card hero da meta                                                   */
+/* ------------------------------------------------------------------ */
+
+function GoalHero({ goal, manager, scopeName, onConfigure }: { goal: Goal; manager: boolean; scopeName: string | null; onConfigure?: () => void }) {
+  const status = STATUS[goal.status];
+  const percent = goal.percent ?? 0;
+  const bySales = goal.salesTarget !== null;
+  const left = remainingLabel(goal, money);
   return (
-    <article className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-[#07194f]">
-      <div className="flex items-start justify-between gap-3"><div className="min-w-0"><p className="text-xs font-medium text-slate-500">{title}</p><p className="mt-2 truncate text-xl font-bold tabular-nums text-[#051647] dark:text-white">{value}</p></div><span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-[#051647]/[0.06] text-[#002187] dark:bg-white/10 dark:text-[#C4D600]"><Icon className="h-[18px] w-[18px]" /></span></div>
-      <p className="mt-2 truncate text-[11px] text-slate-500 dark:text-slate-400">{detail}</p>
-    </article>
+    <section className="relative overflow-hidden rounded-2xl bg-[#051647] p-5 text-white shadow-[0_16px_40px_-20px_rgba(5,22,71,0.8)] sm:p-6">
+      <div aria-hidden="true" className="pointer-events-none absolute -right-20 -top-24 h-64 w-64 rounded-full bg-[#C4D600]/15 blur-3xl" />
+      <div className="relative flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.14em] text-[#C4D600]"><Flag className="h-3.5 w-3.5" /> Meta de {monthName(goal.month)}{manager ? ` · ${scopeName ?? "equipe"}` : ""}</p>
+          <p className="mt-1 break-words text-lg font-semibold sm:text-xl">{left}</p>
+        </div>
+        <span className={`shrink-0 rounded-full px-3 py-1 text-xs font-bold ${status.className}`}>{status.label}</span>
+      </div>
+
+      {goal.status === "no_goal" ? (
+        <div className="relative mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-white/5 p-4 text-sm text-white/80">
+          <span>{manager ? "Defina a meta de vendas e/ou faturamento para acompanhar o progresso e o ritmo diário." : "Sua meta do mês ainda não foi definida pelo gestor. Seus resultados continuam contando normalmente."}</span>
+          {onConfigure && <button type="button" onClick={onConfigure} className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-[#C4D600] px-3 py-2 text-xs font-bold text-[#051647] hover:bg-[#d4e33a]"><Target className="h-3.5 w-3.5" /> Definir Meta</button>}
+        </div>
+      ) : (
+        <div className="relative mt-4">
+          <div className="flex items-end justify-between gap-3">
+            <p className="tabular-nums"><span className="text-4xl font-bold tracking-tight">{decimal(percent, 0)}%</span><span className="ml-2 text-sm text-white/70">{bySales ? `${goal.validSales} de ${goal.salesTarget} vendas` : `${money(goal.revenue)} de ${money(goal.revenueTarget)}`}</span></p>
+            {bySales && goal.revenueTarget !== null && <p className="text-right text-xs tabular-nums text-white/70">Faturamento: {money(goal.revenue)} / {money(goal.revenueTarget)} ({decimal(goal.revenuePercent ?? 0, 0)}%)</p>}
+          </div>
+          <div className="mt-2 h-3 overflow-hidden rounded-full bg-white/10" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(Math.min(100, percent))} aria-label="Progresso da meta">
+            <div className="h-full rounded-full bg-[#C4D600] transition-[width] duration-700" style={{ width: `${Math.min(100, percent)}%` }} />
+          </div>
+        </div>
+      )}
+
+      <div className="relative mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <HeroStat icon={Coins} label="Premiação acumulada (estimada)" value={money(goal.reward)} hint={ruleLabel(goal.rule)} highlight />
+        <HeroStat icon={Gauge} label="Ritmo atual" value={bySales ? `${decimal(goal.currentSalesPerDay)} vendas/dia` : `${money(goal.currentRevenuePerDay)}/dia`} hint={`${goal.businessDaysElapsed} ${goal.businessDaysElapsed === 1 ? "dia útil" : "dias úteis"} no mês`} />
+        <HeroStat icon={Target} label="Média necessária" value={goal.status === "no_goal" ? "—" : bySales ? `${decimal(goal.requiredSalesPerDay ?? 0)} vendas/dia útil` : `${money(goal.requiredRevenuePerDay)}/dia útil`} hint={goal.status === "achieved" ? "meta já alcançada" : "para bater a meta"} />
+        <HeroStat icon={CalendarDays} label="Dias úteis restantes" value={String(goal.businessDaysLeft)} hint="contando hoje (seg. a sáb.)" />
+      </div>
+    </section>
+  );
+}
+
+function HeroStat({ icon: Icon, label, value, hint, highlight = false }: { icon: React.ElementType; label: string; value: string; hint: string; highlight?: boolean }) {
+  return (
+    <div className={`min-w-0 rounded-xl p-3 ${highlight ? "bg-[#C4D600]/15 ring-1 ring-[#C4D600]/40" : "bg-white/5"}`}>
+      <p className="flex items-center gap-1.5 text-[11px] text-white/70"><Icon className="h-3.5 w-3.5 shrink-0" /><span className="min-w-0 truncate">{label}</span></p>
+      <p className={`mt-1 truncate text-base font-semibold tabular-nums sm:text-lg ${highlight ? "text-[#C4D600]" : ""}`}>{value}</p>
+      <p className="mt-0.5 truncate text-[11px] text-white/60">{hint}</p>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Gráfico                                                             */
+/* ------------------------------------------------------------------ */
+
+function EvolutionChart({ data, isDark }: { data: Payload["evolution"]; isDark: boolean }) {
+  const theme = chartTheme(isDark);
+  const rows = data.map((point) => ({ ...point, label: shortDay(point.day) }));
+  if (!rows.some((point) => point.attendances || point.sales)) return <EmptyState icon={Activity} title="Sem movimento no período" text="Atendimentos e vendas aparecem aqui dia a dia." />;
+  return (
+    <div className="h-64 w-full">
+      <ResponsiveContainer width="100%" height="100%">
+        <ComposedChart data={rows} margin={{ top: 4, right: 4, bottom: 0, left: -20 }}>
+          <CartesianGrid vertical={false} stroke={theme.grid} />
+          <XAxis dataKey="label" tickLine={false} axisLine={false} tick={{ fill: theme.tick, fontSize: 11 }} minTickGap={12} />
+          <YAxis allowDecimals={false} tickLine={false} axisLine={false} tick={{ fill: theme.tick, fontSize: 11 }} width={44} />
+          <Tooltip cursor={{ fill: theme.cursor }} content={<ChartTooltip />} />
+          <Bar dataKey="attendances" name="Atendimentos" fill={isDark ? "#3b5bdb" : "#002187"} radius={[4, 4, 0, 0]} maxBarSize={22} />
+          <Line type="monotone" dataKey="sales" name="Vendas convertidas" stroke="#C4D600" strokeWidth={2.5} dot={false} activeDot={{ r: 4 }} />
+        </ComposedChart>
+      </ResponsiveContainer>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Lista                                                               */
+/* ------------------------------------------------------------------ */
+
+function ItemRow({ item, tab, showAttendant, opening, onOpen }: { item: Item; tab: Tab; showAttendant: boolean; opening: boolean; onOpen: () => void }) {
+  const state = verdict(item);
+  return (
+    <li>
+      <button type="button" onClick={onOpen} className="flex w-full min-w-0 cursor-pointer items-start gap-3 rounded-xl px-2 py-3 text-left transition-colors hover:bg-slate-50 dark:hover:bg-white/[0.03]">
+        <div className="min-w-0 flex-1">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+            <p className="min-w-0 truncate font-semibold text-[#051647] dark:text-white">{item.customerName}</p>
+            {item.category === "validating" && <span className="rounded-full bg-slate-500/10 px-2 py-0.5 text-[10px] font-semibold text-slate-600 dark:text-slate-300">em validação</span>}
+            <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ring-1 ${VERDICT_CLASS[state.tone]}`}>{state.label}</span>
+          </div>
+          <p className="mt-0.5 break-words text-xs text-slate-500 dark:text-slate-400">
+            {tab === "sales"
+              ? <>Loja {item.store ?? "—"} · {item.seller ?? "vendedor não informado"} · nota {shortDay(item.saleDate)}</>
+              : <>Atendido em {dateTime(item.attendanceAt)}{item.targetStore ? ` · indicado para ${item.targetStore}` : ""}</>}
+            {showAttendant && <> · {item.attendantName}</>}
+          </p>
+          {(item.aiSummary || item.reviewNote) && <p className="mt-1 line-clamp-2 break-words text-xs text-slate-600 dark:text-slate-300">{item.reviewNote ? `Gestor: ${item.reviewNote}` : item.aiSummary}</p>}
+        </div>
+        {tab === "sales" && (
+          <div className="shrink-0 text-right tabular-nums">
+            <p className="font-semibold text-slate-900 dark:text-white">{money(item.netAmount)}</p>
+            {item.reward !== null && <p className="mt-0.5 flex items-center justify-end gap-1 text-[11px] font-medium text-[#5f6b00] dark:text-[#C4D600]"><CircleDollarSign className="h-3 w-3" />{money(item.reward)}</p>}
+          </div>
+        )}
+        {opening ? <LoaderCircle className="mt-1 h-4 w-4 shrink-0 animate-spin text-slate-400" /> : <ChevronRight className="mt-1 h-4 w-4 shrink-0 text-slate-300 dark:text-slate-600" />}
+      </button>
+    </li>
+  );
+}
+
+function DetailBody({ detail }: { detail: Detail }) {
+  const state = verdict(detail);
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-2 rounded-xl bg-slate-50 px-3 py-2 text-xs text-slate-600 dark:bg-slate-900/60 dark:text-slate-300">
+        <span className={`rounded-full px-2 py-0.5 font-semibold ring-1 ${VERDICT_CLASS[state.tone]}`}>{state.label}{detail.aiConfidence !== null ? ` · ${detail.aiConfidence}%` : ""}</span>
+        <span>{detail.phone}</span>
+        <span>Atendido em {dateTime(detail.attendanceAt)}</span>
+        {detail.saleKey && <strong className="ml-auto tabular-nums text-[#051647] dark:text-[#C4D600]">{money(detail.netAmount)}</strong>}
+      </div>
+      {(detail.aiSummary || detail.reviewNote) && (
+        <div className="rounded-xl border border-[#C4D600]/40 bg-[#C4D600]/10 p-3 text-sm text-slate-700 dark:text-slate-200">
+          {detail.aiSummary && <p className="break-words"><strong>Resumo da IA:</strong> {detail.aiSummary}</p>}
+          {detail.reviewNote && <p className="mt-1 break-words"><strong>Gestor:</strong> {detail.reviewNote}</p>}
+          {detail.targetStore && <p className="mt-1 break-words"><strong>Loja indicada:</strong> {detail.targetStore}</p>}
+        </div>
+      )}
+      {detail.saleKey && (
+        <section>
+          <h3 className="mb-2 text-sm font-bold text-[#051647] dark:text-white">Pedido no VMSet · Loja {detail.store ?? "—"} · {detail.seller ?? "vendedor não informado"}</h3>
+          <div className="space-y-2">
+            {detail.orderLines.map((line, index) => (
+              <div key={`${line.productCode}-${index}`} className={`flex items-start justify-between gap-3 rounded-lg border p-2.5 ${line.type === "Devolucao Cliente" ? "border-rose-200 bg-rose-50/60 dark:border-rose-900 dark:bg-rose-950/20" : "border-slate-200 dark:border-slate-700"}`}>
+                <div className="min-w-0">
+                  <p className="break-words text-xs font-semibold text-[#051647] dark:text-white">{line.description ?? "Item sem descrição"}</p>
+                  <p className="mt-0.5 text-[10px] text-slate-500">{line.brand ?? line.category ?? "VMSet"}{line.quantity !== null ? ` · qtd. ${line.quantity}` : ""}{line.type === "Devolucao Cliente" ? " · devolvido" : ""}</p>
+                </div>
+                <strong className="shrink-0 text-xs tabular-nums text-slate-700 dark:text-slate-200">{money(line.amount)}</strong>
+              </div>
+            ))}
+            {!detail.orderLines.length && <p className="text-xs text-slate-500">Itens do pedido indisponíveis no espelho do VMSet.</p>}
+          </div>
+        </section>
+      )}
+      <section>
+        <h3 className="mb-2 text-sm font-bold text-[#051647] dark:text-white">Conversa no WhatsApp</h3>
+        <div className="space-y-2 rounded-xl bg-slate-50/70 p-3 dark:bg-slate-950/30">
+          {detail.messages.map((message) => (
+            <article key={message.id} className={`max-w-[92%] rounded-xl border p-2.5 text-xs leading-relaxed ${message.attendant ? "ml-auto border-[#002187]/20 bg-[#002187]/[0.06] text-[#051647] dark:border-[#C4D600]/20 dark:bg-[#C4D600]/10 dark:text-slate-100" : "border-slate-200 bg-white text-slate-700 dark:border-slate-700 dark:bg-[#07194f] dark:text-slate-200"}`}>
+              <div className="mb-1 flex items-center justify-between gap-3 text-[10px] text-slate-400"><strong>{message.attendant ? message.authorName ?? "Atendente" : message.author === "customer" ? detail.customerName : "Automação"}</strong><time>{dateTime(message.createdAt)}</time></div>
+              <p className="whitespace-pre-wrap break-words">{message.text || (message.transcription ? "Áudio" : "Anexo de mídia")}</p>
+              {message.transcription && <p className="mt-1 border-l-2 border-[#C4D600] pl-2 text-slate-500">Áudio: {message.transcription}</p>}
+            </article>
+          ))}
+          {!detail.messages.length && <p className="py-6 text-center text-xs text-slate-500">Sem mensagens nesta conversa.</p>}
+        </div>
+      </section>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Diálogos do gestor                                                  */
+/* ------------------------------------------------------------------ */
+
+const inputClass = "h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm outline-none focus:border-[#002187] dark:border-slate-700 dark:bg-slate-900 dark:text-white";
+const labelClass = "block space-y-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300";
+
+function GoalDialog({ attendants, month, initialAttendant, initial, fallback, onClose, onSaved }: {
+  attendants: { id: string; name: string }[];
+  month: string;
+  initialAttendant: string;
+  initial: Payload["goalInput"];
+  fallback: RewardRule;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const [userId, setUserId] = useState(initialAttendant);
+  const [sales, setSales] = useState(initial?.salesTarget ? String(initial.salesTarget) : "");
+  const [revenue, setRevenue] = useState(initial?.revenueTarget ? String(initial.revenueTarget) : "");
+  const [customReward, setCustomReward] = useState(!!initial?.reward);
+  const [mode, setMode] = useState<"sale" | "percentage">(initial?.reward?.mode ?? fallback.mode);
+  const [value, setValue] = useState(String(initial?.reward?.value ?? fallback.value));
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+
+  async function save() {
+    const toNumber = (text: string) => (text.trim() === "" ? null : Number(text.replace(",", ".")));
+    setSaving(true);
+    setError("");
+    try {
+      const response = await fetch("/api/atendentes/goals", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ userId, month, salesTarget: toNumber(sales), revenueTarget: toNumber(revenue), rewardMode: customReward ? mode : null, rewardValue: customReward ? toNumber(value) : null }),
+      });
+      const payload = await response.json() as { error?: string };
+      if (!response.ok) throw new Error(payload.error ?? "Não foi possível salvar a meta.");
+      onSaved();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Não foi possível salvar a meta.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <EntityDialog titleId="attendant-goal-title" title="Definir meta do atendente" description={`Meta individual de ${monthName(month)}`} size="md" onClose={onClose}>
+      <div className="space-y-4">
+        <label className={labelClass}>Atendente
+          <select value={userId} onChange={(event) => setUserId(event.target.value)} className={`${inputClass} cursor-pointer`}>
+            <option value="">Escolha o atendente</option>
+            {attendants.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+          </select>
+        </label>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className={labelClass}>Vendas convertidas no mês<input type="number" min="0" step="1" value={sales} onChange={(event) => setSales(event.target.value)} placeholder="Ex.: 60" className={inputClass} /></label>
+          <label className={labelClass}>Faturamento gerado (R$)<input type="number" min="0" step="0.01" value={revenue} onChange={(event) => setRevenue(event.target.value)} placeholder="Ex.: 80000" className={inputClass} /></label>
+        </div>
+        <label className="flex cursor-pointer items-center gap-2 text-sm text-slate-700 dark:text-slate-200">
+          <input type="checkbox" checked={customReward} onChange={(event) => setCustomReward(event.target.checked)} className="h-4 w-4 cursor-pointer accent-[#002187]" />
+          Premiação própria deste atendente (senão: {ruleLabel(fallback)})
+        </label>
+        {customReward && (
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className={labelClass}>Regra
+              <select value={mode} onChange={(event) => setMode(event.target.value as "sale" | "percentage")} className={`${inputClass} cursor-pointer`}>
+                <option value="sale">R$ por venda validada</option>
+                <option value="percentage">% sobre o faturamento validado</option>
+              </select>
+            </label>
+            <label className={labelClass}>{mode === "sale" ? "Valor por venda (R$)" : "Percentual (%)"}<input type="number" min="0" step="0.01" value={value} onChange={(event) => setValue(event.target.value)} className={inputClass} /></label>
+          </div>
+        )}
+        {error && <p role="alert" className="rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-700 dark:bg-rose-950/30 dark:text-rose-300">{error}</p>}
+        <div className="flex justify-end gap-2">
+          <button type="button" onClick={onClose} className="h-10 cursor-pointer rounded-lg border border-slate-200 px-4 text-sm font-semibold text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-white/5">Cancelar</button>
+          <button type="button" onClick={() => void save()} disabled={saving || !userId} className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-lg bg-[#051647] px-4 text-sm font-semibold text-white hover:bg-[#002187] disabled:cursor-not-allowed disabled:opacity-60 dark:bg-[#C4D600] dark:text-[#051647]">
+            {saving ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />} Salvar meta
+          </button>
+        </div>
+      </div>
+    </EntityDialog>
+  );
+}
+
+function RulesDialog({ settings, onClose, onSaved }: { settings: Settings; onClose: () => void; onSaved: () => Promise<void> }) {
+  const [windowDays, setWindowDays] = useState<7 | 15>(settings.attributionWindowDays);
+  const [mode, setMode] = useState(settings.commissionMode);
+  const [value, setValue] = useState(String(settings.commissionValue));
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+
+  async function save() {
+    const parsed = Number(value.replace(",", "."));
+    if (!Number.isFinite(parsed) || parsed < 0 || (mode === "percentage" && parsed > 100)) {
+      setError("Informe uma regra de premiação válida.");
+      return;
+    }
+    setSaving(true);
+    try {
+      const response = await fetch("/api/atendentes/settings", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ attributionWindowDays: windowDays, commissionMode: mode, commissionValue: parsed }) });
+      const payload = await response.json() as { error?: string };
+      if (!response.ok) throw new Error(payload.error ?? "Não foi possível salvar as regras.");
+      await onSaved();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Não foi possível salvar as regras.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <EntityDialog titleId="attendant-rules-title" title="Regras de atribuição e premiação" description="Valem para todos os atendentes sem premiação própria" size="md" onClose={onClose}>
+      <div className="space-y-4">
+        <label className={labelClass}>Janela de atribuição (atendimento → compra)
+          <select value={windowDays} onChange={(event) => setWindowDays(Number(event.target.value) as 7 | 15)} className={`${inputClass} cursor-pointer`}><option value={7}>7 dias</option><option value={15}>15 dias</option></select>
+        </label>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className={labelClass}>Premiação geral
+            <select value={mode} onChange={(event) => setMode(event.target.value as "sale" | "percentage")} className={`${inputClass} cursor-pointer`}><option value="sale">R$ por venda validada</option><option value="percentage">% sobre o faturamento</option></select>
+          </label>
+          <label className={labelClass}>{mode === "sale" ? "Valor por venda (R$)" : "Percentual (%)"}<input type="number" min="0" step="0.01" value={value} onChange={(event) => setValue(event.target.value)} className={inputClass} /></label>
+        </div>
+        <p className="text-xs text-slate-500 dark:text-slate-400">Ao salvar, as atribuições do período são recalculadas com a nova janela.</p>
+        {error && <p role="alert" className="rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-700 dark:bg-rose-950/30 dark:text-rose-300">{error}</p>}
+        <div className="flex justify-end gap-2">
+          <button type="button" onClick={onClose} className="h-10 cursor-pointer rounded-lg border border-slate-200 px-4 text-sm font-semibold text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-white/5">Cancelar</button>
+          <button type="button" onClick={() => void save()} disabled={saving} className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-lg bg-[#051647] px-4 text-sm font-semibold text-white hover:bg-[#002187] disabled:opacity-60 dark:bg-[#C4D600] dark:text-[#051647]">
+            {saving ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />} Salvar regras
+          </button>
+        </div>
+      </div>
+    </EntityDialog>
   );
 }

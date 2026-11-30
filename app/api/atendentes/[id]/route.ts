@@ -5,15 +5,14 @@ import { prisma } from "@/lib/prisma";
 type Context = { params: Promise<{ id: string }> };
 
 export async function GET(_request: Request, context: Context) {
-  const guard = await requireModule("metricas");
+  const guard = await requireModule("atendentes", "metricas", "chat");
   if (guard.response) return guard.response;
-  if (!(await canManageAttendanceAttributions(guard.user.id))) {
-    return Response.json({ error: "Apenas gestores podem abrir a auditoria detalhada." }, { status: 403 });
-  }
+  const manager = await canManageAttendanceAttributions(guard.user.id);
 
   const { id } = await context.params;
-  const row = await prisma.attendanceSaleAttribution.findUnique({
-    where: { id },
+  // Atendente abre só os próprios atendimentos (o de outro colega responde como inexistente).
+  const row = await prisma.attendanceSaleAttribution.findFirst({
+    where: { id, ...(manager ? {} : { attendantId: guard.user.id }) },
     select: {
       id: true,
       conversationId: true,
@@ -106,7 +105,7 @@ export async function GET(_request: Request, context: Context) {
 }
 
 export async function PATCH(request: Request, context: Context) {
-  const guard = await requireModule("metricas");
+  const guard = await requireModule("atendentes", "metricas", "chat");
   if (guard.response) return guard.response;
   if (!(await canManageAttendanceAttributions(guard.user.id))) {
     return Response.json({ error: "Apenas gestores podem revisar a auditoria." }, { status: 403 });

@@ -647,6 +647,24 @@ model AttendanceSaleAttributionAudit {
   @@map("attendance_sale_attribution_audit")
 }
 
+/// Meta mensal individual do atendente (/atendentes); premiação própria opcional (senão vale a regra geral).
+model AttendantGoal {
+  id            String   @id @default(cuid())
+  userId        String
+  month         String
+  salesTarget   Int?
+  revenueTarget Decimal? @db.Decimal(14, 2)
+  rewardMode    String?
+  rewardValue   Decimal? @db.Decimal(14, 4)
+  updatedById   String?
+  createdAt     DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt     DateTime @updatedAt @db.Timestamptz(6)
+
+  @@unique([userId, month])
+  @@index([month])
+  @@map("attendant_goals")
+}
+
 model AttendanceSaleSetting {
   id                    String    @id @default("default")
   attributionWindowDays Int       @default(7)

@@ -1,6 +1,10 @@
 import { requireModule } from "@/lib/api-auth";
 import { canManageAttendanceAttributions } from "@/lib/attendants/access";
-import { attendantKpis } from "@/lib/attendants/attribution";
+import { attendantKpis, type AttendanceAuditFact } from "@/lib/attendants/attribution";
+import {
+  categorizeRecords, dailyEvolution, goalProgress, matchesStore, monthBounds, negotiationBreakdown, npsSummary, resolveAttendantScope,
+  rewardFor, storeRanking, sumGoals, type AttendantGoal, type PerformanceRecord, type RewardRule,
+} from "@/lib/attendants/performance";
 import { backfillCurrentMonthIfDue, readAttendanceSettings, refreshAttendanceAttributions } from "@/lib/attendants/service";
 import { prisma } from "@/lib/prisma";
 import { brDay } from "@/lib/br-time";
@@ -24,99 +28,150 @@ function period(url: URL) {
   return { from, to, today, defaultFrom };
 }
 
+const dayStart = (day: string) => new Date(`${day}T03:00:00.000Z`);
+const num = (value: { toString(): string } | null) => (value === null ? null : Number(value));
+const fact = (row: PerformanceRecord): AttendanceAuditFact => ({
+  conversationId: row.conversationId, saleKey: row.saleKey, aiStatus: row.aiStatus, aiQualified: row.aiQualified, manualDecision: row.manualDecision, netAmount: row.netAmount,
+});
+const goalOf = (row: { salesTarget: number | null; revenueTarget: { toString(): string } | null; rewardMode: string | null; rewardValue: { toString(): string } | null }): AttendantGoal => ({
+  salesTarget: row.salesTarget,
+  revenueTarget: num(row.revenueTarget),
+  reward: (row.rewardMode === "sale" || row.rewardMode === "percentage") && row.rewardValue !== null ? { mode: row.rewardMode, value: Number(row.rewardValue) } : null,
+});
+
+/**
+ * Painel de desempenho. Atendente (não gestor): TODAS as consultas presas ao próprio id (pedir outro = 403).
+ * Gestor: equipe inteira ou um atendente (`attendantId`), metas da equipe e auditoria.
+ */
 export async function GET(request: Request) {
-  const guard = await requireModule("metricas");
+  const guard = await requireModule("atendentes", "metricas", "chat");
   if (guard.response) return guard.response;
-  const dates = period(new URL(request.url));
+  const url = new URL(request.url);
+  const dates = period(url);
   if (!dates) return Response.json({ error: "Período inválido. Escolha um intervalo de até 92 dias." }, { status: 400 });
+
+  const manager = await canManageAttendanceAttributions(guard.user.id);
+  const scope = resolveAttendantScope({ userId: guard.user.id, manager, requested: url.searchParams.get("attendantId") });
+  if (!scope.ok) return Response.json({ error: scope.error }, { status: scope.status });
+  const attendantFilter = scope.attendantId ? { attendantId: scope.attendantId } : {};
+  const store = url.searchParams.get("store")?.trim() || null;
 
   try {
     let settings = await readAttendanceSettings();
-    const from = new Date(`${dates.from}T03:00:00.000Z`);
-    const to = new Date(`${dates.to}T03:00:00.000Z`);
-    const existing = await prisma.attendanceSaleAttribution.count({ where: { attendanceAt: { gte: from, lt: new Date(to.getTime() + DAY_MS) } } });
-    if (!existing && dates.from === dates.defaultFrom && dates.to === dates.today) {
-      await backfillCurrentMonthIfDue();
-      settings = await readAttendanceSettings();
+    const from = dayStart(dates.from);
+    const toEnd = new Date(dayStart(dates.to).getTime() + DAY_MS);
+    if (manager) {
+      const existing = await prisma.attendanceSaleAttribution.count({ where: { attendanceAt: { gte: from, lt: toEnd } } });
+      if (!existing && dates.from === dates.defaultFrom && dates.to === dates.today) {
+        await backfillCurrentMonthIfDue();
+        settings = await readAttendanceSettings();
+      }
     }
 
-    const records = await prisma.attendanceSaleAttribution.findMany({
-      where: { attendanceAt: { gte: from, lt: new Date(to.getTime() + DAY_MS) } },
-      orderBy: [{ attendanceAt: "desc" }, { saleDate: "desc" }],
-      select: {
-        id: true,
-        conversationId: true,
-        saleKey: true,
-        sourceKey: true,
-        attendantId: true,
-        attendantName: true,
-        orderNumber: true,
-        invoiceNumber: true,
-        attendanceAt: true,
-        orderDate: true,
-        saleDate: true,
-        store: true,
-        seller: true,
-        customerName: true,
-        netAmount: true,
-        windowDays: true,
-        aiStatus: true,
-        aiQualified: true,
-        aiConfidence: true,
-        aiSummary: true,
-        targetStore: true,
-        manualDecision: true,
-        reviewNote: true,
-        reviewedAt: true,
-        conversation: { select: { contact: { select: { name: true, phone: true } } } },
-      },
-    });
+    const month = monthBounds(dates.today);
+    const [rows, monthRows, goals, nps, team] = await Promise.all([
+      prisma.attendanceSaleAttribution.findMany({
+        where: { attendanceAt: { gte: from, lt: toEnd }, ...attendantFilter },
+        orderBy: [{ attendanceAt: "desc" }, { saleDate: "desc" }],
+        select: {
+          id: true, conversationId: true, saleKey: true, attendantId: true, attendantName: true, orderNumber: true, invoiceNumber: true,
+          attendanceAt: true, orderDate: true, saleDate: true, store: true, seller: true, customerName: true, netAmount: true, windowDays: true,
+          aiStatus: true, aiQualified: true, aiConfidence: true, aiSummary: true, targetStore: true, manualDecision: true, reviewNote: true, reviewedAt: true,
+          conversation: { select: { contact: { select: { name: true, phone: true } } } },
+        },
+      }),
+      // Meta: sempre o mês corrente inteiro até hoje (independe do período e da loja escolhidos).
+      prisma.attendanceSaleAttribution.findMany({
+        where: { attendanceAt: { gte: dayStart(month.start), lt: new Date(dayStart(dates.today).getTime() + DAY_MS) }, ...attendantFilter },
+        select: { id: true, conversationId: true, saleKey: true, attendantId: true, attendanceAt: true, saleDate: true, store: true, targetStore: true, netAmount: true, aiStatus: true, aiQualified: true, manualDecision: true },
+      }),
+      prisma.attendantGoal.findMany({ where: { month: dates.today.slice(0, 7), ...(scope.attendantId ? { userId: scope.attendantId } : {}) } }),
+      prisma.npsFeedback.findMany({
+        where: { status: "ANSWERED", scale: 10, score: { not: null }, answeredAt: { gte: from, lt: toEnd }, ...(scope.attendantId ? { attendantId: scope.attendantId } : { attendantId: { not: null } }) },
+        select: { score: true },
+      }),
+      manager
+        ? prisma.user.findMany({ where: { chatAgent: { isNot: null }, NOT: { banned: true } }, select: { id: true, name: true }, orderBy: { name: "asc" } })
+        : Promise.resolve([]),
+    ]);
 
-    const kpis = attendantKpis(records.map((row) => ({
+    const records = rows.map((row) => ({
+      ...row,
+      attendanceAt: row.attendanceAt.toISOString(),
+      saleDate: row.saleDate?.toISOString().slice(0, 10) ?? null,
+      orderDate: row.orderDate?.toISOString().slice(0, 10) ?? null,
+      netAmount: num(row.netAmount),
+    }));
+    const scoped = records.filter((row) => matchesStore(row, store));
+    const facts = scoped.map(fact);
+    const fallback: RewardRule = { mode: settings.commissionMode, value: settings.commissionValue };
+    const kpis = attendantKpis(facts, fallback);
+
+    // Meta do mês: atendente = a dele; equipe = soma das metas, premiação somada por atendente (cada um com a sua regra).
+    const monthRecords: PerformanceRecord[] = monthRows.map((row) => ({ ...row, attendanceAt: row.attendanceAt.toISOString(), saleDate: row.saleDate?.toISOString().slice(0, 10) ?? null, netAmount: num(row.netAmount) }));
+    const monthKpis = attendantKpis(monthRecords.map(fact), fallback);
+    const goalByUser = new Map(goals.map((row) => [row.userId, goalOf(row)]));
+    const ownGoal = scope.attendantId ? goalByUser.get(scope.attendantId) ?? null : sumGoals([...goalByUser.values()]);
+    const progress = goalProgress(ownGoal, { validSales: monthKpis.validSales, revenue: monthKpis.revenue }, dates.today, fallback);
+    if (!scope.attendantId) {
+      const byAttendant = new Map<string, PerformanceRecord[]>();
+      for (const row of monthRecords) if (row.attendantId) byAttendant.set(row.attendantId, [...(byAttendant.get(row.attendantId) ?? []), row]);
+      progress.reward = Math.round([...byAttendant].reduce((sum, [userId, list]) => {
+        const actual = attendantKpis(list.map(fact), fallback);
+        return sum + rewardFor(goalByUser.get(userId)?.reward ?? fallback, actual) * 100;
+      }, 0)) / 100;
+    }
+    const scopeGoal = scope.attendantId ? goalByUser.get(scope.attendantId) ?? null : null;
+
+    const names = new Map<string, string>();
+    for (const member of team) names.set(member.id, member.name);
+    for (const row of records) if (row.attendantId && row.attendantName && !names.has(row.attendantId)) names.set(row.attendantId, row.attendantName);
+
+    const items = categorizeRecords(scoped).map(({ record: row, category }) => ({
+      id: row.id,
+      category,
       conversationId: row.conversationId,
       saleKey: row.saleKey,
+      customerName: row.customerName ?? row.conversation.contact.name,
+      customerPhone: row.conversation.contact.phone,
+      attendantId: row.attendantId,
+      attendantName: row.attendantName ?? "Sem atendente identificado",
+      orderNumber: row.orderNumber,
+      invoiceNumber: row.invoiceNumber,
+      attendanceAt: row.attendanceAt,
+      orderDate: row.orderDate,
+      saleDate: row.saleDate,
+      store: row.store,
+      seller: row.seller,
+      netAmount: row.netAmount,
+      // Premiação da venda válida pela regra do atendente (ou a geral).
+      reward: category === "confirmed" ? rewardFor((row.attendantId ? goalByUser.get(row.attendantId)?.reward : null) ?? fallback, { validSales: 1, revenue: row.netAmount ?? 0 }) : null,
+      windowDays: row.windowDays,
       aiStatus: row.aiStatus,
       aiQualified: row.aiQualified,
+      aiConfidence: row.aiConfidence,
+      aiSummary: row.aiSummary,
+      targetStore: row.targetStore,
       manualDecision: row.manualDecision,
-      netAmount: row.netAmount === null ? null : Number(row.netAmount),
-    })), { mode: settings.commissionMode, value: settings.commissionValue });
-    const attendantOptions = [...new Set(records.map((row) => row.attendantName).filter((name): name is string => !!name))].sort((a, b) => a.localeCompare(b, "pt-BR"));
-    const storeOptions = [...new Set(records.filter((row) => row.saleKey && row.store).map((row) => row.store!))].sort((a, b) => a.localeCompare(b, "pt-BR", { numeric: true }));
+      reviewNote: row.reviewNote,
+      reviewedAt: row.reviewedAt?.toISOString() ?? null,
+    }));
 
     return Response.json({
-      period: { from: dates.from, to: dates.to },
+      view: manager ? "manager" : "attendant",
+      me: { id: guard.user.id, name: guard.user.name },
+      scope: { attendantId: scope.attendantId, attendantName: scope.attendantId ? names.get(scope.attendantId) ?? guard.user.name : null },
+      period: { from: dates.from, to: dates.to, today: dates.today },
       settings,
-      kpis,
-      canReview: await canManageAttendanceAttributions(guard.user.id),
-      attendants: attendantOptions,
-      stores: storeOptions,
-      data: records.map((row) => ({
-        id: row.id,
-        conversationId: row.conversationId,
-        saleKey: row.saleKey,
-        customerName: row.customerName ?? row.conversation.contact.name,
-        customerPhone: row.conversation.contact.phone,
-        attendantId: row.attendantId,
-        attendantName: row.attendantName ?? "Sem atendente identificado",
-        orderNumber: row.orderNumber,
-        invoiceNumber: row.invoiceNumber,
-        attendanceAt: row.attendanceAt.toISOString(),
-        orderDate: row.orderDate?.toISOString().slice(0, 10) ?? null,
-        saleDate: row.saleDate?.toISOString().slice(0, 10) ?? null,
-        store: row.store,
-        seller: row.seller,
-        netAmount: row.netAmount === null ? null : Number(row.netAmount),
-        windowDays: row.windowDays,
-        aiStatus: row.aiStatus,
-        aiQualified: row.aiQualified,
-        aiConfidence: row.aiConfidence,
-        aiSummary: row.aiSummary,
-        targetStore: row.targetStore,
-        manualDecision: row.manualDecision,
-        reviewNote: row.reviewNote,
-        reviewedAt: row.reviewedAt?.toISOString() ?? null,
-        eligible: row.manualDecision ?? (row.aiStatus === "completed" && row.aiQualified === true),
-      })),
+      canReview: manager,
+      attendants: manager ? [...names].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name, "pt-BR")) : [],
+      stores: [...new Set(records.map((row) => (row.saleKey ? row.store : row.targetStore ?? row.store)).filter((value): value is string => !!value))].sort((a, b) => a.localeCompare(b, "pt-BR", { numeric: true })),
+      kpis: { ...kpis, negotiation: negotiationBreakdown(scoped), nps: npsSummary(nps.map((row) => row.score!)) },
+      goal: { month: dates.today.slice(0, 7), ...progress, rule: scopeGoal?.reward ?? (scope.attendantId ? fallback : null) },
+      goalInput: scopeGoal ? { salesTarget: scopeGoal.salesTarget, revenueTarget: scopeGoal.revenueTarget, reward: scopeGoal.reward } : null,
+      evolution: dailyEvolution(scoped, dates.from, dates.to),
+      ranking: storeRanking(scoped),
+      items,
     }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (error) {
     console.error("[atendentes] falha ao carregar painel:", error);
@@ -125,7 +180,7 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
-  const guard = await requireModule("metricas");
+  const guard = await requireModule("atendentes", "metricas", "chat");
   if (guard.response) return guard.response;
   if (!(await canManageAttendanceAttributions(guard.user.id))) {
     return Response.json({ error: "Apenas gestores podem atualizar a apuração." }, { status: 403 });
