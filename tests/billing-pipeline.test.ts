@@ -38,6 +38,9 @@ describe("separação da página da régua", () => {
     expect(page).toContain("const [stages, setStages] = useState<Stage[] | null>(null)");
     expect(page).toContain("onClick={() => setActiveTab(tab.id)}");
     expect(page).toContain("setStages((list)");
+    expect(page).toContain("function RuleTable(");
+    expect(page).toContain("aria-label={`Pré-visualização do WhatsApp para ${stage.name}`}");
+    expect(page).toContain("Salvar alterações");
   });
 
   it("timeline concentra a linha do tempo e o pipeline, sem filtros fora dela", () => {
@@ -45,6 +48,10 @@ describe("separação da página da régua", () => {
     expect(page).toContain('aria-label="Linha do tempo da régua"');
     expect(page).toContain('aria-label="Pipeline de cobrança"');
     expect(page).toContain('showFilters && activeTab === "timeline"');
+    expect(page).toContain("grid-cols-1 gap-4 border-l-2");
+    expect(page).toContain("md:grid-cols-3");
+    expect(page).toContain("2xl:grid-cols-3");
+    expect(page).not.toContain("flex-nowrap gap-3 overflow-x-auto");
   });
 });
 
@@ -99,7 +106,7 @@ describe("pipeline de cobrança: estágios, contagens e R$", () => {
 
   it("cada cliente no estágio certo", () => {
     const stage = Object.fromEntries(customers().map((group) => [group.cpf, customerStage(group, rules, NOW)]));
-    expect(stage).toEqual({ 1: "pre_due", 2: "call1", 3: "waiting2", 4: "call2", 5: "call2", 6: "critical" });
+    expect(stage).toEqual({ 1: "pre_due", 2: "call1", 3: "waiting2", 4: "call2", 5: "call2_sent", 6: "critical" });
   });
 
   it("quantidade de clientes/títulos e soma em aberto por coluna; regularizados na última", () => {
@@ -110,16 +117,40 @@ describe("pipeline de cobrança: estágios, contagens e R$", () => {
     const byId = Object.fromEntries(columns.map((column) => [column.id, { customers: column.customers, titles: column.titles, amount: column.amount }]));
     expect(byId).toEqual({
       pre_due: { customers: 1, titles: 1, amount: 50 },
+      waiting1: { customers: 0, titles: 0, amount: 0 },
       call1: { customers: 1, titles: 1, amount: 200 },
       waiting2: { customers: 1, titles: 1, amount: 300 },
-      call2: { customers: 2, titles: 2, amount: 900 },
+      call2: { customers: 1, titles: 1, amount: 400 },
+      call2_sent: { customers: 1, titles: 1, amount: 500 },
       critical: { customers: 1, titles: 2, amount: 750 },
       paid: { customers: 1, titles: 2, amount: 250 },
     });
     const critical = columns.find((column) => column.id === "critical")!.cards[0];
     expect(critical).toMatchObject({ phoneValid: false, daysLate: 90, amount: 750 });
-    expect(columns.find((column) => column.id === "call2")!.cards.map((card) => card.cpf)).toEqual(["5", "4"]);
-    expect(columns.find((column) => column.id === "call2")!.cards[0].callStatus).toBe("2ª entregue");
+    expect(columns.find((column) => column.id === "call2")!.cards.map((card) => card.cpf)).toEqual(["4"]);
+    expect(columns.find((column) => column.id === "call2_sent")!.cards[0].callStatus).toBe("2ª entregue");
+  });
+
+  it("separa aguardando gatilho, aptos para a 1ª e clientes com a 2ª chamada registrada", () => {
+    const lateButWaiting = title({ cpf: "a", due: "2026-11-29" });
+    const firstEligible = title({ cpf: "b", due: "2026-11-25" });
+    const firstSent = title({ cpf: "c", due: "2026-11-20" });
+    const secondSent = title({ cpf: "d", due: "2026-11-20" });
+    const customers = groupCustomers(
+      [lateButWaiting, firstEligible, firstSent, secondSent],
+      filters(),
+      TODAY,
+      lookup({
+        [`${firstSent.id}:1`]: sent(2),
+        [`${secondSent.id}:1`]: sent(20),
+        [`${secondSent.id}:2`]: sent(5),
+      })
+    );
+    const thresholds = { call1: { ...call1, daysOverdue: 5 }, call2 };
+    const stages = Object.fromEntries(customers.map((group) => [group.cpf, customerStage(group, thresholds, NOW)]));
+    expect(stages).toEqual({ a: "waiting1", b: "call1", c: "waiting2", d: "call2_sent" });
+    expect(stageShortcuts("waiting1")).toMatchObject({ query: "stage=none&minDaysLate=1", call: null });
+    expect(stageShortcuts("call2_sent")).toMatchObject({ query: "stage=call2", call: null });
   });
 
   it("regularizado: só envio que saiu e cujos títulos saíram do aberto; um por cliente; respeita loja", () => {
@@ -146,7 +177,7 @@ describe("pipeline de cobrança: estágios, contagens e R$", () => {
     const parsed = filtersFromQuery("?stage=call1&minDaysLate=60&store=007&dueFrom=2026-01-01", defaultFilters());
     expect(parsed).toMatchObject({ stage: "call1", minDaysLate: "60", stores: ["007"], dueFrom: "2026-01-01" });
     const page = readFileSync("app/financeiro/regua/page.tsx", "utf8");
-    expect(page).toContain("flex-nowrap gap-3 overflow-x-auto");
+    expect(page).toContain("grid min-w-0 grid-cols-1 gap-3 transition-opacity sm:grid-cols-2 2xl:grid-cols-3");
     expect(page).toContain("/api/financeiro/regua/pipeline");
   });
 });

@@ -52,12 +52,14 @@ export function timelineWarnings(stages: TimelineStage[]) {
 /* Pipeline de cobrança                                                */
 /* ------------------------------------------------------------------ */
 
-export type PipelineStageId = "pre_due" | "call1" | "waiting2" | "call2" | "critical" | "paid";
+export type PipelineStageId = "pre_due" | "waiting1" | "call1" | "waiting2" | "call2" | "call2_sent" | "critical" | "paid";
 export const PIPELINE_STAGES: { id: PipelineStageId; title: string; hint: string }[] = [
-  { id: "pre_due", title: "Pré-vencimento", hint: "Ainda não venceram (ou vencem hoje)" },
-  { id: "call1", title: "1ª Chamada", hint: "Em atraso, aptos ou já impactados pela 1ª" },
-  { id: "waiting2", title: "Aguardando 2ª", hint: "Receberam a 1ª; dentro do intervalo da régua" },
-  { id: "call2", title: "2ª Chamada", hint: "Aptos para a 2ª ou já impactados por ela" },
+  { id: "pre_due", title: "A Vencer / Dia 0", hint: "Ainda não venceram ou vencem hoje" },
+  { id: "waiting1", title: "Aguardando gatilho da 1ª", hint: "Em atraso, antes do mínimo configurado" },
+  { id: "call1", title: "Aptos 1ª Chamada", hint: "Atraso atingiu o gatilho; ainda sem registro da 1ª" },
+  { id: "waiting2", title: "1ª Enviada / Em Intervalo", hint: "1ª registrada; aguardando confirmação ou intervalo" },
+  { id: "call2", title: "Aptos 2ª Chamada", hint: "1ª entregue e intervalo mínimo cumprido" },
+  { id: "call2_sent", title: "2ª Chamada Enviada", hint: "2ª chamada já registrada para o cliente" },
   { id: "critical", title: "Atraso crítico", hint: "Maior atraso: cobrança prioritária" },
   { id: "paid", title: "Regularizado", hint: "Títulos cobrados que saíram do aberto (pagos/baixados)" },
 ];
@@ -71,11 +73,12 @@ export type PipelineRules = { call1: StageRule; call2: StageRule; criticalDays?:
  */
 export function customerStage(group: CustomerGroup, rules: PipelineRules, now: Date): Exclude<PipelineStageId, "paid"> {
   if (group.daysLate >= (rules.criticalDays ?? CRITICAL_DAYS)) return "critical";
-  if (group.titles.some((title) => title.calls[2])) return "call2";
+  if (group.titles.some((title) => title.calls[2])) return "call2_sent";
   const hadFirst = group.titles.some((title) => title.calls[1] && DELIVERED_LIKE.has(title.calls[1].status));
   if (hadFirst) return group.titles.some((title) => titleEligibility(title, rules.call2, now) === true) ? "call2" : "waiting2";
-  if (group.titles.some((title) => title.calls[1])) return "call1";
-  return group.daysLate > 0 ? "call1" : "pre_due";
+  if (group.titles.some((title) => title.calls[1])) return "waiting2";
+  if (group.titles.some((title) => titleEligibility(title, rules.call1, now) === true)) return "call1";
+  return group.daysLate > 0 ? "waiting1" : "pre_due";
 }
 
 export type PipelineCard = {
@@ -166,9 +169,11 @@ export function stageIndicators(
 export function stageShortcuts(id: PipelineStageId, criticalDays = CRITICAL_DAYS): { query: string | null; call: CallNumber | null } {
   switch (id) {
     case "pre_due": return { query: "maxDaysLate=0", call: null };
+    case "waiting1": return { query: "stage=none&minDaysLate=1", call: null };
     case "call1": return { query: "stage=none&minDaysLate=1", call: 1 };
     case "waiting2": return { query: "stage=call1", call: null };
     case "call2": return { query: "stage=call1", call: 2 };
+    case "call2_sent": return { query: "stage=call2", call: null };
     case "critical": return { query: `minDaysLate=${criticalDays}`, call: 2 };
     default: return { query: null, call: null };
   }
