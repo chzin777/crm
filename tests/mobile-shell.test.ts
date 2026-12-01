@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { BOTTOM_SHORTCUTS, MENU_ITEMS, pageTitle } from "@/components/nav-items";
+import { BOTTOM_SHORTCUTS, MENU_ITEMS, NAV_GROUPS, TOP_ITEMS, activeNavHref, pageTitle } from "@/components/nav-items";
 import { canAccessModule, moduleForPath } from "@/lib/permissions";
 
 const read = (path: string) => readFileSync(path, "utf8");
@@ -49,5 +49,35 @@ describe("navegação mobile", () => {
   it("campos com 16 px no celular (sem zoom no iPhone) e viewport com safe-area", () => {
     expect(read("app/globals.css")).toMatch(/max-width: 767px[\s\S]*font-size: 16px/);
     expect(read("app/layout.tsx")).toContain('viewportFit: "cover"');
+  });
+});
+
+describe("grupos da sidebar", () => {
+  it("todo item do menu está em exatamente um grupo (ou solto no topo), sem rota perdida", () => {
+    const placed = [...TOP_ITEMS, ...NAV_GROUPS.flatMap((group) => group.hrefs)];
+    expect(new Set(placed).size).toBe(placed.length);
+    expect([...placed].sort()).toEqual(MENU_ITEMS.map((item) => item.href).sort());
+  });
+
+  it("domínios separados: atendimento, vendas, clientes, marketing, financeiro e administração", () => {
+    const groupOf = (href: string) => NAV_GROUPS.find((group) => group.hrefs.includes(href))?.id;
+    expect(NAV_GROUPS.map((group) => group.id)).toEqual(["atendimento", "vendas", "clientes", "marketing", "financeiro", "administracao"]);
+    expect(groupOf("/chat")).toBe("atendimento");
+    expect(groupOf("/filas")).toBe("atendimento");
+    expect(groupOf("/vendas/metas")).toBe("vendas");
+    expect(groupOf("/contatos")).toBe("clientes");
+    expect(groupOf("/brasil-points")).toBe("clientes");
+    expect(groupOf("/campanhas")).toBe("marketing");
+    expect(groupOf("/financeiro/regua")).toBe("financeiro");
+    expect(groupOf("/permissoes")).toBe("administracao");
+    expect(groupOf("/configuracoes")).toBe("administracao");
+  });
+
+  it("estado ativo considera subrotas e o item mais específico", () => {
+    expect(activeNavHref("/vendas/metas/123")).toBe("/vendas/metas");
+    expect(activeNavHref("/financeiro/campanhas/abc")).toBe("/financeiro/campanhas");
+    expect(activeNavHref("/campanhas/abc")).toBe("/campanhas");
+    expect(activeNavHref("/")).toBe("/");
+    expect(activeNavHref("/manual")).toBeNull();
   });
 });

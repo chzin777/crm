@@ -1,33 +1,34 @@
 import {
-  AlertTriangle, Award, BarChart3, CalendarClock, ScrollText, Send, Coins, FileText, Gem, KeyRound, Kanban, Layers, LayoutDashboard, Megaphone, MessageSquare, MessageSquareText,
-  PackageSearch, ListOrdered, Settings, Sparkles, Store, Target, Trophy, UserCog, Users, Workflow, Zap,
+  AlertTriangle, Award, BarChart3, CalendarClock, Contact, Headphones, ScrollText, Send, Coins, FileText, Gem, KeyRound, Kanban, Layers, LayoutDashboard, Megaphone,
+  MessageSquare, MessageSquareText, PackageSearch, ListOrdered, Settings, ShieldCheck, Sparkles, Store, Target, TrendingUp, Trophy, UserCog, Users, Wallet, Workflow, Zap,
   type LucideIcon,
 } from "lucide-react";
 
-export type NavItem = { title: string; href: string; icon: LucideIcon; short?: string };
+/** `label` = texto curto na sidebar (dentro do grupo); `title` = nome completo (cabeçalho do celular, tooltip). */
+export type NavItem = { title: string; href: string; icon: LucideIcon; short?: string; label?: string };
 
 /** Itens do menu principal (sidebar no desktop, gaveta no celular). Visibilidade sempre pelo RBAC (canAccessModule). */
 export const MENU_ITEMS: NavItem[] = [
   { title: "Painel", href: "/painel", icon: LayoutDashboard },
-  { title: "Pipelines", href: "/", icon: Kanban },
+  { title: "Pipelines", href: "/", icon: Kanban, label: "Pipeline de vendas" },
   { title: "Contatos & Clientes", href: "/contatos", icon: Users },
   { title: "Segmentos", href: "/segmentos", icon: Layers },
-  { title: "Atendimento", href: "/chat", icon: MessageSquare, short: "Atendimento" },
-  { title: "Catálogo de Produtos", href: "/produtos", icon: PackageSearch },
-  { title: "Filas", href: "/filas", icon: ListOrdered },
+  { title: "Atendimento", href: "/chat", icon: MessageSquare, short: "Atendimento", label: "Conversas" },
+  { title: "Catálogo de Produtos", href: "/produtos", icon: PackageSearch, label: "Catálogo" },
+  { title: "Filas", href: "/filas", icon: ListOrdered, label: "Filas de atendimento" },
   { title: "Respostas Rápidas", href: "/respostas-rapidas", icon: MessageSquareText },
-  { title: "Métricas de Atendimento", href: "/metricas-atendimento", icon: BarChart3 },
-  { title: "Desempenho de Atendentes", href: "/atendentes", icon: Users, short: "Atendentes" },
+  { title: "Métricas de Atendimento", href: "/metricas-atendimento", icon: BarChart3, label: "Métricas" },
+  { title: "Desempenho de Atendentes", href: "/atendentes", icon: Users, short: "Atendentes", label: "Desempenho da equipe" },
   { title: "Vendas ao vivo", href: "/vendas/ao-vivo", icon: Zap, short: "Ao Vivo" },
   { title: "Lojas", href: "/lojas", icon: Store },
-  { title: "Metas de vendedores", href: "/vendas/metas", icon: Target, short: "Metas" },
-  { title: "Campanhas e premiações", href: "/vendas/campanhas", icon: Trophy },
+  { title: "Metas de vendedores", href: "/vendas/metas", icon: Target, short: "Metas", label: "Metas" },
+  { title: "Campanhas e premiações", href: "/vendas/campanhas", icon: Trophy, label: "Premiações" },
   { title: "Brasil Points", href: "/brasil-points", icon: Coins },
-  { title: "Campanhas e disparos", href: "/campanhas", icon: Megaphone },
+  { title: "Campanhas e disparos", href: "/campanhas", icon: Megaphone, label: "Campanhas e disparos" },
   { title: "Modelos WhatsApp", href: "/modelos", icon: FileText },
   { title: "Pesquisas NPS", href: "/nps", icon: Award },
   { title: "Automações", href: "/automacoes", icon: Workflow },
-  { title: "Clientes VIP & Pontuação", href: "/clientes-vip", icon: Gem },
+  { title: "Clientes VIP & Pontuação", href: "/clientes-vip", icon: Gem, label: "Clientes VIP" },
   { title: "Usuários", href: "/usuarios", icon: UserCog },
   { title: "Permissões", href: "/permissoes", icon: KeyRound },
   { title: "Régua de Cobrança", href: "/financeiro/regua", icon: CalendarClock, short: "Régua" },
@@ -38,6 +39,31 @@ export const MENU_ITEMS: NavItem[] = [
   { title: "Configurações", href: "/configuracoes", icon: Settings },
 ];
 
+export type NavGroup = { id: string; label: string; icon: LucideIcon; hrefs: string[] };
+
+/**
+ * Grupos da sidebar por domínio e na ordem do dia a dia: atender → vender → relacionamento → marketing → cobrança →
+ * administração. Cada item do menu (fora o Painel, que fica solto no topo) pertence a exatamente um grupo.
+ */
+export const NAV_GROUPS: NavGroup[] = [
+  { id: "atendimento", label: "Atendimento", icon: Headphones, hrefs: ["/chat", "/filas", "/respostas-rapidas", "/metricas-atendimento", "/atendentes"] },
+  { id: "vendas", label: "Vendas", icon: TrendingUp, hrefs: ["/", "/vendas/ao-vivo", "/produtos", "/vendas/metas", "/vendas/campanhas"] },
+  { id: "clientes", label: "Clientes", icon: Contact, hrefs: ["/contatos", "/segmentos", "/clientes-vip", "/brasil-points"] },
+  { id: "marketing", label: "Marketing", icon: Megaphone, hrefs: ["/campanhas", "/modelos", "/automacoes", "/nps"] },
+  { id: "financeiro", label: "Financeiro", icon: Wallet, hrefs: ["/financeiro/regua", "/financeiro/campanhas", "/financeiro/inadimplentes", "/financeiro/logs"] },
+  { id: "administracao", label: "Administração", icon: ShieldCheck, hrefs: ["/lojas", "/usuarios", "/permissoes", "/ia", "/configuracoes"] },
+];
+/** Itens soltos no topo, fora dos grupos. */
+export const TOP_ITEMS = ["/painel"];
+
+/** Rota atual pertence ao item? Considera subrotas (/vendas/metas/123), nunca "/" como prefixo. */
+export const isNavActive = (pathname: string, href: string) => pathname === href || (href !== "/" && pathname.startsWith(`${href}/`));
+
+/** Item de menu mais específico para a rota atual (para o estado ativo único na sidebar). */
+export function activeNavHref(pathname: string) {
+  return MENU_ITEMS.filter((item) => isNavActive(pathname, item.href)).sort((a, b) => b.href.length - a.href.length)[0]?.href ?? null;
+}
+
 /** Atalhos da barra inferior no celular (os mais usados em movimento), na ordem; o 4º botão é sempre "Menu". */
 export const BOTTOM_SHORTCUTS = ["/vendas/ao-vivo", "/chat", "/atendentes", "/vendas/metas", "/painel", "/"];
 
@@ -46,9 +72,8 @@ const EXTRA_TITLES: Record<string, string> = { "/manual": "Manual do sistema", "
 /** Título da página atual para o cabeçalho do celular (rota exata ou o item de menu mais específico). */
 export function pageTitle(pathname: string) {
   if (EXTRA_TITLES[pathname]) return EXTRA_TITLES[pathname];
-  const match = MENU_ITEMS.filter((item) => item.href === pathname || (item.href !== "/" && pathname.startsWith(`${item.href}/`)))
-    .sort((a, b) => b.href.length - a.href.length)[0];
-  return match?.title ?? "Óticas Brasil";
+  const href = activeNavHref(pathname);
+  return MENU_ITEMS.find((item) => item.href === href)?.title ?? "Óticas Brasil";
 }
 
 export const navByHref = (href: string) => MENU_ITEMS.find((item) => item.href === href);

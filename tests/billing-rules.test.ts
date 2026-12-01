@@ -175,7 +175,7 @@ describe("menu Financeiro e RBAC", () => {
       expect(moduleForPath(href)).toBe("financeiro");
     }
     expect(MODULES.find((module) => module.key === "financeiro")?.group).toBe("Financeiro");
-    expect(readFileSync("components/Sidebar.tsx", "utf8")).toContain('{ id: "financeiro", label: "Financeiro"');
+    expect(readFileSync("components/nav-items.ts", "utf8")).toContain('{ id: "financeiro", label: "Financeiro"');
   });
 
   it("ações de configurar a régua e disparar ficam desligadas para cargos existentes; admin pode", () => {

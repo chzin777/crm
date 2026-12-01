@@ -9,8 +9,8 @@ import { authClient } from "@/lib/auth-client";
 import { usePermissions } from "@/hooks/usePermissions";
 import { canAccessModule, moduleForPath } from "@/lib/permissions";
 import { PresenceSelector } from "@/components/PresenceSelector";
-import { ChevronDown, LogOut, User as UserIcon, TrendingUp, Target, Building2, BookOpen, Wallet } from "lucide-react";
-import { MENU_ITEMS } from "@/components/nav-items";
+import { ChevronDown, LogOut, User as UserIcon, BookOpen } from "lucide-react";
+import { MENU_ITEMS, NAV_GROUPS, TOP_ITEMS, activeNavHref } from "@/components/nav-items";
 
 const ITEM_ACTIVE = "bg-[#051647]/[0.07] text-[#051647] dark:bg-white/10 dark:text-[#C4D600]";
 const ICON_ACTIVE = "text-[#051647] dark:text-[#C4D600]";
@@ -72,16 +72,14 @@ export function Sidebar({ collapsed, mobile = false }: { collapsed?: boolean; mo
 
   const byHref = (href: string) => menuItems.find((item) => item.href === href)!;
 
-  const navGroups = [
-    { id: "vendas", label: "Vendas", icon: TrendingUp, items: [byHref("/"), byHref("/chat"), byHref("/produtos"), byHref("/filas"), byHref("/respostas-rapidas"), byHref("/metricas-atendimento"), byHref("/atendentes"), byHref("/vendas/ao-vivo")] },
-    { id: "marketing", label: "Marketing", icon: Target, items: [byHref("/contatos"), byHref("/segmentos"), byHref("/campanhas"), byHref("/modelos"), byHref("/nps"), byHref("/automacoes"), byHref("/clientes-vip")] },
-    { id: "gestao", label: "Gestão", icon: Building2, items: [byHref("/lojas"), byHref("/vendas/metas"), byHref("/vendas/campanhas"), byHref("/brasil-points"), byHref("/usuarios"), byHref("/permissoes")] },
-    { id: "financeiro", label: "Financeiro", icon: Wallet, items: [byHref("/financeiro/regua"), byHref("/financeiro/campanhas"), byHref("/financeiro/inadimplentes"), byHref("/financeiro/logs")] },
-  ]
-    .map((group) => ({ ...group, items: group.items.filter((item) => canAccess(item.href)) }))
+  // Grupos por domínio (components/nav-items.ts), só com o que o perfil pode acessar.
+  const navGroups = NAV_GROUPS
+    .map((group) => ({ ...group, items: group.hrefs.map(byHref).filter((item) => item && canAccess(item.href)) }))
     .filter((group) => group.items.length > 0);
 
-  const activeGroupId = navGroups.find((group) => group.items.some((item) => item.href === pathname))?.id;
+  // Item ativo = o mais específico para a rota atual (inclui subrotas, ex.: /vendas/metas/123).
+  const activeHref = activeNavHref(pathname);
+  const activeGroupId = navGroups.find((group) => group.items.some((item) => item.href === activeHref))?.id;
   const isGroupExpanded = (id: string) => expandedGroups[id] ?? id === activeGroupId;
   const toggleGroup = (id: string) => setExpandedGroups((groups) => ({ ...groups, [id]: !isGroupExpanded(id) }));
 
@@ -107,13 +105,15 @@ export function Sidebar({ collapsed, mobile = false }: { collapsed?: boolean; mo
 
         <nav aria-label="Navegação principal" className="flex-1 space-y-1 overflow-y-auto px-3 pb-4">
           {/* Painel (overview) */}
-          {canAccess("/painel") && (() => {
-            const item = byHref("/painel");
+          {TOP_ITEMS.filter((href) => canAccess(href)).map((href) => {
+            const item = byHref(href);
             const Icon = item.icon;
-            const isActive = pathname === item.href;
+            const isActive = activeHref === item.href;
             return (
               <Link
+                key={item.href}
                 href={item.href}
+                aria-current={isActive ? "page" : undefined}
                 title={isCollapsed ? item.title : undefined}
                 aria-label={isCollapsed ? item.title : undefined}
                 className={`group flex w-full items-center rounded-lg py-2.5 compact:py-1.5 text-[13px] font-medium transition-colors cursor-pointer hover:cursor-pointer ${
@@ -126,12 +126,12 @@ export function Sidebar({ collapsed, mobile = false }: { collapsed?: boolean; mo
                 <span className={`truncate transition-opacity duration-200 ${isCollapsed ? "w-0 opacity-0" : "opacity-100"}`}>{item.title}</span>
               </Link>
             );
-          })()}
+          })}
 
           {/* Grupos de navegação */}
           {navGroups.map((group) => {
             const expanded = isGroupExpanded(group.id);
-            const groupActive = group.items.some((item) => item.href === pathname);
+            const groupActive = group.id === activeGroupId;
             const GroupIcon = group.icon;
             return (
               <div key={group.id} className="pt-1">
@@ -139,6 +139,7 @@ export function Sidebar({ collapsed, mobile = false }: { collapsed?: boolean; mo
                   type="button"
                   aria-expanded={expanded}
                   title={isCollapsed ? group.label : undefined}
+                  aria-label={isCollapsed ? group.label : undefined}
                   onClick={() => toggleGroup(group.id)}
                   className={`group flex w-full items-center justify-start rounded-lg py-2.5 compact:py-1.5 text-[13px] font-medium transition-colors cursor-pointer hover:cursor-pointer ${
                     isCollapsed ? "justify-center px-0" : "gap-3 px-3"
@@ -155,6 +156,28 @@ export function Sidebar({ collapsed, mobile = false }: { collapsed?: boolean; mo
                   {!isCollapsed && !expanded && chatCount > 0 && group.items.some((item) => item.href === "/chat") && countBadge("")}
                   <ChevronDown className={`h-4 w-4 shrink-0 text-[#929bad] transition-[transform,opacity,width] duration-200 ${expanded ? "rotate-180" : ""} ${isCollapsed ? "w-0 overflow-hidden opacity-0" : "opacity-100"}`} />
                 </button>
+                {/* Recolhida: o grupo aberto mostra os itens só com ícone (tooltip com o nome), sem perder acesso a nenhuma rota. */}
+                {isCollapsed && expanded && (
+                  <div className="mx-auto mt-0.5 flex w-11 flex-col items-center gap-0.5 rounded-xl bg-[#f7f8fa] py-1 dark:bg-white/5">
+                    {group.items.map((item) => {
+                      const Icon = item.icon;
+                      const itemActive = activeHref === item.href;
+                      return (
+                        <Link
+                          key={item.href}
+                          href={item.href}
+                          title={item.title}
+                          aria-label={item.title}
+                          aria-current={itemActive ? "page" : undefined}
+                          className={`group relative grid h-9 w-9 cursor-pointer place-items-center rounded-lg transition-colors ${itemActive ? ITEM_ACTIVE : "text-slate-400 hover:bg-white hover:text-[#142344] dark:text-slate-500 dark:hover:bg-white/10 dark:hover:text-white"}`}
+                        >
+                          <Icon className={`h-4 w-4 ${itemActive ? ICON_ACTIVE : ""}`} />
+                          {item.href === "/chat" && chatCount > 0 && <span aria-hidden="true" className="absolute right-1 top-1 h-2 w-2 rounded-full bg-[#F7915E]" />}
+                        </Link>
+                      );
+                    })}
+                  </div>
+                )}
                 {!isCollapsed && (
                   <div
                     aria-hidden={!expanded}
@@ -170,7 +193,7 @@ export function Sidebar({ collapsed, mobile = false }: { collapsed?: boolean; mo
                           <span aria-hidden="true" className="pointer-events-none absolute bottom-[18px] left-0 top-[18px] border-l border-[#d8dee8] dark:border-slate-700" />
                           {group.items.map((item) => {
                             const Icon = item.icon;
-                            const itemActive = pathname === item.href;
+                            const itemActive = activeHref === item.href;
                             return (
                               <div key={item.href} className="relative pl-3">
                                 <span
@@ -179,6 +202,9 @@ export function Sidebar({ collapsed, mobile = false }: { collapsed?: boolean; mo
                                 />
                                 <Link
                                   href={item.href}
+                                  title={item.label && item.label !== item.title ? item.title : undefined}
+                                  aria-current={itemActive ? "page" : undefined}
+                                  tabIndex={expanded ? undefined : -1}
                                   className={`group flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-xs text-left font-medium transition-colors duration-150 cursor-pointer hover:cursor-pointer ${
                                     itemActive
                                       ? ITEM_ACTIVE
@@ -186,7 +212,7 @@ export function Sidebar({ collapsed, mobile = false }: { collapsed?: boolean; mo
                                   }`}
                                 >
                                   <Icon className={`h-4 w-4 shrink-0 transition-colors ${itemActive ? ICON_ACTIVE : "text-slate-400 group-hover:text-current dark:text-slate-500"}`} />
-                                  <span className="min-w-0 flex-1 truncate">{item.title}</span>
+                                  <span className="min-w-0 flex-1 truncate">{item.label ?? item.title}</span>
                                   {item.href === "/chat" && chatCount > 0 && countBadge("ml-auto")}
                                 </Link>
                               </div>
@@ -201,30 +227,8 @@ export function Sidebar({ collapsed, mobile = false }: { collapsed?: boolean; mo
             );
           })}
 
-          {/* Inteligência Artificial e Configurações: itens soltos, fora dos grupos */}
-          {["/ia", "/configuracoes"].filter((href) => canAccess(href)).map((href) => {
-            const item = byHref(href);
-            const Icon = item.icon;
-            const isActive = pathname === item.href;
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                title={isCollapsed ? item.title : undefined}
-                aria-label={isCollapsed ? item.title : undefined}
-                className={`group mt-1 flex w-full items-center rounded-lg py-2.5 compact:py-1.5 text-[13px] font-medium transition-colors cursor-pointer hover:cursor-pointer ${
-                  isCollapsed ? "justify-center px-0" : "gap-3 px-3"
-                } ${
-                  isActive ? ITEM_ACTIVE : "text-[#68748a] hover:bg-[#f7f8fa] hover:text-[#142344] dark:text-slate-400 dark:hover:bg-white/5 dark:hover:text-white"
-                }`}
-              >
-                <Icon className={`h-5 w-5 shrink-0 transition-colors ${isActive ? ICON_ACTIVE : ICON_IDLE}`} />
-                <span className={`truncate transition-opacity duration-200 ${isCollapsed ? "w-0 opacity-0" : "opacity-100"}`}>{item.title}</span>
-              </Link>
-            );
-          })}
-
           {/* Manual do sistema: liberado para todos */}
+          <div aria-hidden="true" className="mx-3 my-2 border-t border-[#e2e6ee] dark:border-slate-800" />
           <Link
             href="/manual"
             title={isCollapsed ? "Manual do sistema" : undefined}
