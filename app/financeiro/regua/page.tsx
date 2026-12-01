@@ -3,13 +3,13 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  ArrowRight, CalendarClock, Check, CheckCircle2, ChevronDown, ChevronRight, Copy, Flag, Info, Loader2, MessageCircle, PhoneOff, Phone, Plus, RefreshCw, RotateCcw, Save, Search, Send,
+  ArrowRight, Check, ChevronDown, ChevronRight, Info, Loader2, MessageCircle, PhoneOff, Phone, Plus, RefreshCw, RotateCcw, Save, Search, Send,
   ArrowDown, ArrowUp, Settings2, Trash2, TriangleAlert, Users, Zap, ZapOff,
 } from "lucide-react";
 import { useToast } from "@/components/ToastProvider";
 import { usePermissions } from "@/hooks/usePermissions";
 import { LoadingSpinner } from "@/components/LoadingSpinner";
-import { MAX_CALLS, TEMPLATE_VARIABLES, fillTemplate, type PlanSummary, type TemplateVariable } from "@/lib/billing/rules";
+import { MAX_CALLS, TEMPLATE_VARIABLES, fillTemplate, type TemplateVariable } from "@/lib/billing/rules";
 import {
   MAX_PIPELINE_STAGES, TRIGGER_KINDS, buildTimeline, pipelineTriggerText, sanitizePipelineStages, timelineWarnings, triggerLabel, triggerShortcuts,
   type ConfiguredColumn, type PipelineStageConfig, type PipelineTrigger, type PipelineTriggerKind,
@@ -22,16 +22,15 @@ import {
 
 type Stage = { callNumber: number; name: string; templateName: string | null; templateLanguage: string; daysOverdue: number; minIntervalDays: number; variables: TemplateVariable[]; isActive: boolean };
 type Template = { name: string; language: string; category: string; body: string; params: number };
-type Indicators = PlanSummary & { dispatched: number };
 type Column = ConfiguredColumn;
-type PipelineData = { stages: Stage[]; indicators: Record<string, Indicators>; columns: Column[]; unassigned: number; criticalDays: number; stores: { code: string; name: string }[] };
+type PipelineData = { stages: Stage[]; columns: Column[]; unassigned: number; criticalDays: number; stores: { code: string; name: string }[] };
 type ReguaTab = "regua" | "chamadas" | "timeline";
 type Timeline = ReturnType<typeof buildTimeline<Stage>>;
 
 const REGUA_TABS: { id: ReguaTab; label: string; description: string }[] = [
   { id: "regua", label: "Régua", description: "Etapas, gatilhos e regras" },
   { id: "chamadas", label: "Chamadas", description: "Modelos e mensagens das etapas" },
-  { id: "timeline", label: "Timeline", description: "Andamento operacional e pipeline" },
+  { id: "timeline", label: "Pipeline", description: "Andamento dos clientes por etapa" },
 ];
 
 /** Etapas padrão (sempre existem); as extras podem ser removidas a partir da última. */
@@ -308,36 +307,6 @@ export default function ReguaPage() {
 
       {activeTab === "timeline" && (
         <section role="tabpanel" id="regua-panel-timeline" aria-labelledby="regua-tab-timeline" className="min-w-0 space-y-6">
-          <section aria-label="Linha do tempo da régua" className="min-w-0 space-y-3">
-            <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-              <h2 className="flex items-center gap-2 text-sm font-bold text-[#051647] dark:text-white"><CalendarClock className="h-4 w-4 text-[#002187] dark:text-[#C4D600]" />Linha do tempo</h2>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400">Cada título recebe cada chamada uma única vez; números inválidos nunca entram na fila.</p>
-            </div>
-            {warnings.map((warning) => (
-              <p key={warning} role="status" className="flex items-start gap-2 rounded-lg border border-[#F7915E]/40 bg-[#F7915E]/10 px-3 py-2 text-xs text-[#9a3d12] dark:text-[#F7915E]"><TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />{warning}</p>
-            ))}
-            {!stages ? (
-              <div className="flex justify-center py-16"><LoadingSpinner label="Carregando régua" /></div>
-            ) : (
-              <ol className="grid min-w-0 auto-cols-[minmax(232px,1fr)] grid-flow-col gap-3 overflow-x-auto overscroll-x-contain pb-2 [scrollbar-width:thin]">
-                {timeline.map((mark, index) => (
-                  <li key={mark.kind === "due" ? "due" : `call-${mark.stage.callNumber}`} className="flex min-w-0 flex-col">
-                    <div className="mb-2 flex items-center gap-2" aria-hidden>
-                      <span className={`h-3 w-3 shrink-0 rounded-full ring-4 ring-white dark:ring-[#051647] ${mark.kind === "due" ? "bg-[#F7915E]" : mark.stage.isActive ? "bg-[#C4D600]" : "bg-slate-300 dark:bg-slate-600"}`} />
-                      <span className="text-[10px] font-bold tabular-nums text-[#002187] dark:text-[#C4D600]">{dayLabel(mark.day)}</span>
-                      {index < timeline.length - 1 && <span className="h-px flex-1 border-t-2 border-dashed border-slate-200 dark:border-white/10" />}
-                    </div>
-                    {mark.kind === "due" ? (
-                      <DueCard />
-                    ) : (
-                      <TimelineStage stage={mark.stage} effectiveDay={mark.day} indicators={pipeline?.indicators[String(mark.stage.callNumber)] ?? null} loadingIndicators={pipelineLoading} campaignHref={canSend ? `/financeiro/campanhas?nova=1&call=${mark.stage.callNumber}&${scope}` : null} />
-                    )}
-                  </li>
-                ))}
-              </ol>
-            )}
-          </section>
-
           <section aria-label="Pipeline de cobrança" className="min-w-0 space-y-3">
             <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
               <h2 className="flex items-center gap-2 text-sm font-bold text-[#051647] dark:text-white"><Users className="h-4 w-4 text-[#002187] dark:text-[#C4D600]" />Pipeline de cobrança</h2>
@@ -716,62 +685,8 @@ function CallEditor({ stage, effectiveDay, templates, templatesError, templatesL
 }
 
 /* ------------------------------------------------------------------ */
-/* Aba Timeline                                                        */
+/* Aba Pipeline                                                        */
 /* ------------------------------------------------------------------ */
-
-const timelineCard = `${cardClass} flex h-full min-h-[212px] min-w-0 flex-col gap-3`;
-
-function DueCard() {
-  return (
-    <section className={timelineCard}>
-      <header className="min-w-0">
-        <h3 className="flex items-center gap-1.5 truncate text-sm font-bold text-slate-900 dark:text-white"><Flag className="h-3.5 w-3.5 shrink-0 text-[#F7915E]" />Vencimento</h3>
-        <p className="truncate text-[11px] text-slate-500 dark:text-slate-400">Dia 0 · marco inicial da cobrança</p>
-      </header>
-      <p className="flex-1 rounded-lg bg-slate-50 p-2.5 text-[11px] leading-relaxed text-slate-600 dark:bg-white/5 dark:text-slate-300">
-        Títulos que vencem hoje entram na régua. Etapas com gatilho antes do vencimento funcionam como lembrete; as demais contam os dias de atraso a partir daqui.
-      </p>
-    </section>
-  );
-}
-
-function TimelineStage({ stage, effectiveDay, indicators, loadingIndicators, campaignHref }: {
-  stage: Stage; effectiveDay: number; indicators: Indicators | null; loadingIndicators: boolean; campaignHref: string | null;
-}) {
-  return (
-    <section className={timelineCard}>
-      <header className="flex min-w-0 items-start justify-between gap-2">
-        <div className="min-w-0">
-          <h3 className="truncate text-sm font-bold text-slate-900 dark:text-white">{stage.name}</h3>
-          <p className="truncate text-[11px] text-slate-500 dark:text-slate-400">{triggerLabel(stage.daysOverdue)}{effectiveDay !== stage.daysOverdue ? ` · efetivo ${dayLabel(effectiveDay)}` : ""}</p>
-        </div>
-        <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${stage.isActive ? "bg-[#C4D600]/20 text-[#051647] dark:text-[#C4D600]" : "bg-slate-100 text-slate-500 dark:bg-white/10 dark:text-slate-400"}`}>{stage.isActive ? "Ativa" : "Inativa"}</span>
-      </header>
-      <div className="grid min-w-0 flex-1 grid-cols-2 content-start gap-2">
-        <Indicator icon={CheckCircle2} label="Aptos hoje" value={indicators?.eligible} tone="good" loading={loadingIndicators} />
-        <Indicator icon={Send} label="Já disparados" value={indicators?.dispatched} loading={loadingIndicators} />
-        <Indicator icon={PhoneOff} label="Nº inválido" value={indicators?.invalidPhone} tone="warn" loading={loadingIndicators} />
-        <Indicator icon={Copy} label="Já receberam" value={indicators?.duplicate} tone="warn" loading={loadingIndicators} />
-      </div>
-      <div className="flex h-9 justify-end">
-        {campaignHref && <Link href={campaignHref} className={ghostButton}><Send className="h-3.5 w-3.5" />Abrir campanha</Link>}
-      </div>
-    </section>
-  );
-}
-
-function Indicator({ icon: Icon, label, value, tone, loading }: { icon: typeof Users; label: string; value: number | undefined; tone?: "good" | "warn"; loading: boolean }) {
-  const color = tone === "good" ? "text-emerald-700 dark:text-emerald-300" : tone === "warn" && value ? "text-[#b4521f] dark:text-[#F7915E]" : "text-slate-900 dark:text-white";
-  return (
-    <div className="flex min-w-0 items-center gap-2 rounded-lg bg-slate-50 p-2 dark:bg-white/5">
-      <Icon className={`h-3.5 w-3.5 shrink-0 ${color}`} />
-      <div className="min-w-0">
-        <p className={`text-sm font-bold tabular-nums ${color}`}>{value === undefined ? (loading ? "…" : "-") : int(value)}</p>
-        <p className="truncate text-[10px] text-slate-500 dark:text-slate-400">{label}</p>
-      </div>
-    </div>
-  );
-}
 
 /** Cor do topo da coluna pelo tipo de gatilho (etapas criadas pelo usuário seguem o mesmo código visual). */
 function columnAccent(column: Column) {

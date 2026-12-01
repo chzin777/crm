@@ -1,6 +1,6 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
-import { buildConfiguredPipeline, CRITICAL_DAYS, defaultPipelineStages, regularizedFromDispatches, sanitizePipelineStages, stageIndicators, type PipelineStageConfig } from "@/lib/billing/pipeline";
+import { buildConfiguredPipeline, CRITICAL_DAYS, defaultPipelineStages, regularizedFromDispatches, sanitizePipelineStages, type PipelineStageConfig } from "@/lib/billing/pipeline";
 import { prisma } from "@/lib/prisma";
 import type { Prisma } from "@/generated/prisma/client";
 import { brDay } from "@/lib/br-time";
@@ -84,39 +84,19 @@ export async function getCustomers(filters: BillingFilters, options: { fresh?: b
 // ---------------------------------------------------------------- pipeline da régua
 
 /**
- * Régua + pipeline: indicadores por chamada (aptos hoje, bloqueados, já disparados) e estágios do ciclo com
- * quantidade e R$, sobre os mesmos filtros (loja, vencimento, etapa) do resto do Financeiro.
+ * Pipeline de cobrança: etapas configuradas com quantidade de clientes e R$, sobre os mesmos filtros (loja,
+ * vencimento, etapa) do resto do Financeiro.
  */
 export async function billingPipeline(filters: BillingFilters) {
   const receivables = await fetchReceivables(filters.dueFrom, filters.dueTo);
   const calls = await loadCalls(receivables.map((item) => item.id));
   const groups = groupCustomers(receivables, filters, brDay(), calls);
   const stages = await getStages();
-  const blocked = await blockedPhones();
   const now = new Date();
   const ruleOf = (callNumber: CallNumber): StageRule => {
     const stage = stages.find((item) => item.callNumber === callNumber)!;
     return { callNumber, daysOverdue: stage.daysOverdue, minIntervalDays: stage.minIntervalDays };
   };
-  const sentByCall = await prisma.billingDispatch.groupBy({ by: ["callNumber"], where: { status: { in: [...DELIVERED_LIKE] } }, _count: { _all: true } });
-  const indicators = Object.fromEntries(
-    await Promise.all(
-      stages.map(({ callNumber }) => callNumber).map(async (callNumber) => {
-        const calledPhones = await loadCalledPhones(callNumber);
-        return [
-          callNumber,
-          stageIndicators(
-            groups,
-            ruleOf(callNumber),
-            now,
-            sentByCall.find((row) => row.callNumber === callNumber)?._count._all ?? 0,
-            (phone) => blocked.invalid.has(phone) || blocked.optOut.has(phone),
-            calledPhones
-          ),
-        ] as const;
-      })
-    )
-  );
   const dispatches = await prisma.billingDispatch.findMany({
     where: { status: { in: [...DELIVERED_LIKE] }, oldestDue: { gte: filters.dueFrom, lte: filters.dueTo } },
     select: { cpf: true, customerName: true, storeCode: true, storeName: true, titleIds: true, amount: true, callNumber: true, status: true, sentAt: true },
@@ -133,7 +113,7 @@ export async function billingPipeline(filters: BillingFilters) {
   const { columns, unassigned } = buildConfiguredPipeline(groups, pipelineStages, rules, now, regularized);
   const stores = [...new Map(receivables.filter((item) => item.storeCode).map((item) => [item.storeCode.replace(/^0+(?=\d)/, ""), item.store])).entries()]
     .map(([code, name]) => ({ code, name })).sort((a, b) => Number(a.code) - Number(b.code));
-  return { stages, indicators, columns, unassigned, criticalDays: CRITICAL_DAYS, stores };
+  return { stages, columns, unassigned, criticalDays: CRITICAL_DAYS, stores };
 }
 
 // ---------------------------------------------------------------- régua

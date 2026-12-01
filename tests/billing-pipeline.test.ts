@@ -44,14 +44,16 @@ describe("separação da página da régua", () => {
     expect(page).toContain("Salvar alterações");
   });
 
-  it("timeline concentra a linha do tempo e o pipeline, sem filtros fora dela", () => {
+  it("aba Pipeline mostra só o pipeline editável (sem linha do tempo), com filtros só nela", () => {
     const page = readFileSync("app/financeiro/regua/page.tsx", "utf8");
-    expect(page).toContain('aria-label="Linha do tempo da régua"');
+    expect(page).not.toContain("Linha do tempo");
+    expect(page).not.toContain("function TimelineStage");
+    expect(page).not.toContain("function DueCard");
+    expect(page).toContain('{ id: "timeline", label: "Pipeline"');
     expect(page).toContain('aria-label="Pipeline de cobrança"');
+    expect(page).toContain("Editar etapas");
     expect(page).toContain('showFilters && activeTab === "timeline"');
-    // Linha do tempo em trilha horizontal com cards de mesma altura; pipeline contínuo da esquerda para a direita.
-    expect(page).toContain("grid-flow-col gap-3 overflow-x-auto");
-    expect(page).toContain("flex h-full min-h-[212px] min-w-0 flex-col");
+    // Pipeline contínuo da esquerda para a direita.
     expect(page).toContain("flex min-w-0 flex-nowrap items-stretch gap-3 overflow-x-auto");
     expect(page).not.toContain("sm:grid-cols-2 2xl:grid-cols-3");
   });
