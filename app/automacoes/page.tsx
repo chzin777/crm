@@ -7,6 +7,8 @@ import { AlertTriangle, CheckCircle2, Clock, FilePlus2, Loader2, Pause, Play, Pl
 import { EntityDialog } from "@/components/EntityDialog";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { CommercialAutomations } from "@/components/automations/CommercialAutomations";
+import { ChatSettingsLoader } from "@/components/chat/ChatSettingsLoader";
+import { MenuSettingsPanel } from "@/components/chat/MenuSettingsPanel";
 import { useToast } from "@/components/ToastProvider";
 
 type FlowRow = { id: string; name: string; description: string; status: "draft" | "active" | "paused"; trigger: string; steps: number; missingTemplate?: boolean; running: number; completed: number; failed: number; cancelled: number; updatedAt: string };
@@ -174,6 +176,17 @@ export default function AutomationsPage() {
       )}
 
       <CommercialAutomations />
+
+      {/* Automações do atendimento no WhatsApp (antes em /filas > Menu e avisos): mesmas configurações já salvas. */}
+      <section aria-labelledby="chat-automations-title" className="space-y-3">
+        <div>
+          <h2 id="chat-automations-title" className="text-base font-bold text-[#051647] dark:text-white">Menu, silêncio do cliente e encerramento</h2>
+          <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">Menu automático das conversas novas, a pergunta quando o cliente para de responder e o encerramento por inatividade.</p>
+        </div>
+        <ChatSettingsLoader>
+          {({ queues, agents }) => <MenuSettingsPanel queues={queues} agents={agents.filter((agent) => agent.hasChatAccess)} />}
+        </ChatSettingsLoader>
+      </section>
 
       {creating && (
         <EntityDialog titleId="nova-automacao" title="Nova automação" description="Comece do zero, por um modelo pronto ou descreva o fluxo para a IA montar (você ajusta tudo no editor)." onClose={() => { if (busy !== "ai") setCreating(false); }} size="md">

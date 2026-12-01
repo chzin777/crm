@@ -44,6 +44,13 @@ export async function register() {
       .catch((error) => console.error("[process] retomada automática dos disparos:", error));
   }, BOOT_RESUME_DELAY_MS).unref();
 
+  // /painel: aquece a visão padrão (30 dias) no Redis para a primeira visita depois do deploy abrir na hora.
+  setTimeout(() => {
+    void import("@/lib/customer-dashboard")
+      .then(({ getCustomerDashboard, getCustomerDashboardOptions }) => Promise.all([getCustomerDashboard({ preset: "30d", compare: "prev", inactiveDays: 90 }), getCustomerDashboardOptions()]))
+      .catch((error) => console.error("[process] aquecimento do painel:", error));
+  }, BOOT_RESUME_DELAY_MS * 2).unref();
+
   // Cobrança (Financeiro): retoma a fila de envio após deploy/queda; a trava por item no banco evita envio em dobro.
   setInterval(() => {
     if (closing) return;

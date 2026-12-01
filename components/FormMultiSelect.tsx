@@ -12,6 +12,12 @@ interface FormMultiSelectProps {
   ariaLabel?: string;
   required?: boolean;
   placeholder?: string;
+  /** Campo de pesquisa dentro da lista (listas longas, como lojas). */
+  searchable?: boolean;
+  /** Texto exibido de cada opção na lista (o chip mostra o valor curto). */
+  optionLabel?: (option: string) => string;
+  /** Chips visíveis no campo; o restante vira "+N". */
+  maxChips?: number;
 }
 
 export function FormMultiSelect({
@@ -22,8 +28,17 @@ export function FormMultiSelect({
   ariaLabel,
   required = false,
   placeholder = "Selecione as opções",
+  searchable = false,
+  optionLabel,
+  maxChips,
 }: FormMultiSelectProps) {
   const [isOpen, setIsOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const normalize = (value: string) => value.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+  const textOf = (option: string) => optionLabel?.(option) ?? option;
+  const visibleOptions = searchable && query.trim() ? options.filter((option) => normalize(`${option} ${textOf(option)}`).includes(normalize(query.trim()))) : options;
+  const chips = maxChips !== undefined ? selected.slice(0, maxChips) : selected;
+  const hiddenChips = selected.length - chips.length;
   const rootRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
@@ -34,7 +49,7 @@ export function FormMultiSelect({
     const rect = buttonRef.current.getBoundingClientRect();
     const viewportWidth = window.innerWidth;
     const viewportHeight = window.innerHeight;
-    const dropdownHeight = Math.min(options.length * 40 + 12, 260);
+    const dropdownHeight = Math.min(options.length * 40 + 12 + (searchable ? 48 : 0), 300);
     const margin = 8;
 
     let left = rect.left;
@@ -59,7 +74,7 @@ export function FormMultiSelect({
     }
 
     setDropdownPosition({ top, left, width });
-  }, [isOpen, options.length]);
+  }, [isOpen, options.length, searchable]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -110,16 +125,20 @@ export function FormMultiSelect({
         aria-label={ariaLabel ?? label}
         aria-haspopup="listbox"
         aria-expanded={isOpen}
-        onClick={() => setIsOpen((open) => !open)}
+        onClick={() => {
+          setIsOpen((open) => !open);
+          setQuery("");
+        }}
         className="flex h-auto min-h-10 w-full items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-left text-xs font-medium text-slate-700 shadow-xs transition-colors hover:border-[#002187] hover:bg-slate-50 dark:border-slate-700 dark:bg-[#07194f] dark:text-slate-200 dark:hover:border-[#C4D600] dark:hover:bg-[#051647] cursor-pointer hover:cursor-pointer"
       >
         <div className="flex flex-1 flex-wrap gap-1.5">
           {selected.length === 0 ? (
             <span className="text-slate-400">{placeholder}</span>
           ) : (
-            selected.map((item) => (
+            chips.map((item) => (
               <span
                 key={item}
+                title={textOf(item)}
                 className="inline-flex items-center gap-1 rounded-lg bg-[#051647]/10 px-2 py-0.5 text-[11px] font-semibold text-[#051647] dark:bg-[#C4D600]/15 dark:text-[#C4D600]"
               >
                 {item}
@@ -134,6 +153,7 @@ export function FormMultiSelect({
               </span>
             ))
           )}
+          {hiddenChips > 0 && <span className="inline-flex items-center rounded-lg bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-600 dark:bg-white/10 dark:text-slate-300">+{hiddenChips}</span>}
         </div>
         <ChevronDown className={`h-4 w-4 shrink-0 text-slate-400 transition-transform ${isOpen ? "rotate-180" : ""}`} />
       </button>
@@ -146,10 +166,22 @@ export function FormMultiSelect({
           className="fixed z-[9999] max-h-64 overflow-y-auto rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl dark:border-slate-700 dark:bg-[#07194f]"
           style={{ top: dropdownPosition.top, left: dropdownPosition.left, width: dropdownPosition.width }}
         >
-          {options.length === 0 ? (
-            <div className="px-3 py-2 text-xs text-slate-400 dark:text-slate-500">Nenhuma opção disponível</div>
+          {searchable && (
+            <div className="sticky top-0 z-10 -mx-1.5 -mt-1.5 mb-1 bg-white p-1.5 dark:bg-[#07194f]">
+              <input
+                autoFocus
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                placeholder="Pesquisar..."
+                aria-label={`Pesquisar em ${label}`}
+                className="h-9 w-full rounded-lg border border-slate-200 bg-slate-50 px-3 text-xs outline-none focus:border-[#002187] dark:border-slate-700 dark:bg-slate-800 dark:text-white dark:focus:border-[#C4D600]"
+              />
+            </div>
+          )}
+          {visibleOptions.length === 0 ? (
+            <div className="px-3 py-2 text-xs text-slate-400 dark:text-slate-500">{options.length === 0 ? "Nenhuma opção disponível" : "Nada encontrado"}</div>
           ) : (
-            options.map((option) => {
+            visibleOptions.map((option) => {
               const isSelected = selected.includes(option);
               return (
                 <button
@@ -170,7 +202,7 @@ export function FormMultiSelect({
                   >
                     {isSelected && <Check className="h-3.5 w-3.5 text-white dark:text-[#051647]" />}
                   </span>
-                  <span className="flex-1">{option}</span>
+                  <span className="min-w-0 flex-1 break-words">{textOf(option)}</span>
                 </button>
               );
             })

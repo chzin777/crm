@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, CircleDot, MessagesSquare, PauseCircle, Search, Store, Users } from "lucide-react";
+import { AlertTriangle, CircleDot, MessagesSquare, PauseCircle, Search, Users } from "lucide-react";
+import { FormMultiSelect } from "@/components/FormMultiSelect";
 import { Switch } from "@/components/chat/MenuFormParts";
 import { Metric, type QueueAgent, type QueueRecord, type StoreOption } from "@/components/chat/QueueBoard";
 import { initials } from "@/lib/chat/format";
@@ -132,33 +133,25 @@ function AgentCard({ agent, queues, act, stores }: { agent: QueueAgent; queues: 
 
       <LimitSlider agent={agent} onCommit={(capacity) => void act("/api/chat/team", "PATCH", { userId: agent.id, capacity }, "Limite salvo.")} />
 
-      <div className="space-y-1 text-xs text-slate-500 dark:text-slate-400">
-        <span className="flex items-center gap-1.5"><Store className="h-3.5 w-3.5" />Lojas do atendente (rodízio por loja)</span>
-        {(() => {
-          const linked = agent.stores ?? (agent.store ? [agent.store] : []);
-          const options = [...stores, ...linked.filter((code) => !stores.some((store) => store.code === code)).map((code) => ({ code, name: `Loja ${code}` }))];
-          return (
-            <div className="flex max-h-24 flex-wrap gap-1 overflow-y-auto">
-              {options.map((store) => {
-                const selected = linked.includes(store.code);
-                return (
-                  <button
-                    key={store.code}
-                    type="button"
-                    aria-pressed={selected}
-                    title={store.name}
-                    onClick={() => void act("/api/chat/team", "PATCH", { userId: agent.id, stores: selected ? linked.filter((code) => code !== store.code) : [...linked, store.code] }, "Lojas salvas.")}
-                    className={`cursor-pointer rounded-full border px-2 py-0.5 text-[11px] font-semibold transition ${selected ? "border-[#002187] bg-[#002187] text-white dark:border-[#C4D600] dark:bg-[#C4D600] dark:text-[#051647]" : "border-slate-200 text-slate-600 hover:border-[#002187] dark:border-slate-700 dark:text-slate-300"}`}
-                  >
-                    {store.code}
-                  </button>
-                );
-              })}
-              {options.length === 0 && <span className="text-[11px] text-slate-400">Nenhuma loja cadastrada.</span>}
-            </div>
-          );
-        })()}
-      </div>
+      {(() => {
+        const linked = agent.stores ?? (agent.store ? [agent.store] : []);
+        const options = [...stores, ...linked.filter((code) => !stores.some((store) => store.code === code)).map((code) => ({ code, name: `Loja ${code}` }))];
+        const names = new Map(options.map((store) => [store.code, store.name]));
+        return (
+          <div className="min-w-0">
+            <FormMultiSelect
+              label="Lojas do atendente (rodízio por loja)"
+              selected={linked}
+              options={options.map((store) => store.code)}
+              optionLabel={(code) => names.get(code) ?? `Loja ${code}`}
+              onChange={(next) => void act("/api/chat/team", "PATCH", { userId: agent.id, stores: next }, "Lojas salvas.")}
+              placeholder={options.length ? "Nenhuma loja selecionada" : "Nenhuma loja cadastrada"}
+              searchable
+              maxChips={4}
+            />
+          </div>
+        );
+      })()}
 
       <div>
         <div className="mb-1.5 flex justify-between text-xs text-slate-500 dark:text-slate-400">

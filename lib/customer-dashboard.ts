@@ -253,9 +253,10 @@ async function loadCustomerDashboard(filters: CustomerDashboardFilters) {
 export type CustomerDashboard = Awaited<ReturnType<typeof loadCustomerDashboard>>;
 
 export function getCustomerDashboard(filters: CustomerDashboardFilters) {
-  const key = ["painel", "v2", filters.preset, filters.start ?? "", filters.end ?? "", filters.compare, filters.store ?? "", filters.seller ?? "", filters.inactiveDays, brtToday()].join(":");
-  // Responde na hora com o último cálculo (até 30 min) e recalcula em segundo plano quando passou de 1 min.
-  return cachedStale(key, 60, 1800, () => loadCustomerDashboard(filters));
+  // Sem o dia na chave: na virada do dia (ou depois de um tempo sem acesso) o painel abre na hora com o último
+  // cálculo (até 12 h) e recalcula em segundo plano; o cálculo frio leva ~3 s (agrega 730 mil pedidos por cliente).
+  const key = ["painel", "v3", filters.preset, filters.start ?? "", filters.end ?? "", filters.compare, filters.store ?? "", filters.seller ?? "", filters.inactiveDays].join(":");
+  return cachedStale(key, 60, 12 * 3600, () => loadCustomerDashboard(filters));
 }
 
 /** Lojas cadastradas e vendedores com vendas nos últimos 12 meses (para os filtros). */

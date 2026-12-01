@@ -19,7 +19,7 @@ export const KNOWLEDGE_SOURCES = [
     key: "horarios",
     flag: "useOperatingHours",
     title: "Fonte automática: Horário de atendimento",
-    content: "# Horário de atendimento\n\nInforme o horário com base nos horários cadastrados em Filas › Horário de atendimento (listados abaixo, horário de Brasília).\n\n- Fora do horário, avise com naturalidade quando a equipe volta.",
+    content: "# Horário de atendimento\n\nInforme o horário com base nos horários cadastrados em Configurações › Horário de atendimento (listados abaixo, horário de Brasília).\n\n- Fora do horário, avise com naturalidade quando a equipe volta.",
   },
   {
     key: "pedidos",

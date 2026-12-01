@@ -6,6 +6,8 @@ import { LoadingSpinner } from "@/components/LoadingSpinner";
 import { WhatsAppSettings } from "@/components/WhatsAppSettings";
 import { Bell, CheckCircle2, Clock3, DollarSign, MessageSquareText, Save, TrendingUp, Users } from "lucide-react";
 import { QuickRepliesPanel } from "@/components/chat/QuickRepliesPanel";
+import { ChatSettingsLoader } from "@/components/chat/ChatSettingsLoader";
+import { OperatingHoursPanel } from "@/components/chat/OperatingHoursPanel";
 import { useCrmData } from "@/hooks/useCrmData";
 import { usePermissions } from "@/hooks/usePermissions";
 import { useToast } from "@/components/ToastProvider";
@@ -267,6 +269,13 @@ export default function ConfiguracoesPage() {
             </div>
             <p className="mt-3 text-xs text-slate-500 dark:text-slate-400">As variáveis {"{{nome_atendente}}"} e {"{{primeiro_nome_atendente}}"} usam o operador da conversa; em campanhas e envios em massa para contatos sem operador atribuído, usam este nome (em branco: {DEFAULT_ATTENDANT_FALLBACK}).</p>
             <p className="mt-3 text-xs text-slate-500 dark:text-slate-400">Operador Online sem cliques, digitação ou troca de página por esse tempo (ou com o CRM fechado) vai para Offline e para de receber novos atendimentos; ao voltar a usar o CRM, retorna a Online. Quem escolheu Ausente ou Offline manualmente continua assim até mudar. Mínimo de {MIN_INACTIVITY_SECONDS} segundos; use 0 para desativar.</p>
+          </SettingsCard>
+
+          {/* Antes em /filas > Horário de atendimento: mesmas regras salvas (geral e por fila), com o próprio botão de salvar. */}
+          <SettingsCard title="Horário de atendimento" description="Dias e horários em que a equipe atende (geral ou por fila) e a mensagem enviada fora do expediente." icon={Clock3}>
+            <ChatSettingsLoader>
+              {({ queues }) => <OperatingHoursPanel queues={queues} />}
+            </ChatSettingsLoader>
           </SettingsCard>
 
           <SettingsCard title="Custos e conversão das campanhas" description="Preço que a Meta cobra por mensagem de modelo entregue no Brasil (R$) e prazo para atribuir uma venda do ERP à campanha." icon={DollarSign}>

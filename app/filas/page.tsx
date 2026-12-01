@@ -5,11 +5,7 @@ import { Plus } from "lucide-react";
 import { EntityDialog } from "@/components/EntityDialog";
 import { LoadingSpinner } from "@/components/LoadingSpinner";
 import { useToast } from "@/components/ToastProvider";
-import { BlockedPanel } from "@/components/chat/BlockedPanel";
-import { MenuSettingsPanel } from "@/components/chat/MenuSettingsPanel";
-import { OperatingHoursPanel } from "@/components/chat/OperatingHoursPanel";
 import { QueueBoard, type QueueAgent, type QueueRecord, type StoreOption } from "@/components/chat/QueueBoard";
-import { QuickRepliesPanel } from "@/components/chat/QuickRepliesPanel";
 import { TeamPanel } from "@/components/chat/TeamPanel";
 
 type QueueForm = { name: string; description: string; color: string; hours: string; firstResponseSlaMin: number; order: number; distribution: "manual" | "round_robin"; storePriority: boolean };
@@ -81,7 +77,9 @@ export default function FilasPage() {
 
   const tabs = [
     { id: "queues", label: "Filas" },
-    ...(canManage ? [{ id: "team", label: "Equipe" }, { id: "replies", label: "Respostas prontas" }, { id: "menu", label: "Menu e avisos" }, { id: "hours", label: "Horário de atendimento" }, { id: "blocked", label: "Bloqueados" }] : []),
+    // Respostas prontas: /respostas-rapidas · Menu, silêncio e encerramento: /automacoes ·
+    // Horário de atendimento: /configuracoes · Bloqueados: /contatos.
+    ...(canManage ? [{ id: "team", label: "Equipe" }] : []),
   ];
 
   return (
@@ -89,7 +87,7 @@ export default function FilasPage() {
       <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">Filas de Atendimento</h1>
-          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Quem atende cada fila, carga da equipe e configuração do atendimento</p>
+          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Quem atende cada fila e a carga da equipe</p>
         </div>
         {canManage && view === "queues" && (
           <button type="button" onClick={() => openForm("new")} className="inline-flex h-10 shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap rounded-lg bg-[#C4D600] px-4 text-sm font-semibold text-[#051647] hover:bg-[#b3c400]">
@@ -108,14 +106,6 @@ export default function FilasPage() {
 
       {!queues ? (
         <div className="flex h-64 items-center justify-center"><LoadingSpinner label="Carregando filas..." /></div>
-      ) : view === "replies" ? (
-        <QuickRepliesPanel queues={queues} />
-      ) : view === "menu" ? (
-        <MenuSettingsPanel queues={queues} agents={agents.filter((agent) => agent.hasChatAccess)} />
-      ) : view === "hours" ? (
-        <OperatingHoursPanel queues={queues} />
-      ) : view === "blocked" ? (
-        <BlockedPanel />
       ) : view === "queues" ? (
         queues.length === 0 ? (
           <p className="py-16 text-center text-sm text-slate-500 dark:text-slate-400">Nenhuma fila criada. Sem fila, as conversas ficam visíveis só para quem vê todas.</p>

@@ -6,7 +6,7 @@ import { formatPhone } from "@/lib/chat/phone";
 
 type Blocked = { phone: string; reason: string };
 
-export function BlockedPanel() {
+export function BlockedPanel({ onChange }: { onChange?: () => void } = {}) {
   const toast = useToast();
   const [items, setItems] = useState<Blocked[]>([]);
   const [phone, setPhone] = useState("");
@@ -30,11 +30,13 @@ export function BlockedPanel() {
     setPhone("");
     setReason("");
     await load();
+    onChange?.();
   };
 
   const remove = async (value: string) => {
     await fetch(`/api/chat/blocked?phone=${encodeURIComponent(value)}`, { method: "DELETE" });
     await load();
+    onChange?.();
   };
 
   const field = "h-10 rounded-lg border border-slate-200 bg-slate-50 px-3 text-sm outline-none focus:border-[#002187] dark:border-slate-700 dark:bg-slate-800 dark:text-white dark:focus:border-[#C4D600]";

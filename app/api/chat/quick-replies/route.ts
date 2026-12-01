@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { chatError, requireChatActor, type ChatActor } from "@/lib/chat/access";
-import { normalizeShortcut } from "@/lib/chat/quick-replies";
+import { matchesQuickReply, normalizeShortcut } from "@/lib/chat/quick-replies";
 
 /**
  * Respostas rápidas do atendimento. Da equipe (ownerId nulo): quem gerencia filas cria e edita, todos usam.
@@ -57,12 +57,36 @@ async function persist(actor: ChatActor, input: z.infer<typeof body>, id?: strin
   return NextResponse.json({ id: saved.id, data: { ...saved, isGlobal: saved.ownerId === null, mine: saved.ownerId === actor.id } }, { status: id ? 200 : 201 });
 }
 
-export async function GET() {
+const PAGE_SIZES = [10, 20, 50];
+
+/**
+ * Sem "page": todas as respostas visíveis (o /chat usa a lista inteira no atalho /).
+ * Com "page" (1..n) e "pageSize" (10/20/50): página já filtrada por busca, categoria e visibilidade, com o total.
+ */
+export async function GET(request: Request) {
   const guard = await requireChatActor(undefined, [...MODULES]);
   if (guard.response) return guard.response;
   const rows = await prisma.chatQuickReply.findMany({ where: visibleTo(guard.actor), orderBy: { title: "asc" } });
   const data = rows.map((row) => ({ ...row, isGlobal: row.ownerId === null, mine: row.ownerId === guard.actor.id }));
-  return NextResponse.json({ data, canManageTeam: canManageTeam(guard.actor) });
+  const params = new URL(request.url).searchParams;
+  if (!params.has("page")) return NextResponse.json({ data, canManageTeam: canManageTeam(guard.actor) });
+
+  const pageSize = PAGE_SIZES.includes(Number(params.get("pageSize"))) ? Number(params.get("pageSize")) : PAGE_SIZES[1];
+  const search = params.get("search") ?? "";
+  const category = params.get("category");
+  const scope = params.get("scope");
+  const filtered = data.filter((item) =>
+    matchesQuickReply(item, search)
+    && (!category || (item.category ?? "") === (category === "__none__" ? "" : category))
+    && (scope === "team" ? item.isGlobal : scope === "mine" ? !item.isGlobal : true));
+  const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const page = Math.min(totalPages, Math.max(1, Math.floor(Number(params.get("page")) || 1)));
+  return NextResponse.json({
+    data: filtered.slice((page - 1) * pageSize, page * pageSize),
+    pagination: { page, pageSize, total: filtered.length, totalPages, all: data.length },
+    categories: [...new Set(data.map((item) => item.category ?? ""))].sort((a, b) => a.localeCompare(b, "pt-BR")),
+    canManageTeam: canManageTeam(guard.actor),
+  });
 }
 
 export async function POST(request: Request) {

@@ -23,11 +23,42 @@ import {
   Check,
   ChevronUp,
   ChevronsUpDown,
+  Ban,
+  ShieldCheck,
 } from "lucide-react";
+import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { BlockedPanel } from "@/components/chat/BlockedPanel";
 
 type ContactFilter = "Todos" | "Clientes" | "Leads" | "NPS" | "Inativos";
 
 const filters: ContactFilter[] = ["Todos", "Clientes", "Leads", "NPS", "Inativos"];
+/** Bloqueio no atendimento do WhatsApp (antes em /filas > Bloqueados). */
+type BlockFilter = "todos" | "ativos" | "bloqueados";
+const BLOCK_FILTERS: { id: BlockFilter; label: string; api: string }[] = [
+  { id: "todos", label: "Todos", api: "" },
+  { id: "ativos", label: "Ativos", api: "exclude" },
+  { id: "bloqueados", label: "Bloqueados", api: "only" },
+];
+
+function BlockButton({ contact, onToggle, compact = false }: { contact: Contact; onToggle: (contact: Contact) => void; compact?: boolean }) {
+  const blocked = !!contact.bloqueado;
+  const label = blocked ? "Desbloquear" : "Bloquear";
+  return (
+    <button
+      type="button"
+      title={blocked ? "Desbloquear no atendimento" : "Bloquear no atendimento (para de receber mensagens da equipe, IA e automações)"}
+      aria-label={`${label} ${contact.nome}`}
+      onClick={(event) => { event.stopPropagation(); onToggle(contact); }}
+      onKeyDown={(event) => event.stopPropagation()}
+      className={`inline-flex h-8 shrink-0 cursor-pointer items-center gap-1 rounded-lg px-2 text-[11px] font-semibold transition-colors ${blocked ? "text-[#002187] hover:bg-[#002187]/10 dark:text-[#C4D600] dark:hover:bg-[#C4D600]/10" : "text-slate-500 hover:bg-red-50 hover:text-red-600 dark:text-slate-400 dark:hover:bg-red-500/10 dark:hover:text-red-300"}`}
+    >
+      {blocked ? <ShieldCheck className="h-3.5 w-3.5" /> : <Ban className="h-3.5 w-3.5" />}
+      {!compact && label}
+    </button>
+  );
+}
+
+const BlockedBadge = () => <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-red-50 px-1.5 py-0.5 text-[9px] font-bold uppercase text-red-700 dark:bg-red-500/10 dark:text-red-300"><Ban className="h-2.5 w-2.5" />Bloqueado</span>;
 const formatDateBR = (value: string | null | undefined) => {
   if (!value) return "—";
   const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value);
@@ -58,6 +89,9 @@ export default function ContatosPage() {
     if (term) setSearchTerm(term);
   }, []);
   const [activeFilter, setActiveFilter] = useState<ContactFilter>("Todos");
+  const [blockFilter, setBlockFilter] = useState<BlockFilter>("todos");
+  const blockFilterRef = useRef<BlockFilter>("todos");
+  const [blockTarget, setBlockTarget] = useState<Contact | null>(null);
   const [contacts, setContacts] = useState<Contact[]>([]);
   const { data: segments } = useCrmData<{ id: string; nome: string }[]>("segments", []);
   const segmentOptions = [...new Set([
@@ -109,6 +143,8 @@ export default function ContatosPage() {
       if (search) params.set("search", search);
       const apiCategory = categoryToApiFilter[filter];
       if (apiCategory) params.set("category", apiCategory);
+      const blockedApi = BLOCK_FILTERS.find((item) => item.id === blockFilterRef.current)?.api;
+      if (blockedApi) params.set("blocked", blockedApi);
       const activeSort = sort ?? sortConfig;
       params.set("sortBy", activeSort.field);
       params.set("sortOrder", activeSort.order);
@@ -127,8 +163,29 @@ export default function ContatosPage() {
   }, []);
 
   useEffect(() => {
+    blockFilterRef.current = blockFilter;
     fetchContacts(1, searchTerm, activeFilter, undefined, sortConfig);
-  }, [activeFilter, sortConfig]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [activeFilter, sortConfig, blockFilter]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /** Bloqueia/desbloqueia o número no atendimento; a lista recarrega na mesma página. */
+  const toggleBlock = async (contact: Contact) => {
+    const unblocking = !!contact.bloqueado;
+    const digits = contact.telefone.replace(/\D/g, "");
+    const phone = unblocking ? contact.telefoneBloqueado ?? digits : digits.length === 10 || digits.length === 11 ? `55${digits}` : digits;
+    const response = await fetch(unblocking ? `/api/chat/blocked?phone=${encodeURIComponent(phone)}` : "/api/chat/blocked", {
+      method: unblocking ? "DELETE" : "POST",
+      headers: { "Content-Type": "application/json" },
+      body: unblocking ? undefined : JSON.stringify({ phone, reason: "Bloqueado em /contatos" }),
+    }).catch(() => null);
+    if (!response?.ok) {
+      const body = (await response?.json().catch(() => null)) as { error?: string } | null;
+      toast.error(unblocking ? "Não foi possível desbloquear" : "Não foi possível bloquear", body?.error ?? (response?.status === 403 ? "Sem permissão para gerenciar bloqueios do atendimento." : "Tente de novo."));
+      return;
+    }
+    toast.success(unblocking ? "Contato desbloqueado" : "Contato bloqueado", contact.nome);
+    setBlockTarget(null);
+    await fetchContacts(pagination.page, searchTerm, activeFilter, undefined, sortConfig);
+  };
 
   // Busca com espera de 300 ms depois da última tecla (a ordenação e o filtro buscam na hora, no efeito acima).
   const firstSearch = useRef(true);
@@ -334,6 +391,20 @@ export default function ContatosPage() {
                 );
               })}
             </div>
+            <div role="group" aria-label="Bloqueio no atendimento" className="flex items-center gap-1 rounded-lg bg-slate-100 p-1 dark:bg-slate-800">
+              <span className="px-1.5 text-[11px] font-medium text-slate-500 dark:text-slate-400">Atendimento</span>
+              {BLOCK_FILTERS.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  aria-pressed={blockFilter === item.id}
+                  onClick={() => setBlockFilter(item.id)}
+                  className={`inline-flex h-8 cursor-pointer items-center gap-1 rounded-md px-2.5 text-xs font-semibold transition-colors ${blockFilter === item.id ? "bg-white text-[#051647] shadow-xs dark:bg-slate-900 dark:text-white" : "text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"}`}
+                >
+                  {item.id === "bloqueados" && <Ban className="h-3 w-3" />}{item.label}
+                </button>
+              ))}
+            </div>
           </div>
 
           <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-[#07194f]">
@@ -351,11 +422,11 @@ export default function ContatosPage() {
                 </li>
               ))}
               {!contactsLoading && contacts.map((contact) => (
-                <li key={contact.id}>
-                  <button type="button" onClick={() => startEditingContact(contact)} className="flex min-h-16 w-full min-w-0 cursor-pointer items-center gap-3 px-4 py-3 text-left active:bg-slate-50 dark:active:bg-slate-800/40">
+                <li key={contact.id} className="flex min-w-0 items-center pr-2">
+                  <button type="button" onClick={() => startEditingContact(contact)} className="flex min-h-16 w-full min-w-0 flex-1 cursor-pointer items-center gap-3 px-4 py-3 text-left active:bg-slate-50 dark:active:bg-slate-800/40">
                     <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-full text-[11px] font-bold ${categoryStyles[contact.categoria]}`}>{contact.iniciais}</span>
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate text-sm font-semibold text-slate-900 dark:text-white">{contact.nome}</span>
+                      <span className="flex min-w-0 items-center gap-1.5"><span className="truncate text-sm font-semibold text-slate-900 dark:text-white">{contact.nome}</span>{contact.bloqueado && <BlockedBadge />}</span>
                       <span className="mt-0.5 block truncate text-xs text-slate-500 dark:text-slate-400">{formatBrazilianPhone(contact.telefone)} · último contato {formatDateBR(contact.ultimoContato)}</span>
                       <span className="mt-1 flex flex-wrap items-center gap-1.5">
                         <span className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-semibold ${categoryStyles[contact.categoria]}`}>{contact.segmento}</span>
@@ -364,6 +435,7 @@ export default function ContatosPage() {
                     </span>
                     <span className="shrink-0 text-right text-sm font-bold tabular-nums text-slate-900 dark:text-white">{contact.totalGasto ? currency(contact.totalGasto) : "—"}</span>
                   </button>
+                  {contact.telefone && <BlockButton contact={contact} compact onToggle={setBlockTarget} />}
                 </li>
               ))}
               {!contactsLoading && contacts.length === 0 && (
@@ -384,16 +456,17 @@ export default function ContatosPage() {
                     <th className="px-4 py-3"><button type="button" onClick={() => handleSort("dataNascimento")} className="inline-flex items-center gap-1 cursor-pointer hover:cursor-pointer hover:text-slate-600 dark:hover:text-slate-200">Nascimento<SortIndicator field="dataNascimento" /></button></th>
                     <th className="px-4 py-3 text-right"><button type="button" onClick={() => handleSort("compras")} className="ml-auto inline-flex items-center gap-1 cursor-pointer hover:cursor-pointer hover:text-slate-600 dark:hover:text-slate-200">Compras<SortIndicator field="compras" /></button></th>
                     <th className="px-5 py-3 text-right"><button type="button" onClick={() => handleSort("totalGasto")} className="ml-auto inline-flex items-center gap-1 cursor-pointer hover:cursor-pointer hover:text-slate-600 dark:hover:text-slate-200">Total gasto<SortIndicator field="totalGasto" /></button></th>
+                    <th className="px-4 py-3 text-right"><span className="sr-only">Atendimento</span></th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                   {contactsLoading && Array.from({ length: 8 }, (_, index) => (
                     <tr key={`skeleton-${index}`} aria-hidden="true" className="animate-pulse">
                       <td className="px-5 py-3"><div className="flex items-center gap-3"><span className="h-9 w-9 shrink-0 rounded-full bg-slate-100 dark:bg-slate-800" /><div className="space-y-1.5"><span className="block h-3 w-40 rounded bg-slate-100 dark:bg-slate-800" /><span className="block h-2.5 w-28 rounded bg-slate-100 dark:bg-slate-800" /></div></div></td>
-                      {[16, 20, 20, 10, 16].map((width, cell) => <td key={cell} className="px-4 py-3"><span className="block h-3 rounded bg-slate-100 dark:bg-slate-800" style={{ width: `${width * 4}px` }} /></td>)}
+                      {[16, 20, 20, 10, 16, 18].map((width, cell) => <td key={cell} className="px-4 py-3"><span className="block h-3 rounded bg-slate-100 dark:bg-slate-800" style={{ width: `${width * 4}px` }} /></td>)}
                     </tr>
                   ))}
-                  {contactsLoading && <tr className="sr-only"><td colSpan={6}>Carregando contatos...</td></tr>}
+                  {contactsLoading && <tr className="sr-only"><td colSpan={7}>Carregando contatos...</td></tr>}
                   {!contactsLoading && contacts.map((contact) => (
                     <tr
                       key={contact.id}
@@ -412,7 +485,7 @@ export default function ContatosPage() {
                         <div className="flex min-w-0 items-center gap-3">
                           <span className={`grid h-9 w-9 shrink-0 place-items-center rounded-full text-[10px] font-bold ${categoryStyles[contact.categoria]}`}>{contact.iniciais}</span>
                           <div className="min-w-0">
-                            <p className="truncate text-xs font-semibold text-slate-900 group-hover:text-[#002187] dark:text-white dark:group-hover:text-[#C4D600]">{contact.nome}</p>
+                            <p className="flex min-w-0 items-center gap-1.5"><span className="truncate text-xs font-semibold text-slate-900 group-hover:text-[#002187] dark:text-white dark:group-hover:text-[#C4D600]">{contact.nome}</span>{contact.bloqueado && <BlockedBadge />}</p>
                             <p className="mt-0.5 truncate text-[11px] text-slate-500 dark:text-slate-400">{formatBrazilianPhone(contact.telefone)}{contact.cpf ? <span className="tabular-nums"> · CPF {contact.cpf}</span> : null}</p>
                           </div>
                         </div>
@@ -422,10 +495,11 @@ export default function ContatosPage() {
                       <td className="px-4 py-2 xl:py-3.5 text-xs text-slate-600 dark:text-slate-300">{contact.dataNascimento ? formatDateBR(contact.dataNascimento) : "—"}</td>
                       <td className="px-4 py-2 xl:py-3.5 text-right text-xs font-medium text-slate-700 dark:text-slate-200">{contact.compras}</td>
                       <td className="px-5 py-2 xl:py-3.5 text-right text-xs font-bold text-slate-900 dark:text-white">{contact.totalGasto ? currency(contact.totalGasto) : "—"}</td>
+                      <td className="px-4 py-2 text-right xl:py-3.5">{contact.telefone && <BlockButton contact={contact} onToggle={setBlockTarget} />}</td>
                     </tr>
                   ))}
                   {!contactsLoading && contacts.length === 0 && (
-                    <tr><td colSpan={6} className="px-5 py-14 text-center">
+                    <tr><td colSpan={7} className="px-5 py-14 text-center">
                       <Search className="mx-auto h-5 w-5 text-slate-400" />
                       <p className="mt-2 text-sm font-semibold text-slate-700 dark:text-slate-200">Nenhum contato encontrado</p>
                       <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Tente mudar a busca ou o filtro.</p>
@@ -475,6 +549,15 @@ export default function ContatosPage() {
               </div>
             </footer>
           </section>
+
+          {/* Lista completa dos bloqueios (antes em /filas > Bloqueados): inclui números sem cadastro e permite bloquear um número avulso. */}
+          {blockFilter === "bloqueados" && (
+            <section aria-labelledby="blocked-numbers-title" className="mt-6 rounded-xl border border-slate-200 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-[#07194f]">
+              <h2 id="blocked-numbers-title" className="text-sm font-bold text-slate-900 dark:text-white">Todos os números bloqueados</h2>
+              <p className="mb-4 mt-1 text-xs text-slate-500 dark:text-slate-400">Inclui números que não estão na base de contatos. Bloquear aqui vale para o atendimento inteiro.</p>
+              <BlockedPanel onChange={() => void fetchContacts(pagination.page, searchTerm, activeFilter, undefined, sortConfig)} />
+            </section>
+          )}
         </main>
       </div>
 
@@ -581,6 +664,19 @@ export default function ContatosPage() {
             />
           )}
         </EntityDialog>
+      )}
+
+      {blockTarget && (
+        <ConfirmDialog
+          title={blockTarget.bloqueado ? `Desbloquear ${blockTarget.nome}?` : `Bloquear ${blockTarget.nome}?`}
+          description={blockTarget.bloqueado
+            ? `${formatBrazilianPhone(blockTarget.telefone)} volta a receber mensagens do atendimento (equipe, IA e automações).`
+            : `${formatBrazilianPhone(blockTarget.telefone)} para de receber mensagens do atendimento (equipe, IA e automações) até ser desbloqueado.`}
+          confirmLabel={blockTarget.bloqueado ? "Desbloquear" : "Bloquear"}
+          variant={blockTarget.bloqueado ? "default" : "destructive"}
+          onConfirm={() => toggleBlock(blockTarget)}
+          onClose={() => setBlockTarget(null)}
+        />
       )}
     </div>
   );

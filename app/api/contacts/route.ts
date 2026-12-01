@@ -7,6 +7,7 @@ import { phoneVariants } from "@/lib/chat/phone";
 import { forbidUnless } from "@/lib/api-auth";
 import { buildContactSearch, formatCpf } from "@/lib/contact-search";
 import { ownContactIds } from "@/lib/own-clients";
+import { blockedDigitVariants } from "@/lib/chat/blocked";
 
 const contactSchema = z.object({
   nome: z.string().trim().min(1).max(200),
@@ -107,6 +108,13 @@ export async function GET(request: Request) {
   // Vendedor com "Só os próprios clientes": só quem comprou com ele ou foi atendido por ele.
   const own = await ownContactIds(user.id);
   if (own) where.id = { in: [...own] };
+  // Bloqueados no atendimento (WhatsApp): "only" = só os bloqueados, "exclude" = só os ativos.
+  const blockedFilter = url.searchParams.get("blocked");
+  const blocked = await blockedDigitVariants();
+  const blockedDigits = [...blocked.keys()];
+  if (blockedFilter === "only") where.phoneDigits = { in: blockedDigits };
+  // AND separado: a busca já usa o OR do where.
+  else if (blockedFilter === "exclude" && blockedDigits.length) where.AND = [{ OR: [{ phoneDigits: null }, { phoneDigits: { notIn: blockedDigits } }] }];
 
   const [contacts, total] = await Promise.all([
     prisma.contact.findMany({
@@ -137,11 +145,16 @@ export async function GET(request: Request) {
       },
     }),
     // Sem busca, contar a base inteira (~350 mil) leva quase 1 s: total em cache curto (renova em segundo plano).
-    search || own ? prisma.contact.count({ where }) : cachedStale(`contacts:count:${category || "todos"}`, 60, 600, () => prisma.contact.count({ where })),
+    search || own || blockedFilter === "only" || blockedFilter === "exclude"
+      ? prisma.contact.count({ where })
+      : cachedStale(`contacts:count:${category || "todos"}`, 60, 600, () => prisma.contact.count({ where })),
   ]);
 
   return Response.json({
-    data: contacts.map(toContact),
+    data: contacts.map((contact) => {
+      const blockedPhone = blocked.get((contact.phone ?? "").replace(/\D/g, "")) ?? null;
+      return { ...toContact(contact), bloqueado: !!blockedPhone, telefoneBloqueado: blockedPhone };
+    }),
     pagination: { page, pageSize, total, totalPages: Math.ceil(total / pageSize) },
   });
 }

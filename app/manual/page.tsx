@@ -880,7 +880,7 @@ export default function ManualPage() {
                   ["Custos e conversão", "Janela de conversão (dias após o envio)", "Prazo para atribuir uma venda do ERP à campanha."],
                 ]}
               />
-              <Note>Mensagens livres, dentro da janela de 24 horas, não são cobradas pela Meta. Menu, horários, despedida e pesquisa do atendimento ficam em Filas › Menu e avisos e Filas › Horário de atendimento.</Note>
+              <Note>Mensagens livres, dentro da janela de 24 horas, não são cobradas pela Meta. Menu, silêncio do cliente e encerramento do atendimento ficam em Automações; o horário de atendimento fica em Configurações; números bloqueados ficam em Contatos (filtro Bloqueados).</Note>
             </Sub>
             <Sub id="config-whatsapp" number="15.2" title="Conta do WhatsApp Business">
               <p>Mostra a conta oficial conectada ao CRM para envio e recebimento de mensagens. A conexão é feita pela equipe técnica. Problemas de pagamento ou de autenticação nessa conta pausam os disparos automaticamente.</p>
