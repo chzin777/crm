@@ -61,7 +61,8 @@ import { contactFirstName } from "@/lib/ai/staff-request";
 import { anchoredStoreMatch, deliverLocation, findStores, resolveStoreMatch, resolveStoreRequest, LOCATION_TOOL, locationText, storeLocation, type SessionStore, type StoreLocation } from "@/lib/ai/store-location";
 import { isCourtesyClosing } from "@/lib/ai/closing";
 import { CONSULTAR_PEDIDO_UNILENTES_TOOL, runConsultarPedidoUnilentes } from "@/lib/unilentes/ai-tool";
-import { customerLabForAi } from "@/lib/unilentes/customer-lab-db";
+import { customerLabForAi, labTurnFact } from "@/lib/unilentes/customer-lab-db";
+import { asksLabStatus } from "@/lib/unilentes/customer-lab";
 import { AI_FAREWELL, aiCloseDecision, CLOSE_BLOCK_LABELS, CLOSE_TOOL, runAiClose, type CloseDecision } from "@/lib/ai/ai-close";
 import { sendSatisfactionSurvey } from "@/lib/chat/nps";
 import { applySkillsToSettings, filterToolsBySkills, photoSkillState, skillEnabled } from "@/lib/ai/studio";
@@ -1134,6 +1135,11 @@ Este modelo já foi mostrado nesta conversa (foto/ficha): responda só em texto,
       location = requested;
       turnFacts.push(`LOCALIZAÇÃO JÁ RESOLVIDA: ${requested.nome} (${requested.endereco}). O ${requested.pinNativo ? "pin no mapa" : "link do Google Maps"} sai automaticamente logo depois da sua resposta: confirme curto, com suas palavras, sem repetir o endereço inteiro e sem dizer que não encontrou a loja.`);
     }
+  }
+  // Pergunta do andamento do óculos: os dados reais (OS do VMSet + Unilentes) entram no contexto antes do modelo.
+  if (input.contactId && asksLabStatus(input.pendingText)) {
+    const labFact = await labTurnFact(input.contactId).catch(() => null);
+    if (labFact) turnFacts.push(labFact);
   }
   if (staffRoute) turnFacts.push(`PEDIDO DE PESSOA ESPECÍFICA: o cliente pediu para falar com ${staffRoute.name}. O sistema transfere a conversa para essa pessoa logo depois da sua resposta: confirme isso em uma frase curta e acolhedora, com suas palavras, sem perguntas e sem oferecer produtos (action "reply").`);
   if (documentRoute) turnFacts.push(`DOCUMENTO RECEBIDO: ${documentRoute.kinds.join(" e ")} lido(s). A conversa segue para a equipe${documentRoute.queue ? ` (${documentRoute.queue})` : ""} conferir logo depois da sua resposta: confirme com suas palavras que recebeu e que a equipe vai conferir, sem detalhar graus nem valores e sem perguntas (action "reply").`);

@@ -46,6 +46,10 @@ export type CustomerLens = {
   labOrder: string | null;
   stage: LensStage;
   detail: string;
+  /** Previsão de chegada (YYYY-MM-DD) enquanto não chegou na loja. */
+  due: string | null;
+  /** Data do fato da etapa (saída/envio, chegada na loja ou entrega), YYYY-MM-DD. */
+  at: string | null;
   /** False quando a Unilentes não respondeu ou o pedido não é dela: status só pelo VMSet. */
   factory: boolean;
   late: boolean;
@@ -78,22 +82,23 @@ const at = (date: string, time: string) => (time ? `${date} às ${time}` : date)
 /** Etapa de uma lente: VMSet manda na entrega ao cliente e no recebimento na loja; a Unilentes, na fábrica e no envio. */
 export function lensStatus(item: VmsetLabItem, factory: LabFactoryStatus | null, today: string): CustomerLens {
   const base = { protocol: item.protocol, labOrder: item.labOrder, factory: !!factory };
-  if (item.deliveredAt) return { ...base, stage: "entregue", detail: `Entregue ao cliente em ${shortDate(item.deliveredAt)}`, late: false };
-  if (factory?.situacao.toUpperCase() === "C") return { ...base, stage: "cancelado", detail: "Pedido cancelado na Unilentes", late: false };
+  const ymd = (value: string | null | undefined) => (value ? value.slice(0, 10) : null);
+  if (item.deliveredAt) return { ...base, stage: "entregue", detail: `Entregue ao cliente em ${shortDate(item.deliveredAt)}`, due: null, at: ymd(item.deliveredAt), late: false };
+  if (factory?.situacao.toUpperCase() === "C") return { ...base, stage: "cancelado", detail: "Pedido cancelado na Unilentes", due: null, at: null, late: false };
   if (item.finishedAt || /produzid/i.test(item.situation)) {
-    return { ...base, stage: "na_loja", detail: `Chegou na loja${item.finishedAt ? ` em ${at(shortDate(item.finishedAt), hour(item.finishedAt))}` : ""}, aguardando retirada`, late: false };
+    return { ...base, stage: "na_loja", detail: `Chegou na loja${item.finishedAt ? ` em ${at(shortDate(item.finishedAt), hour(item.finishedAt))}` : ""}, aguardando retirada`, due: null, at: ymd(item.finishedAt), late: false };
   }
-  const due = factory?.prazoEntrega ?? item.labDue?.slice(0, 10) ?? null;
+  const due = factory?.prazoEntrega ?? ymd(item.labDue);
   const late = !!due && due < today;
   if (factory && (factory.romaneioEmitido || factory.dataSaida)) {
     const sent = factory.romaneioEmitido && factory.dataRomaneio
       ? `Enviada para a loja em ${at(shortDate(factory.dataRomaneio), hour(factory.horaRomaneio))}`
       : `Saiu da fábrica em ${shortDate(factory.dataSaida)}`;
-    return { ...base, stage: "a_caminho", detail: sent, late: false };
+    return { ...base, stage: "a_caminho", detail: sent, due, at: ymd(factory.dataRomaneio ?? factory.dataSaida), late: false };
   }
   const prazo = due ? `previsão ${at(shortDate(due), hour(factory?.horaEntrega ?? item.labDue))}` : "sem previsão";
   const where = factory ? "Em produção na Unilentes" : "No laboratório";
-  return { ...base, stage: "producao", detail: `${where}, ${late ? `atrasada (${prazo})` : prazo}`, late };
+  return { ...base, stage: "producao", detail: `${where}, ${late ? `atrasada (${prazo})` : prazo}`, due, at: null, late };
 }
 
 /** Agrupa as lentes por OS (pedido de venda) e resume a OS pela lente mais atrasada no andamento. */
@@ -124,4 +129,64 @@ export function groupCustomerLab(items: VmsetLabItem[], factories: Map<string, L
       : "Em produção no laboratório";
   }
   return [...orders.values()].sort((a, b) => (b.issuedAt ?? "").localeCompare(a.issuedAt ?? ""));
+}
+
+/** Pergunta do cliente sobre o andamento do óculos/lentes/OS (pronto, chegou, previsão, laboratório). */
+export function asksLabStatus(text: string) {
+  const t = text.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+  const subject = /\b(laboratorio|ordem de servico|os \d+|minhas? lentes?|meus? oculos|o oculos|a lente|as lentes|minha armacao)\b/.test(t);
+  const progress = /\b(pront[oa]s?|chegou|chegaram|chega|andamento|previsao|quando|status|saiu|demora\w*|atras\w*|retirar|buscar|pegar|entrega\w*|ficou)\b/.test(t);
+  if (subject && progress) return true;
+  return /\b(ja )?(ficou|esta|ta) pront[oa]s?\b|\bja (chegou|chegaram|ficou)\b|\bposso (ir )?(buscar|retirar|pegar)\b|\bprevisao de (entrega|chegada)\b|\bquando (fica|chega|vai ficar|posso buscar|posso retirar)\b/.test(t);
+}
+
+const DAY_NAMES = ["domingo", "segunda", "terça", "quarta", "quinta", "sexta", "sábado"];
+
+/** Data relativa a hoje para a IA falar com naturalidade ("hoje", "amanhã", "quinta (04/12)"). */
+export function relativeDay(date: string | null, today: string) {
+  if (!date) return null;
+  const diff = Math.round((Date.parse(`${date}T12:00:00Z`) - Date.parse(`${today}T12:00:00Z`)) / 86_400_000);
+  if (diff === 0) return "hoje";
+  if (diff === 1) return "amanhã";
+  if (diff === -1) return "ontem";
+  const label = `${DAY_NAMES[new Date(`${date}T12:00:00Z`).getUTCDay()]} (${shortDate(date)})`;
+  return diff > 1 && diff < 7 ? label : shortDate(date);
+}
+
+/** Letra da lente no protocolo (79328A → "A"): cada lente/serviço da OS vira uma linha no laboratório. */
+const lensLetter = (protocol: string) => /[A-Z]$/i.exec(protocol)?.[0].toUpperCase() ?? null;
+
+/**
+ * Fatos de laboratório para a IA: só dados (sem frase pronta), com o cenário classificado para ela adaptar a fala.
+ * As OS ativas vêm primeiro; das entregues, só a mais recente (para "já não peguei?").
+ */
+export function labFactsForAi(orders: CustomerLabOrder[], today: string) {
+  const active = orders.filter((order) => order.stage !== "entregue" && order.stage !== "cancelado");
+  const lastDelivered = orders.find((order) => order.stage === "entregue");
+  const scenario = (order: CustomerLabOrder) => {
+    const ready = order.lenses.filter((lens) => lens.stage === "na_loja").length;
+    const total = order.lenses.filter((lens) => lens.stage !== "cancelado").length;
+    if (order.stage === "na_loja") return "tudo_pronto_aguardando_retirada";
+    if (ready > 0) return "parcial_ainda_nao_pode_retirar";
+    if (order.stage === "a_caminho") return "a_caminho_da_loja";
+    return order.lenses.some((lens) => lens.late) ? "em_producao_atrasado" : total ? "em_producao" : "sem_dados";
+  };
+  return {
+    hoje: today,
+    os_em_andamento: active.map((order) => ({
+      os: order.order,
+      loja: order.store || null,
+      data_da_venda: order.issuedAt ? order.issuedAt.slice(0, 10) : null,
+      cenario: scenario(order),
+      lentes: order.lenses.filter((lens) => lens.stage !== "cancelado").map((lens) => ({
+        lente: lensLetter(lens.protocol),
+        etapa: LENS_STAGE_LABEL[lens.stage],
+        desde: relativeDay(lens.at, today),
+        previsao_chegada: lens.stage === "producao" || lens.stage === "a_caminho" ? relativeDay(lens.due, today) : null,
+        atrasada: lens.late,
+        status_so_pelo_sistema_da_loja: !lens.factory,
+      })),
+    })),
+    ultima_os_entregue: lastDelivered ? { os: lastDelivered.order, entregue: relativeDay(lastDelivered.lenses.find((lens) => lens.at)?.at ?? null, today) } : null,
+  };
 }

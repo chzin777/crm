@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { AlertTriangle, CheckCircle2, CircleSlash, Factory, Glasses, PackageCheck, Receipt, Store, Truck, type LucideIcon } from "lucide-react";
-import { LENS_STAGE_LABEL, shortDate, type CustomerLabOrder, type LensStage } from "@/lib/unilentes/customer-lab";
+import { LENS_STAGE_LABEL, type CustomerLabOrder, type LensStage } from "@/lib/unilentes/customer-lab";
+import { formatContactDate } from "@/components/contacts/ContactPurchaseHistory";
 
 type LensesState = { contactId: string; status: "ok" | "no_cpf" | "unavailable"; orders: CustomerLabOrder[]; factoryAvailable: boolean };
 
@@ -72,7 +73,7 @@ export function ContactLensesTab({ contactId }: { contactId: string }) {
                   <div className="min-w-0 flex-1">
                     <p className="break-words text-xs font-bold text-slate-900 dark:text-white">{order.summary}</p>
                     <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[10px] text-slate-500 dark:text-slate-400">
-                      <span className="inline-flex items-center gap-1"><Receipt className="h-3 w-3" />OS {order.order}{order.issuedAt ? ` · ${shortDate(order.issuedAt)}` : ""}</span>
+                      <span className="inline-flex items-center gap-1"><Receipt className="h-3 w-3" />OS {order.order}{order.issuedAt ? ` · venda em ${formatContactDate(order.issuedAt)}` : ""}</span>
                       {order.store && <span className="inline-flex min-w-0 items-center gap-1 break-words"><Store className="h-3 w-3 shrink-0" />{order.store}</span>}
                     </p>
                   </div>

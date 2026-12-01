@@ -1,7 +1,7 @@
 import "server-only";
 import { prisma } from "@/lib/prisma";
 import { consultarUnilentesPedidos } from "./unilentes-service";
-import { groupCustomerLab, type CustomerLabOrder, type LabFactoryStatus, type VmsetLabItem } from "./customer-lab";
+import { groupCustomerLab, labFactsForAi, type CustomerLabOrder, type LabFactoryStatus, type VmsetLabItem } from "./customer-lab";
 
 const API_URL = () => process.env.VMSET_STOCK_URL?.trim() || "http://host.docker.internal:9005";
 const API_TOKEN = () => process.env.VMSET_STOCK_TOKEN?.trim() ?? "";
@@ -50,30 +50,62 @@ async function factoryStatus(labOrder: string): Promise<LabFactoryStatus | null>
   };
 }
 
-/** Ferramenta da IA sem número de pedido nem período: lentes do cliente desta conversa (CPF do cadastro). */
+/** Como a IA usa os fatos: comportamento, nunca frase pronta. */
+const AI_GUIDANCE =
+  "Responda como uma pessoa da loja que acabou de olhar o sistema: com suas palavras, curto, variando a forma de dizer e no tom da conversa. " +
+  "Use o 'cenario' de cada OS: parcial = ainda não dá pra retirar, diga o que já chegou e a previsão do que falta; tudo pronto = pode retirar na loja; " +
+  "a caminho = já saiu e chega em breve; em produção = dê a previsão; atrasado = reconheça o atraso com empatia, sem culpar ninguém, e diga que a equipe vai acompanhar. " +
+  "Fale 'lente' ou 'uma das lentes' em vez de letras e códigos; cite a loja se ajudar. Nunca invente data, prazo ou status que não esteja nos dados; sem previsão, diga que vai confirmar com a loja.";
+
+const NO_DATA = {
+  no_cpf: "Não há CPF no cadastro deste cliente, então não dá para localizar a OS. Peça o CPF do titular da compra (ou o número da OS) com naturalidade, sem prometer status.",
+  unavailable: "O sistema da loja não respondeu agora. Diga com transparência que não conseguiu ver o andamento neste momento e que a equipe confirma, sem inventar status.",
+  empty: "Não há óculos em produção neste CPF nos últimos 6 meses. Diga isso com naturalidade e pergunte se a compra foi feita em nome de outra pessoa ou se ele tem o número da OS; não invente status.",
+};
+
+/** Fatos de laboratório do cliente da conversa para a IA (ferramenta e contexto do turno). */
 export async function customerLabForAi(contactId: string) {
   const cpf = await contactCpf(contactId);
-  if (!cpf) return { sucesso: false, orientacao: "O cadastro deste cliente não tem CPF. Peça o CPF ou o número da OS para consultar as lentes." };
+  if (!cpf) return { sucesso: false, orientacao: NO_DATA.no_cpf };
   const result = await customerLab(cpf, 6);
-  if (result.status !== "ok") return { sucesso: false, orientacao: "O sistema da loja não respondeu agora. Diga que vai verificar e peça um instante, sem inventar status." };
-  const open = result.orders.filter((order) => order.stage !== "entregue" && order.stage !== "cancelado");
+  if (result.status !== "ok") return { sucesso: false, orientacao: NO_DATA.unavailable };
+  const facts = labFactsForAi(result.orders, today());
   return {
     sucesso: true,
-    os_em_andamento: open.map((order) => ({
-      os: order.order, loja: order.store, situacao: order.summary,
-      lentes: order.lenses.map((lens) => ({ etapa: lens.stage, detalhe: lens.detail })),
-    })),
-    ultima_entregue: result.orders.find((order) => order.stage === "entregue")?.lenses[0]?.detail ?? null,
-    orientacao: open.length
-      ? "Informe com suas palavras, curto, em que pé está cada OS (pronta na loja, a caminho, em produção com previsão). Não cite códigos internos nem o nome do laboratório."
-      : "Não há óculos em produção para este cliente nos últimos 6 meses. Diga isso com gentileza e pergunte se a compra foi em outro CPF.",
+    ...facts,
+    ...(result.factoryAvailable ? {} : { aviso: "O laboratório não respondeu: status de fábrica pode estar desatualizado." }),
+    orientacao: facts.os_em_andamento.length ? AI_GUIDANCE : facts.ultima_os_entregue ? `${NO_DATA.empty} A última OS já foi entregue (${facts.ultima_os_entregue.entregue}).` : NO_DATA.empty,
   };
+}
+
+/** Bloco de contexto do turno quando o cliente pergunta do óculos: os dados vão antes do modelo, sem depender da ferramenta. */
+export async function labTurnFact(contactId: string) {
+  const data = await customerLabForAi(contactId);
+  const { orientacao, ...rest } = data;
+  return `ANDAMENTO DO ÓCULOS (sistema da loja, consultado agora): ${JSON.stringify(rest)}\n${orientacao}`;
 }
 
 const today = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
 
-/** Lentes do cliente (OS do VMSet + andamento na Unilentes). Falha do VMSet vira "unavailable"; da Unilentes, status só pelo VMSet. */
-export async function customerLab(cpf: string, months = 12): Promise<CustomerLabResult> {
+/** Retrato curto por CPF: a aba e a IA consultam juntas sem bater duas vezes no VMSet e na Unilentes. */
+const CACHE_MS = 60_000;
+const cache = new Map<string, { at: number; value: Promise<CustomerLabResult> }>();
+
+/** Lentes do cliente (OS do VMSet + andamento na Unilentes), cache de 1 min. Só leitura nos dois sistemas. */
+export function customerLab(cpf: string, months = 12): Promise<CustomerLabResult> {
+  const key = `${cpf}:${months}`;
+  const hit = cache.get(key);
+  if (hit && Date.now() - hit.at < CACHE_MS) return hit.value;
+  const value = loadCustomerLab(cpf, months);
+  cache.set(key, { at: Date.now(), value });
+  // Falha não fica guardada: a próxima consulta tenta de novo.
+  void value.then((result) => { if (result.status !== "ok" || !result.factoryAvailable) cache.delete(key); });
+  if (cache.size > 500) for (const [old, entry] of cache) if (Date.now() - entry.at >= CACHE_MS) cache.delete(old);
+  return value;
+}
+
+/** Falha do VMSet vira "unavailable"; da Unilentes, status só pelo VMSet. */
+async function loadCustomerLab(cpf: string, months: number): Promise<CustomerLabResult> {
   const items = await vmsetLabItems(cpf, months);
   if (!items) return { status: "unavailable" };
   const pending = [...new Set(items.filter((item) => item.labOrder && !item.deliveredAt).map((item) => item.labOrder as string))].slice(0, MAX_FACTORY_LOOKUPS);
