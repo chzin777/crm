@@ -16,10 +16,14 @@ export async function conversationIdsMatching(search: string): Promise<string[]>
   const tokens = parseSearch(search);
   if (!tokens.length) return [];
   const conditions = tokens.map((token) => {
+    const like = `%${likeEscape(token.text)}%`;
     const parts: Prisma.Sql[] = [
-      Prisma.sql`translate(lower(c.name), ${SQL_ACCENTED}, ${SQL_PLAIN}) LIKE ${`%${likeEscape(token.text)}%`}`,
+      // Nome da conversa (WhatsApp/cadastro) ou, se ela não tem CPF, o nome do cliente do ERP com o mesmo telefone.
+      Prisma.sql`translate(lower(c.name), ${SQL_ACCENTED}, ${SQL_PLAIN}) LIKE ${like}`,
+      Prisma.sql`translate(lower(COALESCE(c.erp_name, '')), ${SQL_ACCENTED}, ${SQL_PLAIN}) LIKE ${like}`,
     ];
     for (const phone of token.phones) parts.push(Prisma.sql`cc.phone LIKE ${`%${phone}%`}`);
+    if (token.cpf) parts.push(Prisma.sql`COALESCE(c."cpfDigits", c.erp_cpf) LIKE ${`%${token.cpf}%`}`);
     if (token.order) {
       parts.push(Prisma.sql`c."sourceKey" IN (SELECT s."sourceKey" FROM "VmsetSale" s WHERE s."orderNumber" = ${token.order} AND s."sourceKey" IS NOT NULL)`);
     }
@@ -29,7 +33,18 @@ export async function conversationIdsMatching(search: string): Promise<string[]>
     SELECT cc.id
     FROM "ChatConversation" cc
     -- Só os contatos que têm conversa, pela chave (OFFSET 0 impede o hash join que varreria os 350 mil contatos).
-    CROSS JOIN LATERAL (SELECT ct.name, ct."sourceKey" FROM "Contact" ct WHERE ct.id = cc."contactId" OFFSET 0) c
+    -- Conversa sem CPF no contato: o cadastro do ERP pelo telefone (sem o 55) empresta nome e CPF à busca.
+    CROSS JOIN LATERAL (
+      SELECT ct.name, ct."sourceKey", ct."cpfDigits", erp.name AS erp_name, erp."cpfDigits" AS erp_cpf
+      FROM "Contact" ct
+      LEFT JOIN LATERAL (
+        SELECT x.name, x."cpfDigits" FROM "Contact" x
+        WHERE ct."cpfDigits" IS NULL AND x."phoneDigits" = substr(cc.phone, 3) AND x."cpfDigits" IS NOT NULL
+        LIMIT 1
+      ) erp ON true
+      WHERE ct.id = cc."contactId"
+      OFFSET 0
+    ) c
     WHERE ${Prisma.join(conditions, " AND ")}
     ORDER BY cc."lastMessageAt" DESC NULLS LAST
     LIMIT ${MAX_MATCHES}

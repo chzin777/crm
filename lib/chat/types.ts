@@ -51,6 +51,8 @@ export type ConversationItem = {
   contactId: string;
   name: string;
   phone: string;
+  /** CPF mascarado (***.456.789-**) do cadastro, para diferenciar homônimos. */
+  cpfMasked?: string | null;
   email: string | null;
   segment: string | null;
   store: string | null;

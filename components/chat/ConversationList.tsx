@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { prefetchMessages } from "@/lib/chat/message-cache";
 import { AlertCircle, CalendarClock, Check, CheckCheck, ChevronDown, Clock, Crown, Hourglass, Loader2, Megaphone, Timer, MessageSquare, Mic, RotateCw, Search, SearchX, ShieldCheck, ShoppingBag, SlidersHorizontal, Smile, Trash2, X } from "lucide-react";
 import { FloatingMenu } from "@/components/chat/FloatingMenu";
+import { formatPhone } from "@/lib/chat/phone";
 import { AttendantFilter, type Attendant } from "@/components/chat/AttendantFilter";
 import { displayName, initials, relativeTime, waitingLabel } from "@/lib/chat/format";
 import { PRIORITY_LABELS, SLA_BREACH_MINUTES, SLA_WARN_MINUTES, type ChatCounts, type ChatDelivery, type ChatPriority, type ChatTab, type ConversationItem } from "@/lib/chat/types";
@@ -514,6 +515,12 @@ export function ConversationList({ items, counts, tab, onTab, search, onSearch, 
                       </span>
                       <span title={corner.title} className={`shrink-0 text-xs tabular-nums ${corner.tone}`}>{corner.text}</span>
                     </div>
+                    {/* Na busca, telefone e CPF mascarado diferenciam clientes com o mesmo nome. */}
+                    {search.trim() && (
+                      <p className="mt-0.5 truncate text-[11px] tabular-nums text-slate-500 dark:text-slate-400">
+                        {[formatPhone(item.phone), item.cpfMasked ? `CPF ${item.cpfMasked}` : null].filter(Boolean).join(" · ")}
+                      </p>
+                    )}
                     {/* Com lixeira, a linha da prévia reserva o canto dela ao passar o mouse. */}
                     <div className={`mt-0.5 flex items-center gap-1.5 ${onDelete ? "transition-[padding] group-hover:pr-7" : ""}`}>
                       {delivery && <DeliveryIcon delivery={delivery} />}

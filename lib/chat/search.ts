@@ -14,6 +14,12 @@ export function normalizeSearchText(value: string) {
   return value.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
 }
 
+/** CPF mascarado para diferenciar homônimos na lista sem expor o número: ***.456.789-**. */
+export function maskCpfDigits(digits: string | null | undefined) {
+  const value = (digits ?? "").replace(/\D/g, "");
+  return value.length === 11 ? `***.${value.slice(3, 6)}.${value.slice(6, 9)}-**` : null;
+}
+
 export type SearchToken = {
   /** Texto do token já normalizado (nome, etiqueta, assunto). */
   text: string;
@@ -21,7 +27,11 @@ export type SearchToken = {
   phones: string[];
   /** Número de OS/pedido do VMSet (só dígitos, 3 a 10). */
   order: string | null;
+  /** Trecho do CPF (só dígitos, 6 a 11; aceita 123.456.789-00). */
+  cpf: string | null;
 };
+
+const cpfPart = (digits: string) => (digits.length >= 6 && digits.length <= 11 ? digits : null);
 
 /** Variações do telefone digitado: sem máscara/+55 e com/sem o 9º dígito do celular. */
 export function phoneSearchVariants(token: string) {
@@ -40,10 +50,15 @@ export function parseSearch(search: string): SearchToken[] {
   if (!normalized) return [];
   if (/^[\d\s()+.-]+$/.test(normalized) && normalized.replace(/\D/g, "").length >= 3) {
     const digits = normalized.replace(/\D/g, "");
-    return [{ text: digits, phones: phoneSearchVariants(digits), order: digits.length <= 10 ? digits : null }];
+    return [{ text: digits, phones: phoneSearchVariants(digits), order: digits.length <= 10 ? digits : null, cpf: cpfPart(digits) }];
   }
   return normalized.split(" ").map((text) => {
     const onlyDigits = /^\d+$/.test(text);
-    return { text, phones: onlyDigits ? phoneSearchVariants(text) : [], order: onlyDigits && text.length >= 3 && text.length <= 10 ? text : null };
+    return {
+      text,
+      phones: onlyDigits ? phoneSearchVariants(text) : [],
+      order: onlyDigits && text.length >= 3 && text.length <= 10 ? text : null,
+      cpf: onlyDigits ? cpfPart(text) : null,
+    };
   });
 }

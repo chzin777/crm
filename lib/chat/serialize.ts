@@ -4,9 +4,10 @@ import { Prisma } from "@/generated/prisma/client";
 import { isWindowOpen } from "@/lib/chat/conversation";
 import type { ChatAttachment } from "@/lib/chat/media-rules";
 import type { ChatInteractiveList } from "@/lib/chat/types";
+import { maskCpfDigits } from "@/lib/chat/search";
 
 export const conversationInclude = {
-  contact: { select: { name: true, email: true, segment: true, category: true, store: true } },
+  contact: { select: { name: true, email: true, segment: true, category: true, store: true, cpfDigits: true } },
   queue: { select: { id: true, name: true, color: true } },
   assignee: { select: { id: true, name: true } },
   messages: {
@@ -34,6 +35,8 @@ export function serializeConversation(row: ConversationRow) {
     contactId: row.contactId,
     name: row.contact.name,
     phone: row.phone,
+    /** Só para diferenciar homônimos na busca: ***.456.789-**. */
+    cpfMasked: maskCpfDigits(row.contact.cpfDigits),
     email: row.contact.email,
     segment: row.contact.segment,
     store: row.contact.store,
