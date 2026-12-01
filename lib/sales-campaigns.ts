@@ -7,6 +7,9 @@ import {
   computeStandings,
   newAchievements,
   norm,
+  PARTICIPANTS,
+  participantsOf,
+  type AttendantSaleRow,
   type CampaignGroup,
   type CampaignRule,
   type SaleRow,
@@ -35,6 +38,7 @@ export function toRule(campaign: SalesCampaign): CampaignRule {
     startDate: day(campaign.startDate),
     endDate: day(campaign.endDate),
     audience: campaign.audience === "LOJA" || campaign.audience === "GRUPO" ? campaign.audience : "INDIVIDUAL",
+    participants: PARTICIPANTS.find((item) => item === campaign.participants) ?? "VENDEDORES",
     groups: Array.isArray(campaign.groups) ? (campaign.groups as unknown as CampaignGroup[]) : [],
     target: Number(campaign.target),
     rewardMode: campaign.rewardMode === "RECORRENTE" || campaign.rewardMode === "RANKING" ? campaign.rewardMode : "UNICO",
@@ -60,6 +64,32 @@ async function saleRows(rule: CampaignRule): Promise<SaleRow[]> {
   return rows.map((row) => ({ seller: row.seller ?? "", store: row.store, brand: row.brand, category: row.category, quantity: Number(row.quantity), amount: Number(row.amount) }));
 }
 
+/**
+ * Vendas validadas do atendimento no WhatsApp (mesma regra do /atendentes: decisão manual ou IA qualificou),
+ * com os itens do pedido no VMSet para aplicar marca/categoria e contar unidades. Uma venda = um atendente (saleKey único).
+ */
+async function attendantSaleRows(rule: CampaignRule): Promise<AttendantSaleRow[]> {
+  if (!participantsOf(rule).attendants) return [];
+  const brand = rule.brand ? Prisma.sql`AND upper(trim(v.brand)) = ${norm(rule.brand)}` : Prisma.empty;
+  const category = rule.category ? Prisma.sql`AND upper(trim(v.category)) = ${norm(rule.category)}` : Prisma.empty;
+  const rows = await prisma.$queryRaw<{ attendantId: string; attendantName: string | null; store: number | null; quantity: number; amount: number }[]>`
+    SELECT a."attendantId" AS "attendantId",
+           max(coalesce(u.name, a."attendantName")) AS "attendantName",
+           NULLIF(regexp_replace(coalesce(a.store, ''), '\\D', '', 'g'), '')::int AS store,
+           coalesce(sum(v.quantity), 0)::float8 AS quantity,
+           coalesce(sum(v.amount), 0)::float8 AS amount
+    FROM attendance_sale_attributions a
+    JOIN "VmsetSale" v
+      ON v."orderNumber" = a."orderNumber" AND v.store = a.store AND v."orderDate" = a."orderDate"
+     AND v."sourceKey" IS NOT DISTINCT FROM a."sourceKey" AND v.type = 'Venda'
+    LEFT JOIN "user" u ON u.id = a."attendantId"
+    WHERE a."attendantId" IS NOT NULL AND a."saleKey" IS NOT NULL
+      AND (a."manualDecision" = true OR (a."manualDecision" IS NULL AND a."aiStatus" = 'completed' AND a."aiQualified" = true))
+      AND a."orderDate" BETWEEN ${rule.startDate}::date AND ${rule.endDate}::date ${brand} ${category}
+    GROUP BY 1, 3`;
+  return rows.map((row) => ({ attendantId: row.attendantId, attendantName: row.attendantName ?? "Atendente", store: row.store, brand: rule.brand, category: rule.category, quantity: Number(row.quantity), amount: Number(row.amount) }));
+}
+
 async function sellerRefs() {
   const sellers = await prisma.seller.findMany({ select: { id: true, name: true, storeNumber: true, userId: true } });
   return { sellers, refs: new Map<string, SellerRef>(sellers.map((seller) => [norm(seller.name), { id: seller.id, name: seller.name, storeNumber: seller.storeNumber }])) };
@@ -68,8 +98,8 @@ async function sellerRefs() {
 /** Ranking/progresso de uma campanha agora. */
 export async function campaignStandings(campaign: SalesCampaign) {
   const rule = toRule(campaign);
-  const [rows, { refs }] = await Promise.all([saleRows(rule), sellerRefs()]);
-  return { rule, standings: computeStandings(rule, rows, refs, todayBr()) };
+  const [rows, { refs }, attendantRows] = await Promise.all([participantsOf(rule).sellers || rule.audience !== "INDIVIDUAL" ? saleRows(rule) : [], sellerRefs(), attendantSaleRows(rule)]);
+  return { rule, standings: computeStandings(rule, rows, refs, todayBr(), attendantRows) };
 }
 
 const plain = (value: string) => value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/\s+/g, " ").trim();
@@ -98,6 +128,8 @@ export async function autoLinkSellers() {
 
 /** Usuários que comemoram a conquista: o do vendedor; na loja, os vendedores daquela loja. */
 function recipientsFor(achievement: { participantType: string; participantKey: string }, sellers: { id: string; storeNumber: number | null; userId: string | null }[]) {
+  // Atendente: a chave já é o usuário do CRM.
+  if (achievement.participantType === "attendant") return [achievement.participantKey.replace("atendente:", "")].filter(Boolean);
   if (achievement.participantType === "seller") return sellers.filter((seller) => seller.id === achievement.participantKey && seller.userId).map((seller) => seller.userId as string);
   const store = Number(achievement.participantKey.replace("loja:", ""));
   return [...new Set(sellers.filter((seller) => seller.storeNumber === store && seller.userId).map((seller) => seller.userId as string))];
@@ -106,12 +138,13 @@ function recipientsFor(achievement: { participantType: string; participantKey: s
 /** Apura uma campanha e registra só as conquistas novas (chave única campanha + participante + bloco). */
 export async function evaluateCampaign(campaign: SalesCampaign) {
   const rule = toRule(campaign);
-  const [rows, { refs, sellers }, existing] = await Promise.all([
-    saleRows(rule),
+  const [rows, { refs, sellers }, existing, attendantRows] = await Promise.all([
+    participantsOf(rule).sellers || rule.audience !== "INDIVIDUAL" ? saleRows(rule) : [],
     sellerRefs(),
     prisma.goalAchievement.findMany({ where: { campaignId: campaign.id }, select: { participantKey: true, tier: true } }),
+    attendantSaleRows(rule),
   ]);
-  const standings = computeStandings(rule, rows, refs, todayBr());
+  const standings = computeStandings(rule, rows, refs, todayBr(), attendantRows);
   const fresh = newAchievements(achievementCandidates(rule, standings), existing.map(achievementKey));
   if (fresh.length) {
     await prisma.goalAchievement.createMany({

@@ -7,12 +7,14 @@ import { useToast } from "@/components/ToastProvider";
 import { Pagination, SegmentedControl, cardClass } from "@/components/dashboard/DashboardKit";
 import { LoadingSpinner } from "@/components/LoadingSpinner";
 import { NetworkGoalPanel } from "@/components/vendas/NetworkGoalPanel";
+import { AttendantGoalsPanel } from "@/components/vendas/AttendantGoalsPanel";
 import { MoneyInput, QuantityInput } from "@/components/NumericInputs";
 import { formatGoal, goalMonthKey, goalProgress, monthLabel, paginate, shiftMonth, storeGoals, storeLabel, type GoalMetric, type GoalSeller } from "@/lib/seller-goals-shared";
 
 type BrandRow = { key: string; label: string; goal: number; goalQty: number; soldAmount: number; soldQty: number; sales90d: number };
 type MonthData = { month: string; company: { global: number; brands: BrandRow[] }; sellers: GoalSeller[]; total: number; syncedAt: string | null };
-type View = "geral" | "vendedores" | "marcas";
+type View = "geral" | "vendedores" | "atendentes" | "marcas";
+const VIEWS: View[] = ["geral", "vendedores", "atendentes", "marcas"];
 type Draft = { amount?: number; quantity?: number };
 
 const PAGE_SIZES = [10, 15, 25, 50];
@@ -40,7 +42,7 @@ function SellerGoals() {
   const params = useSearchParams();
   const [month, setMonth] = useState(() => goalMonthKey(params.get("mes")));
   const [metric, setMetric] = useState<GoalMetric>(() => (params.get("tipo") === "quantidade" ? "QUANTIDADE" : "VALOR"));
-  const [view, setView] = useState<View>(() => (params.get("ver") === "marcas" ? "marcas" : params.get("ver") === "geral" ? "geral" : "vendedores"));
+  const [view, setView] = useState<View>(() => VIEWS.find((item) => item === params.get("ver")) ?? "vendedores");
   const [query, setQuery] = useState(() => params.get("q") ?? "");
   const [page, setPage] = useState(() => Math.max(1, Number(params.get("page")) || 1));
   const [perPage, setPerPage] = useState(() => (PAGE_SIZES.includes(Number(params.get("por"))) ? Number(params.get("por")) : 15));
@@ -60,7 +62,7 @@ function SellerGoals() {
     if (perPage !== 15) next.set("por", String(perPage));
     if (query.trim()) next.set("q", query.trim());
     if (metric === "QUANTIDADE") next.set("tipo", "quantidade");
-    if (view === "marcas" || view === "geral") next.set("ver", view);
+    if (view !== "vendedores") next.set("ver", view);
     if (month !== goalMonthKey(null)) next.set("mes", month);
     const search = next.toString();
     if (`?${search}` !== window.location.search && !(search === "" && window.location.search === "")) window.history.replaceState(null, "", `${window.location.pathname}${search ? `?${search}` : ""}`);
@@ -241,8 +243,8 @@ function SellerGoals() {
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div className="min-w-0">
           <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#F7915E]">Vendas</p>
-          <h1 className="text-2xl font-bold tracking-tight text-[#051647] dark:text-white">Metas de vendedores</h1>
-          <p className="mt-0.5 text-sm text-slate-500 dark:text-slate-400">Meta mensal de cada vendedor em R$ ou em quantidade de vendas. A loja soma os vendedores e a empresa soma as lojas.</p>
+          <h1 className="text-2xl font-bold tracking-tight text-[#051647] dark:text-white">Metas de vendedores e atendentes</h1>
+          <p className="mt-0.5 text-sm text-slate-500 dark:text-slate-400">Vendedores: meta mensal em R$ ou quantidade (a loja soma os vendedores e a empresa soma as lojas). Atendentes: meta de vendas e faturamento do atendimento no WhatsApp.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <button type="button" onClick={() => void sync()} disabled={syncing} title="Busca no VMSET os vendedores ativos com venda nos últimos 60 dias" className={`${button} border border-slate-200 text-slate-700 hover:bg-slate-50 dark:border-white/10 dark:text-slate-200 dark:hover:bg-white/5`}>
@@ -284,22 +286,24 @@ function SellerGoals() {
       </section>
 
       <div className="flex flex-wrap items-center gap-2">
-        <SegmentedControl<View> label="Metas de" value={view} onChange={(value) => { setView(value); resetPage(); }} options={[{ value: "geral", label: "Meta Geral (Rede)" }, { value: "vendedores", label: "Por loja & vendedor" }, { value: "marcas", label: `Marcas${brandTotal > 0 ? ` · ${formatGoal(metric, brandTotal, "un.")}` : ""}` }]} />
+        <SegmentedControl<View> label="Metas de" value={view} onChange={(value) => { setView(value); resetPage(); }} options={[{ value: "geral", label: "Meta Geral (Rede)" }, { value: "vendedores", label: "Por loja & vendedor" }, { value: "atendentes", label: "Atendentes" }, { value: "marcas", label: `Marcas${brandTotal > 0 ? ` · ${formatGoal(metric, brandTotal, "un.")}` : ""}` }]} />
         {view !== "geral" && <>
         <label className="relative min-w-[220px] flex-1">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-          <input value={query} onChange={(event) => { setQuery(event.target.value); resetPage(); }} placeholder={view === "marcas" ? "Buscar marca..." : "Buscar vendedor ou loja..."} aria-label={view === "marcas" ? "Buscar marca" : "Buscar vendedor ou loja"} className="h-10 w-full rounded-xl border border-slate-200 bg-white pl-9 pr-3 text-sm outline-none focus:border-[#002187] dark:border-white/10 dark:bg-white/[0.04] dark:text-white" />
+          <input value={query} onChange={(event) => { setQuery(event.target.value); resetPage(); }} placeholder={view === "marcas" ? "Buscar marca..." : view === "atendentes" ? "Buscar atendente..." : "Buscar vendedor ou loja..."} aria-label={view === "marcas" ? "Buscar marca" : view === "atendentes" ? "Buscar atendente" : "Buscar vendedor ou loja"} className="h-10 w-full rounded-xl border border-slate-200 bg-white pl-9 pr-3 text-sm outline-none focus:border-[#002187] dark:border-white/10 dark:bg-white/[0.04] dark:text-white" />
         </label>
-        <button type="button" onClick={() => void copyPrevious()} disabled={copying || loading} title="Preenche quem está sem meta com a meta do mês anterior" className={`${button} border border-slate-200 text-slate-700 hover:bg-slate-50 dark:border-white/10 dark:text-slate-200 dark:hover:bg-white/5`}>
+        {view !== "atendentes" && <button type="button" onClick={() => void copyPrevious()} disabled={copying || loading} title="Preenche quem está sem meta com a meta do mês anterior" className={`${button} border border-slate-200 text-slate-700 hover:bg-slate-50 dark:border-white/10 dark:text-slate-200 dark:hover:bg-white/5`}>
           <CopyPlus className="h-4 w-4" />Copiar do mês anterior
-        </button>
+        </button>}
         </>}
         {data?.syncedAt && <span className="text-[11px] text-slate-400">Vendedores do VMSET atualizados em {new Date(data.syncedAt).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}</span>}
       </div>
 
       {error && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-500/20 dark:bg-red-500/10 dark:text-red-300">{error}</p>}
 
-      {view === "geral" ? null : loading && !data ? (
+      {view === "geral" ? null : view === "atendentes" ? (
+        <AttendantGoalsPanel month={month} query={query} />
+      ) : loading && !data ? (
         <div className="flex justify-center py-16"><LoadingSpinner label="Carregando metas..." size={32} /></div>
       ) : view === "vendedores" && sellers.length === 0 ? (
         <p className={`${cardClass} p-8 text-center text-sm text-slate-500`}>Nenhum vendedor cadastrado ainda. Clique em &quot;Atualizar vendedores&quot; para trazer os vendedores ativos do VMSET.</p>

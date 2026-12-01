@@ -8,7 +8,7 @@ import { SegmentedControl } from "@/components/dashboard/DashboardKit";
 import { MoneyInput, QuantityInput } from "@/components/NumericInputs";
 import { ReviewBlock, WizardSection } from "@/components/campaigns/CampaignWizardParts";
 import { useCrmTheme } from "@/hooks/useCrmTheme";
-import { brl, ruleSummary, scopeLabel, type CampaignAudience, type CampaignMetric, type CampaignRule, type RewardMode } from "@/lib/sales-campaigns-shared";
+import { brl, PARTICIPANTS_LABEL, ruleSummary, scopeLabel, type CampaignAudience, type CampaignMetric, type CampaignParticipants, type CampaignRule, type RewardMode } from "@/lib/sales-campaigns-shared";
 import { firstInvalidStep, toggleStore, validateCampaignStep, type CampaignDraft } from "@/lib/sales-campaign-steps";
 
 export type CampaignFormValue = CampaignRule & { id?: string; description: string | null; active: boolean };
@@ -79,6 +79,7 @@ export function CampaignForm({ initial, options, onClose, onSaved }: { initial?:
   const [startDate, setStartDate] = useState(initial?.startDate ?? bounds.start);
   const [endDate, setEndDate] = useState(initial?.endDate ?? bounds.end);
   const [audience, setAudience] = useState<CampaignAudience>(initial?.audience ?? "INDIVIDUAL");
+  const [participants, setParticipants] = useState<CampaignParticipants>(initial?.participants ?? "VENDEDORES");
   const [stores, setStores] = useState<number[]>(initial?.stores ?? []);
   const [groups, setGroups] = useState<{ name: string; stores: number[] }[]>(initial?.groups.length ? initial.groups.map((group) => ({ name: group.name, stores: [...group.stores] })) : [{ name: "Grupo 1", stores: [] }]);
   const [rewardMode, setRewardMode] = useState<RewardMode>(initial?.rewardMode ?? "RECORRENTE");
@@ -104,6 +105,7 @@ export function CampaignForm({ initial, options, onClose, onSaved }: { initial?:
     startDate,
     endDate,
     audience,
+    participants: audience === "INDIVIDUAL" ? participants : "VENDEDORES" as CampaignParticipants,
     stores: audience === "GRUPO" ? [] : stores,
     groups: audience === "GRUPO" ? groups.filter((group) => group.stores.length) : [],
     rewardMode,
@@ -239,8 +241,16 @@ export function CampaignForm({ initial, options, onClose, onSaved }: { initial?:
                 </label>
               </div>
             </WizardSection>
-            <WizardSection icon={Users} title="Quem participa" hint={audience === "INDIVIDUAL" ? "Cada consultor tem a própria meta." : audience === "LOJA" ? "A meta vale para o total de cada loja (gerente)." : "Cada grupo de lojas soma as vendas e disputa junto."}>
-              <SegmentedControl<CampaignAudience> label="Público" value={audience} onChange={(value) => edit(() => setAudience(value))} options={[{ value: "INDIVIDUAL", label: "Consultores" }, { value: "LOJA", label: "Gerentes / lojas" }, { value: "GRUPO", label: "Grupos de lojas" }]} />
+            <WizardSection icon={Users} title="Quem participa" hint={audience === "INDIVIDUAL" ? "Cada participante tem a própria meta." : audience === "LOJA" ? "A meta vale para o total de cada loja (gerente)." : "Cada grupo de lojas soma as vendas e disputa junto."}>
+              <SegmentedControl<CampaignAudience> label="Público" value={audience} onChange={(value) => edit(() => setAudience(value))} options={[{ value: "INDIVIDUAL", label: "Individual" }, { value: "LOJA", label: "Gerentes / lojas" }, { value: "GRUPO", label: "Grupos de lojas" }]} />
+              {audience === "INDIVIDUAL" && (
+                <div className="space-y-1.5">
+                  <SegmentedControl<CampaignParticipants> label="Participantes" value={participants} onChange={(value) => edit(() => setParticipants(value))} options={[{ value: "VENDEDORES", label: "Vendedores" }, { value: "ATENDENTES", label: "Atendentes" }, { value: "AMBOS", label: "Ambos" }]} />
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    {participants === "VENDEDORES" ? "Vendas de cada vendedor no VMSet." : participants === "ATENDENTES" ? "Vendas validadas do atendimento no WhatsApp (mesma regra do /atendentes)." : "Vendedores e atendentes, cada um no seu ranking. Uma venda que veio do WhatsApp conta para o vendedor e para o atendente."}
+                  </p>
+                </div>
+              )}
               {audience === "GRUPO" ? (
                 <div className="space-y-3">
                   {groups.map((group, index) => (
@@ -271,7 +281,7 @@ export function CampaignForm({ initial, options, onClose, onSaved }: { initial?:
 
         <Step title="Prêmio e revisão" description="Regra do prêmio e conferência">
           <div className="space-y-4">
-            <WizardSection icon={Gift} title="Premiação" hint={rewardMode === "RANKING" ? `O líder de cada ${audience === "GRUPO" ? "grupo" : audience === "LOJA" ? "ranking de lojas" : "ranking de consultores"} ganha quando o período termina.` : undefined}>
+            <WizardSection icon={Gift} title="Premiação" hint={rewardMode === "RANKING" ? `O líder de cada ${audience === "GRUPO" ? "grupo" : audience === "LOJA" ? "ranking de lojas" : participants === "AMBOS" ? "ranking (vendedores e atendentes)" : participants === "ATENDENTES" ? "ranking de atendentes" : "ranking de vendedores"} ganha quando o período termina.` : undefined}>
               <SegmentedControl<RewardMode> label="Regra do prêmio" value={rewardMode} onChange={(value) => edit(() => setRewardMode(value))} options={[{ value: "RECORRENTE", label: "A cada bloco" }, { value: "UNICO", label: "Ao bater 100%" }, { value: "RANKING", label: "1º lugar" }]} />
               <div className="grid gap-3 sm:grid-cols-2">
                 <label>
@@ -305,7 +315,7 @@ export function CampaignForm({ initial, options, onClose, onSaved }: { initial?:
                   <p className="text-xs text-slate-500 dark:text-slate-400">Conta: {scopeLabel({ brand: brand.trim().toUpperCase() || null, category: category || null })}</p>
                 </ReviewBlock>
                 <ReviewBlock title="Público e lojas" icon={Store} onEdit={() => setStep(2)}>
-                  <p className="font-semibold">{AUDIENCE_LABEL[audience]}</p>
+                  <p className="font-semibold">{audience === "INDIVIDUAL" ? `${PARTICIPANTS_LABEL[participants]} (meta individual)` : AUDIENCE_LABEL[audience]}</p>
                   <p className="text-xs text-slate-500 dark:text-slate-400">{audienceText}</p>
                 </ReviewBlock>
                 <ReviewBlock title="Premiação" icon={Gift}>

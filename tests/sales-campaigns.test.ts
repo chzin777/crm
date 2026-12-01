@@ -165,3 +165,53 @@ describe("formulário e acesso", () => {
     expect(canAccessModule("premiacoes", resolveAccess("user", { chat: true }))).toBe(false);
   });
 });
+
+describe("campanha com atendentes (vendas validadas do atendimento no WhatsApp)", () => {
+  const sellerRows = [sale("ANA SOUZA", 4, "STEPPER", 4, 4000), sale("BRUNO LIMA", 18, "STEPPER", 6, 6000)];
+  const attendantRows = [
+    { attendantId: "u-thamy", attendantName: "Thamyres", store: 4, brand: "STEPPER", category: "ARMACAO", quantity: 3, amount: 3000 },
+    { attendantId: "u-thamy", attendantName: "Thamyres", store: 18, brand: "STEPPER", category: "ARMACAO", quantity: 4, amount: 4100 },
+    { attendantId: "u-joao", attendantName: "João", store: 4, brand: "STEPPER", category: "ARMACAO", quantity: 1, amount: 900 },
+  ];
+
+  it("campanha antiga (sem participants) segue só com vendedores e ignora atendentes", () => {
+    const standings = computeStandings(base, sellerRows, refs, "2026-11-15", attendantRows);
+    expect(standings.attendants).toEqual([]);
+    expect(standings.sellers.map((item) => item.key)).toEqual(["s-bruno", "s-ana"]);
+    expect(standings.total).toBe(10);
+  });
+
+  it("só atendentes: ranking e prêmios dos atendentes; lojas mostram onde as vendas do atendimento aconteceram", () => {
+    const rule = { ...base, participants: "ATENDENTES" as const };
+    const standings = computeStandings(rule, sellerRows, refs, "2026-11-15", attendantRows);
+    expect(standings.sellers).toEqual([]);
+    expect(standings.attendants.map((item) => [item.key, item.progress, item.prizes, item.storeNumber])).toEqual([["atendente:u-thamy", 7, 2, 18], ["atendente:u-joao", 1, 0, 4]]);
+    expect(standings.total).toBe(8);
+    expect(standings.stores.find((item) => item.storeNumber === 4)?.progress).toBe(4);
+    const candidates = achievementCandidates(rule, standings);
+    expect(candidates.map((item) => [item.participantType, item.participantKey, item.tier])).toEqual([["attendant", "atendente:u-thamy", 1], ["attendant", "atendente:u-thamy", 2]]);
+    expect(ruleSummary(rule)).toContain("por atendente");
+  });
+
+  it("ambos: cada papel no seu ranking, prêmios somados e um líder por papel no ranking final", () => {
+    const rule = { ...base, participants: "AMBOS" as const };
+    const standings = computeStandings(rule, sellerRows, refs, "2026-11-15", attendantRows);
+    expect(standings.sellers).toHaveLength(2);
+    expect(standings.attendants).toHaveLength(2);
+    expect(standings.prizes).toBe(1 + 2 + 2); // Ana 1, Bruno 2, Thamyres 2
+    // Loja: só as vendas da loja (vendedores), sem contar o atendimento de novo.
+    expect(standings.stores.find((item) => item.storeNumber === 4)?.progress).toBe(4);
+    const ranking = computeStandings({ ...rule, rewardMode: "RANKING", target: 0 }, sellerRows, refs, "2026-12-01", attendantRows);
+    expect(ranking.groups.map((group) => [group.name, group.leader?.key])).toEqual([["Todos os vendedores", "s-bruno"], ["Todos os atendentes", "atendente:u-thamy"]]);
+  });
+
+  it("valida participants: só vale na individual; loja/grupo voltam para vendedores", () => {
+    const body = { ...base, participants: "ATENDENTES" };
+    const individual = parseCampaignInput(body);
+    const store = parseCampaignInput({ ...body, audience: "LOJA" });
+    expect("value" in individual && individual.value.participants).toBe("ATENDENTES");
+    expect("value" in store && store.value.participants).toBe("VENDEDORES");
+    const invalid = parseCampaignInput({ ...body, participants: "OUTRO" });
+    expect("value" in invalid && invalid.value.participants).toBe("VENDEDORES");
+  });
+});

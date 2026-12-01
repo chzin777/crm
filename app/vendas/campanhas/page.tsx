@@ -1,12 +1,36 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { CalendarRange, Crown, Gift, Link2, Medal, Pause, Pencil, Play, Plus, RefreshCw, Store, Trophy, Users } from "lucide-react";
+import { CalendarRange, Crown, Gift, Headset, Link2, Medal, Pause, Pencil, Play, Plus, RefreshCw, Store, Trophy, Users } from "lucide-react";
 import { useToast } from "@/components/ToastProvider";
 import { LoadingSpinner } from "@/components/LoadingSpinner";
 import { SegmentedControl, cardClass } from "@/components/dashboard/DashboardKit";
 import { CampaignForm, categoryLabel, type CampaignFormOptions, type CampaignFormValue } from "@/components/campaigns/CampaignForm";
-import { brl, ruleSummary, scopeLabel, type Participant, type Standings } from "@/lib/sales-campaigns-shared";
+import { brl, participantsOf, ruleSummary, scopeLabel, type Participant, type Standings } from "@/lib/sales-campaigns-shared";
+
+/** Etiqueta do papel (vendedor, atendente ou loja) para diferenciar quando os dois papéis participam. */
+const ROLE: Record<string, { label: string; className: string }> = {
+  seller: { label: "Vendedor", className: "bg-[#002187]/10 text-[#002187] dark:bg-[#002187]/30 dark:text-sky-200" },
+  attendant: { label: "Atendente", className: "bg-[#F7915E]/15 text-[#9a3d12] dark:text-[#F7915E]" },
+  store: { label: "Loja", className: "bg-slate-100 text-slate-600 dark:bg-white/10 dark:text-slate-300" },
+};
+function RoleTag({ type }: { type: string }) {
+  const role = ROLE[type];
+  return role ? <span className={`ml-1 inline-flex shrink-0 rounded px-1 py-px align-middle text-[9px] font-bold uppercase ${role.className}`}>{role.label}</span> : null;
+}
+
+/** Chip de quem disputa a campanha (lista de campanhas). */
+function ParticipantsChip({ campaign }: { campaign: Pick<CampaignFormValue, "audience" | "participants"> }) {
+  if (campaign.audience !== "INDIVIDUAL") return <span className="inline-flex items-center gap-1"><Store className="h-3 w-3" />{campaign.audience === "LOJA" ? "Lojas" : "Grupos de lojas"}</span>;
+  const who = participantsOf(campaign);
+  return (
+    <span className="inline-flex items-center gap-1">
+      {who.sellers && <span className="inline-flex items-center gap-0.5"><Users className="h-3 w-3" />Vendedores</span>}
+      {who.sellers && who.attendants && <span aria-hidden>+</span>}
+      {who.attendants && <span className="inline-flex items-center gap-0.5"><Headset className="h-3 w-3" />Atendentes</span>}
+    </span>
+  );
+}
 
 type CampaignItem = CampaignFormValue & { id: string; evaluatedAt: string | null; total: number | null; achievements: number; rewardTotal: number };
 type Achievement = { id: string; participantType: string; participantName: string; tier: number; headline: string; rewardLabel: string; rewardAmount: number; achievedAt: string; notified: number };
@@ -99,7 +123,7 @@ export default function SalesCampaignsPage() {
         <div className="min-w-0">
           <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#F7915E]">Vendas</p>
           <h1 className="text-2xl font-bold tracking-tight text-[#051647] dark:text-white">Campanhas e premiações</h1>
-          <p className="mt-0.5 text-sm text-slate-500 dark:text-slate-400">Metas por valor ou quantidade, com prêmio para quem bater. A apuração usa as vendas do VMSET e comemora na tela do vendedor.</p>
+          <p className="mt-0.5 text-sm text-slate-500 dark:text-slate-400">Metas por valor ou quantidade para vendedores, atendentes ou ambos, com prêmio para quem bater. Vendedores pelas vendas do VMSET; atendentes pelas vendas validadas do atendimento no WhatsApp.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <SegmentedControl<Tab> label="Seção" value={tab} onChange={setTab} options={[{ value: "painel", label: "Campanhas" }, { value: "vinculos", label: "Vendedores x usuários" }]} />
@@ -138,6 +162,7 @@ export default function SalesCampaignsPage() {
                     <span className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500 dark:text-slate-400">
                       <span className="inline-flex items-center gap-1"><CalendarRange className="h-3 w-3" />{dateBr(campaign.startDate)} a {dateBr(campaign.endDate)}</span>
                       <span className="inline-flex items-center gap-1"><Gift className="h-3 w-3" />{campaign.achievements} prêmios{campaign.rewardTotal > 0 ? ` · ${brl(campaign.rewardTotal)}` : ""}</span>
+                      <ParticipantsChip campaign={campaign} />
                     </span>
                   </button>
                 </li>
@@ -168,7 +193,7 @@ export default function SalesCampaignsPage() {
                     <Kpi label={metricIsQty ? "Unidades vendidas" : "Total vendido"} value={fmt(current.standings.total)} />
                     <Kpi label="Prêmios conquistados" value={String(current.achievements.length || current.standings.prizes)} />
                     <Kpi label="Valor em prêmios" value={brl(current.achievements.reduce((sum, item) => sum + item.rewardAmount, 0))} />
-                    <Kpi label="Participantes" value={String(current.campaign.audience === "INDIVIDUAL" ? current.standings.sellers.length : current.standings.stores.filter((item) => item.storeNumber !== null).length)} />
+                    <Kpi label="Participantes" value={String(current.campaign.audience === "INDIVIDUAL" ? current.standings.sellers.length + (current.standings.attendants?.length ?? 0) : current.standings.stores.filter((item) => item.storeNumber !== null).length)} />
                   </div>
                 </div>
 
@@ -185,8 +210,9 @@ export default function SalesCampaignsPage() {
                 )}
 
                 <div className="grid gap-4 2xl:grid-cols-2">
-                  <Ranking title="Ranking por loja" icon={Store} items={current.standings.stores.filter((item) => item.storeNumber !== null)} fmt={fmt} showPrizes={current.campaign.audience !== "INDIVIDUAL"} />
-                  <Ranking title="Ranking por consultor" icon={Users} items={current.standings.sellers} fmt={fmt} showPrizes={current.campaign.audience === "INDIVIDUAL"} />
+                  <Ranking title={participantsOf(current.campaign).sellers ? "Ranking por loja" : "Ranking por loja (vendas do atendimento)"} icon={Store} items={current.standings.stores.filter((item) => item.storeNumber !== null)} fmt={fmt} showPrizes={current.campaign.audience !== "INDIVIDUAL"} />
+                  {participantsOf(current.campaign).sellers && <Ranking title="Ranking por vendedor" icon={Users} items={current.standings.sellers} fmt={fmt} showPrizes={current.campaign.audience === "INDIVIDUAL"} />}
+                  {participantsOf(current.campaign).attendants && <Ranking title="Ranking por atendente (WhatsApp)" icon={Headset} items={current.standings.attendants ?? []} fmt={fmt} showPrizes empty="Nenhuma venda validada do atendimento no período." />}
                 </div>
 
                 <div className={`${cardClass} min-w-0 overflow-hidden`}>
@@ -199,7 +225,7 @@ export default function SalesCampaignsPage() {
                         <li key={item.id} className="flex min-w-0 items-center gap-3 px-4 py-2.5">
                           <Medal className="h-4 w-4 shrink-0 text-[#C4D600]" />
                           <div className="min-w-0 flex-1">
-                            <p className="break-words text-sm font-semibold text-slate-800 dark:text-slate-100">{item.participantName} <span className="font-normal text-slate-500">· {item.headline}</span></p>
+                            <p className="break-words text-sm font-semibold text-slate-800 dark:text-slate-100">{item.participantName}<RoleTag type={item.participantType} /> <span className="font-normal text-slate-500">· {item.headline}</span></p>
                             <p className="text-[11px] text-slate-400">{new Date(item.achievedAt).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}{item.notified ? "" : " · sem usuário vinculado para comemorar"}</p>
                           </div>
                           <span className="shrink-0 text-sm font-bold tabular-nums text-[#051647] dark:text-white">{item.rewardAmount > 0 ? brl(item.rewardAmount) : item.rewardLabel}</span>
@@ -242,14 +268,14 @@ function Kpi({ label, value }: { label: string; value: string }) {
   );
 }
 
-function Ranking({ title, icon: Icon, items, fmt, showPrizes }: { title: string; icon: typeof Store; items: Participant[]; fmt: (value: number) => string; showPrizes: boolean }) {
+function Ranking({ title, icon: Icon, items, fmt, showPrizes, empty = "Sem vendas no período." }: { title: string; icon: typeof Store; items: Participant[]; fmt: (value: number) => string; showPrizes: boolean; empty?: string }) {
   const [all, setAll] = useState(false);
   const list = all ? items : items.slice(0, 10);
   return (
     <div className={`${cardClass} min-w-0 overflow-hidden`}>
       <p className="flex items-center gap-2 border-b border-slate-100 px-4 py-3 text-sm font-bold text-[#051647] dark:border-white/5 dark:text-white"><Icon className="h-4 w-4 text-[#002187] dark:text-[#C4D600]" />{title}</p>
       {items.length === 0 ? (
-        <p className="p-6 text-center text-sm text-slate-500">Sem vendas no período.</p>
+        <p className="p-6 text-center text-sm text-slate-500">{empty}</p>
       ) : (
         <ol className="divide-y divide-slate-100 dark:divide-white/5">
           {list.map((item, index) => (
@@ -258,7 +284,8 @@ function Ranking({ title, icon: Icon, items, fmt, showPrizes }: { title: string;
                 <span className={`grid h-6 w-6 shrink-0 place-items-center rounded-full text-[11px] font-bold ${index === 0 ? "bg-[#C4D600] text-[#051647]" : index === 1 ? "bg-slate-300 text-slate-800" : index === 2 ? "bg-[#F7915E] text-white" : "bg-slate-100 text-slate-500 dark:bg-white/10 dark:text-slate-300"}`}>{index + 1}</span>
                 <span className="min-w-0 flex-1 break-words text-sm font-semibold text-slate-800 dark:text-slate-100">
                   {item.name}
-                  {item.type === "seller" && item.storeNumber !== null && <span className="ml-1 text-[11px] font-normal text-slate-400">Loja {item.storeNumber}</span>}
+                  {item.type === "attendant" && <RoleTag type="attendant" />}
+                  {(item.type === "seller" || item.type === "attendant") && item.storeNumber !== null && <span className="ml-1 text-[11px] font-normal text-slate-400">Loja {item.storeNumber}</span>}
                   {item.group && <span className="ml-1 text-[11px] font-normal text-slate-400">· {item.group}</span>}
                 </span>
                 {showPrizes && item.prizes > 0 && <span className="inline-flex shrink-0 items-center gap-1 rounded-md bg-[#C4D600]/20 px-1.5 py-px text-[11px] font-bold text-[#5d6600] dark:text-[#C4D600]"><Gift className="h-3 w-3" />{item.prizes}</span>}

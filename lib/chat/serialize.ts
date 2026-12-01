@@ -5,9 +5,10 @@ import { isWindowOpen } from "@/lib/chat/conversation";
 import type { ChatAttachment } from "@/lib/chat/media-rules";
 import type { ChatInteractiveList } from "@/lib/chat/types";
 import { maskCpfDigits } from "@/lib/chat/search";
+import { contactTier } from "@/lib/scoring";
 
 export const conversationInclude = {
-  contact: { select: { name: true, email: true, segment: true, category: true, store: true, cpfDigits: true } },
+  contact: { select: { name: true, email: true, segment: true, category: true, store: true, cpfDigits: true, tier: true, score: true, scoreUpdatedAt: true } },
   queue: { select: { id: true, name: true, color: true } },
   assignee: { select: { id: true, name: true } },
   messages: {
@@ -37,6 +38,7 @@ export function serializeConversation(row: ConversationRow) {
     phone: row.phone,
     /** Só para diferenciar homônimos na busca: ***.456.789-**. */
     cpfMasked: maskCpfDigits(row.contact.cpfDigits),
+    tier: contactTier(row.contact),
     email: row.contact.email,
     segment: row.contact.segment,
     store: row.contact.store,

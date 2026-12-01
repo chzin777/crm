@@ -20,6 +20,16 @@ export const SCORE_LIMIT = 1_000_000;
 
 export const isTier = (value: unknown): value is Tier => (TIERS as readonly unknown[]).includes(value);
 
+/**
+ * Nível do cliente como está gravado (sem recalcular). Null = ainda sem nível: valor inválido ou o Bronze padrão
+ * de quem nunca pontuou (score 0 e nunca atualizado), para a tela não exibir "Bronze" em todo mundo.
+ */
+export function contactTier(contact: { tier: string | null; score?: number | null; scoreUpdatedAt?: Date | string | null }): Tier | null {
+  if (!isTier(contact.tier)) return null;
+  if (contact.tier === "BRONZE" && !contact.scoreUpdatedAt && !contact.score) return null;
+  return contact.tier;
+}
+
 /** Faixas válidas: inteiros não negativos e crescentes (Prata < Ouro < Diamante). */
 export function readThresholds(raw: unknown): TierThresholds {
   const value = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;

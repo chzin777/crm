@@ -53,6 +53,8 @@ export type ConversationItem = {
   phone: string;
   /** CPF mascarado (***.456.789-**) do cadastro, para diferenciar homônimos. */
   cpfMasked?: string | null;
+  /** Nível do cliente (/clientes-vip); null = ainda sem nível. */
+  tier?: "BRONZE" | "PRATA" | "OURO" | "DIAMANTE" | null;
   email: string | null;
   segment: string | null;
   store: string | null;

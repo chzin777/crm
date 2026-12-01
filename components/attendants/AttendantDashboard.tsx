@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 import { Bar, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import {
   Activity, AlertTriangle, ArrowLeft, BadgeCheck, CalendarDays, Check, ChevronRight, CircleDollarSign, ClipboardList, Coins, Flag, Gauge, LoaderCircle, MessageCircleHeart, MessagesSquare,
@@ -171,7 +172,9 @@ export function AttendantDashboard() {
   const [reviewNote, setReviewNote] = useState("");
   const [savingReview, setSavingReview] = useState(false);
   const [syncing, setSyncing] = useState(false);
-  const [goalOpen, setGoalOpen] = useState(false);
+  const router = useRouter();
+  // Metas de atendentes ficam centralizadas em /vendas/metas (visão "Atendentes"), junto com as de vendedores.
+  const openGoals = () => router.push(`/vendas/metas?ver=atendentes${data?.goal.month ? `&mes=${data.goal.month}` : ""}`);
   const [rulesOpen, setRulesOpen] = useState(false);
   const toast = useToast();
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
@@ -338,8 +341,8 @@ export function AttendantDashboard() {
             <button type="button" onClick={() => setRulesOpen(true)} className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-sm font-semibold text-[#051647] transition-colors hover:bg-slate-50 dark:border-white/10 dark:bg-white/5 dark:text-white dark:hover:bg-white/10">
               <Settings2 className="h-4 w-4" /> Regras
             </button>
-            <button type="button" onClick={() => setGoalOpen(true)} className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-xl bg-[#051647] px-4 text-sm font-semibold text-white transition-colors hover:bg-[#002187] dark:bg-[#C4D600] dark:text-[#051647] dark:hover:bg-[#d4e33a]">
-              <Target className="h-4 w-4" /> Configurar Meta
+            <button type="button" onClick={openGoals} title="As metas de atendentes e vendedores ficam em Vendas › Metas" className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-xl bg-[#051647] px-4 text-sm font-semibold text-white transition-colors hover:bg-[#002187] dark:bg-[#C4D600] dark:text-[#051647] dark:hover:bg-[#d4e33a]">
+              <Target className="h-4 w-4" /> Metas em Vendas › Metas
             </button>
           </div>
         )}
@@ -386,7 +389,7 @@ export function AttendantDashboard() {
           )}
 
           {activeSection === "resumo" && (<>
-          <GoalHero goal={data.goal} manager={manager} scopeName={data.scope.attendantName} onConfigure={canConfigure ? () => setGoalOpen(true) : undefined} />
+          <GoalHero goal={data.goal} manager={manager} scopeName={data.scope.attendantName} onConfigure={canConfigure ? openGoals : undefined} />
 
           <section className="grid grid-cols-2 gap-3 lg:grid-cols-5">
             <KpiCard icon={BadgeCheck} tone="emerald" label="Vendas geradas" value={kpis.validSales.toLocaleString("pt-BR")} hint="Vendas validadas no VMSet originadas nos atendimentos" meta={<span className="tabular-nums">{money(kpis.revenue)} convertido</span>} />
@@ -505,17 +508,6 @@ export function AttendantDashboard() {
         </EntityDialog>
       )}
 
-      {goalOpen && data && canConfigure && (
-        <GoalDialog
-          attendants={data.attendants}
-          month={data.goal.month}
-          initialAttendant={data.scope.attendantId ?? ""}
-          initial={data.goalInput}
-          fallback={{ mode: data.settings.commissionMode, value: data.settings.commissionValue }}
-          onClose={() => setGoalOpen(false)}
-          onSaved={() => { setGoalOpen(false); void load(true); }}
-        />
-      )}
       {rulesOpen && data && canConfigure && (
         <RulesDialog settings={data.settings} onClose={() => setRulesOpen(false)} onSaved={async () => { setRulesOpen(false); await refreshAttributions(); }} />
       )}
@@ -868,7 +860,8 @@ const inputClass = "h-10 w-full rounded-lg border border-slate-200 bg-white px-3
 const labelClass = "block space-y-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300";
 const goalLabel = "block text-xs font-semibold text-slate-700 dark:text-slate-200";
 
-function GoalDialog({ attendants, month, initialAttendant, initial, fallback, onClose, onSaved }: {
+/** Formulário da meta do atendente (usado em /vendas/metas › Atendentes). */
+export function GoalDialog({ attendants, month, initialAttendant, initial, fallback, onClose, onSaved }: {
   attendants: { id: string; name: string }[];
   month: string;
   initialAttendant: string;
