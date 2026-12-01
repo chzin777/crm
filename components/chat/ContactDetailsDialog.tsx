@@ -15,6 +15,7 @@ import { formatPhone } from "@/lib/chat/phone";
 import { ContactCustomFields } from "@/components/ContactCustomFields";
 import { ContactScoreTab } from "@/components/ContactScoreTab";
 import { ContactPurchaseHistory } from "@/components/contacts/ContactPurchaseHistory";
+import { ContactLensesTab } from "@/components/contacts/ContactLensesTab";
 import { CUSTOMER_TYPE_COLOR, CUSTOMER_TYPE_LABEL, type CustomerType } from "@/lib/sales-pipeline";
 import { STATUS_LABELS, type ContactNoteItem, type ContactProfile, type ConversationDetail } from "@/lib/chat/types";
 
@@ -22,7 +23,7 @@ const COPIED_MS = 1500;
 const CATEGORY_LABELS: Record<string, string> = { cliente: "Cliente", lead: "Lead", nps: "NPS", inativo: "Inativo" };
 const INPUT = "h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-sm text-slate-900 outline-none transition-colors focus:border-[#002187] disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-500 dark:border-slate-700 dark:bg-slate-800 dark:text-white dark:focus:border-[#C4D600] dark:disabled:bg-slate-900";
 
-type Tab = "cadastro" | "pontuacao" | "campos" | "historico" | "receituario" | "atendimento";
+type Tab = "cadastro" | "pontuacao" | "campos" | "historico" | "receituario" | "lentes" | "atendimento";
 type ContactForm = { name: string; cpf: string; email: string; birthDate: string; city: string };
 
 const dateTime = (value: string | null) =>
@@ -260,6 +261,7 @@ export function ContactDetailsDialog({ conversation, canWrite, onClose, onTagsCh
     { id: "campos", label: "Campos" },
     { id: "historico", label: "Histórico" },
     { id: "receituario", label: prescriptionCount ? `Receituário (${prescriptionCount})` : "Receituário" },
+    { id: "lentes", label: "Lentes" },
     { id: "atendimento", label: "Atendimento" },
   ];
 
@@ -359,6 +361,10 @@ export function ContactDetailsDialog({ conversation, canWrite, onClose, onTagsCh
 
         <div role="tabpanel" id="contact-panel-receituario" aria-labelledby="contact-tab-receituario" hidden={tab !== "receituario"}>
           <ContactPrescriptionsTab contactId={conversation.contactId} canWrite={canWrite} onCountChange={setPrescriptionCount} />
+        </div>
+
+        <div role="tabpanel" id="contact-panel-lentes" aria-labelledby="contact-tab-lentes" hidden={tab !== "lentes"}>
+          {visited.has("lentes") && <ContactLensesTab contactId={conversation.contactId} />}
         </div>
 
         <div role="tabpanel" id="contact-panel-atendimento" aria-labelledby="contact-tab-atendimento" hidden={tab !== "atendimento"} className="space-y-6">

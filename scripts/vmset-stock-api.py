@@ -13,6 +13,8 @@ GET /receivables?from=YYYY-MM-DD&to=YYYY-MM-DD  (cabeçalho x-api-key)  ->  {"at
   - títulos a receber em aberto (Aberto/Recebendo) com vencimento no período (até 400 dias) para a cobrança do CRM;
 GET /events?kind=overdue|due|paid|good_payer|lab_ready&date=YYYY-MM-DD  (cabeçalho x-api-key)  ->  {"items": [...]}
   - eventos do dia para os gatilhos de /automacoes (parcela vencida/a vencer, baixa, bom pagador, OS pronta no laboratório);
+GET /lab/customer?cpf=12345678901&months=12  (cabeçalho x-api-key)  ->  {"items": [{"id", "protocol", "labOrder", "situation", "sentToLab", "labDue", "finishedAt", "deliveredAt", "order", "issuedAt", "store"}]}
+  - OS de laboratório do CPF (uma linha por lente/serviço); "labOrder" é o número do pedido na Unilentes;
 GET /punctuality?months=24&grace=0  (cabeçalho x-api-key)  ->  {"items": [{"cpf", "due", "onTime", "avgDelay", "maxOverdueDays"}]}
   - pontualidade por CPF (carnê/boleto/crédito interno vencidos na janela) para a matriz RFV-P do CRM;
 GET /catalog/products[?refresh=1]  (cabeçalho x-api-key)  ->  {"at", "items": [[codigo, descricao, referencia, ean, marca, categoria, subcategoria, ncm, cor, material, aro, ponte, garantiaMeses, preco, precoMin, precoMax]]}
@@ -245,6 +247,32 @@ WHERE PL.PRLA_SITUACAO = 'Produzido' AND PL.PRLA_DT_TERMINO >= :d AND PL.PRLA_DT
 GROUP BY PS.PEDIDO_SAIDA_ID, P.PRCR_CGC_CPF, P.PRCR_NOME, P.PRCR_CELULAR, P.PRCR_FONE
 """
 EVENT_KINDS = set(EVENT_SQL) | {"lab_ready"}
+# OS de laboratório de um CPF (cada lente/serviço é uma linha). PRLA_PEDIDO_LAB = número do pedido na Unilentes.
+CUSTOMER_LAB_SQL = """
+SELECT PL.PRODUCAO_LABORATORIO_ID, PL.PRLA_NR_PROTOCOLO, PL.PRLA_PEDIDO_LAB, PL.PRLA_SITUACAO, PL.PRLA_DT_ENVIO_LAB,
+       PL.PRLA_DT_ENTREGA_LABO, PL.PRLA_DT_TERMINO, PL.PRLA_DT_ENTREGA_CLIE, PS.PDSD_NR_PEDIDO, PS.PDSD_DT_EMISSAO, LJ.PRCR_NOME
+FROM PARCEIRO P
+JOIN PEDIDO_SAIDA PS ON PS.PARCEIRO_ID = P.PARCEIRO_ID
+JOIN INFO_OTICA_ITEM_PEDSAI IO ON IO.PEDIDO_SAIDA_ID = PS.PEDIDO_SAIDA_ID
+JOIN PRODUCAO_LABORATORIO PL ON PL.INFO_OTICA_ITEM_PEDSAI_ID = IO.INFO_OTICA_ITEM_PEDSAI_ID
+LEFT JOIN PARCEIRO LJ ON LJ.PARCEIRO_ID = PL.UNIDADE_EMPRESARIAL_ID
+WHERE P.PRCR_CGC_CPF = :cpf AND NVL(PL.STATUS, 'Ativo') LIKE 'Ativo%'
+  AND PS.PDSD_DT_EMISSAO >= ADD_MONTHS(TRUNC(SYSDATE), -:months)
+ORDER BY PS.PDSD_DT_EMISSAO DESC, PL.PRLA_NR_PROTOCOLO
+"""
+MAX_LAB_ITEMS = 60
+
+
+def customer_lab(cpf, months):
+    with pool.acquire() as conn:
+        conn.call_timeout = CALL_TIMEOUT_MS * 2
+        cur = conn.cursor()
+        cur.execute(CUSTOMER_LAB_SQL, cpf=cpf, months=months)
+        return [{
+            "id": str(row_id), "protocol": str(protocol or "").strip(), "labOrder": str(lab_order or "").strip() or None,
+            "situation": (situation or "").strip(), "sentToLab": moment(sent), "labDue": moment(lab_due), "finishedAt": moment(finished),
+            "deliveredAt": moment(delivered), "order": str(order or ""), "issuedAt": moment(issued), "store": (store or "").strip(),
+        } for row_id, protocol, lab_order, situation, sent, lab_due, finished, delivered, order, issued, store in cur.fetchmany(MAX_LAB_ITEMS)]
 # Títulos a receber em aberto com vencimento no período (Financeiro > Régua/Campanhas de Cobrança do CRM).
 RECEIVABLES_SQL = f"""{TITLE_COLS}, UE.UNEM_CODIGO, F.FTRA_DT_EMISSAO, T.TITL_POSICAO
 {TITLE_BASE.replace("WHERE T.STATUS", "LEFT JOIN UNIDADE_EMPRESARIAL UE ON UE.UNIDADE_EMPRESARIAL_ID = T.UNIDADE_MANTENEDORA_ID\nWHERE T.STATUS")}
@@ -832,7 +860,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, {"ok": True, "service": "vmset-stock"})
         if url.path not in ("/stock", "/installments", "/events", "/punctuality", "/orders/pending", "/orders/credit",
                             "/orders/credit/history", "/orders/credit/customer", "/sales/today", "/sales/range", "/sellers/active",
-                            "/receivables", *catalog_cache):
+                            "/receivables", "/lab/customer", *catalog_cache):
             return self._send(404, {"error": "not_found"})
         if not TOKEN or not hmac.compare_digest(self.headers.get("x-api-key", ""), TOKEN):
             return self._send(401, {"error": "unauthorized"})
@@ -954,6 +982,23 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(503, {"error": "oracle_unavailable"})
             log(f"títulos em aberto {start}..{end}: {len(items)} em {time.monotonic() - started:.2f}s")
             return self._send(200, {"at": time.strftime("%Y-%m-%dT%H:%M:%S"), "items": items})
+        if url.path == "/lab/customer":
+            query = parse_qs(url.query)
+            cpf = re.sub(r"\D", "", query.get("cpf", [""])[0])
+            if not CPF.match(cpf):
+                return self._send(400, {"error": "cpf inválido"})
+            try:
+                months = min(max(int(query.get("months", ["12"])[0]), 1), 60)
+            except ValueError:
+                return self._send(400, {"error": "months precisa ser número"})
+            started = time.monotonic()
+            try:
+                items = customer_lab(cpf, months)
+            except Exception as error:
+                log(f"ERRO laboratório ***{cpf[3:6]}***: {str(error)[:200]}")
+                return self._send(503, {"error": "oracle_unavailable"})
+            log(f"laboratório ***{cpf[3:6]}***: {len(items)} itens em {time.monotonic() - started:.2f}s")
+            return self._send(200, {"items": items})
         if url.path == "/installments":
             cpf = re.sub(r"\D", "", (parse_qs(url.query).get("cpf", [""])[0]))
             if not CPF.match(cpf):

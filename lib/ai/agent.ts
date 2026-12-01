@@ -61,6 +61,7 @@ import { contactFirstName } from "@/lib/ai/staff-request";
 import { anchoredStoreMatch, deliverLocation, findStores, resolveStoreMatch, resolveStoreRequest, LOCATION_TOOL, locationText, storeLocation, type SessionStore, type StoreLocation } from "@/lib/ai/store-location";
 import { isCourtesyClosing } from "@/lib/ai/closing";
 import { CONSULTAR_PEDIDO_UNILENTES_TOOL, runConsultarPedidoUnilentes } from "@/lib/unilentes/ai-tool";
+import { customerLabForAi } from "@/lib/unilentes/customer-lab-db";
 import { AI_FAREWELL, aiCloseDecision, CLOSE_BLOCK_LABELS, CLOSE_TOOL, runAiClose, type CloseDecision } from "@/lib/ai/ai-close";
 import { sendSatisfactionSurvey } from "@/lib/chat/nps";
 import { applySkillsToSettings, filterToolsBySkills, photoSkillState, skillEnabled } from "@/lib/ai/studio";
@@ -1118,7 +1119,8 @@ Este modelo já foi mostrado nesta conversa (foto/ficha): responda só em texto,
   // consultar_pedido_unilentes: consulta status de produção, romaneio/envio para loja e notas de pedidos de lentes/laboratório.
   const unilentesTool = {
     definition: CONSULTAR_PEDIDO_UNILENTES_TOOL,
-    run: async (args: Record<string, unknown>) => runConsultarPedidoUnilentes(args),
+    // Sem número de pedido nem período: as lentes do próprio cliente da conversa (OS do VMSet pelo CPF + Unilentes).
+    run: async (args: Record<string, unknown>) => (input.contactId && !args.id_pedido && !args.data_inicio && !args.data_fim ? customerLabForAi(input.contactId) : runConsultarPedidoUnilentes(args)),
   };
   // Localização pedida: resolvida antes do modelo (sessão → CRM → ERP); ele confirma com as próprias palavras e o
   // pin sai logo depois da resposta. Mais de uma unidade possível: o modelo pergunta qual, pela ferramenta.

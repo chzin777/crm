@@ -21,6 +21,7 @@ export const API_POLICY = {
   "contacts/[id]/prescriptions": { GET: READ_CONTACT, POST: WRITE_CONTACT },
   "contacts/[id]/prescriptions/[prescriptionId]": { GET: READ_CONTACT, PATCH: WRITE_CONTACT, DELETE: WRITE_CONTACT },
   "contacts/[id]/purchases": { GET: READ_CONTACT },
+  "contacts/[id]/lenses": { GET: READ_CONTACT },
   dashboard: { GET: ["painel", "metricas"] },
   "metrics/campaign": { GET: [...CAMPAIGN, "metricas", "painel"] },
   nps: { GET: ["nps"], POST: ["nps"] },

@@ -10,7 +10,7 @@ export const CONSULTAR_PEDIDO_UNILENTES_TOOL = {
   function: {
     name: "consultar_pedido_unilentes",
     description:
-      "Consulta o andamento, status de produção, previsão de entrega, envio de romaneio para a loja, notas fiscais e situação de pedidos de lentes/laboratório da Unilentes para as Óticas Brasil. Use quando o cliente ou atendente perguntar sobre pedido de laboratório, lentes em produção, previsão de entrega, se o óculos/lente já saiu da fábrica ou se já foi despachado para a loja.",
+      "Consulta o andamento, status de produção, previsão de entrega, envio de romaneio para a loja, notas fiscais e situação de pedidos de lentes/laboratório da Unilentes para as Óticas Brasil. Use quando o cliente ou atendente perguntar sobre pedido de laboratório, lentes em produção, previsão de entrega, se o óculos/lente já saiu da fábrica ou se já foi despachado para a loja. Quando o cliente pergunta do próprio óculos (\"ficou pronto?\"), chame sem argumentos: a consulta usa o CPF do cadastro dele.",
     parameters: {
       type: "object",
       properties: {

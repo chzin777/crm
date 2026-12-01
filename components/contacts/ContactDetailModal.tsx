@@ -11,6 +11,7 @@ import { FormSelect } from "@/components/FormSelect";
 import { FormMultiSelect } from "@/components/FormMultiSelect";
 import { LoadingSpinner } from "@/components/LoadingSpinner";
 import { ContactPurchaseHistory } from "@/components/contacts/ContactPurchaseHistory";
+import { ContactLensesTab } from "@/components/contacts/ContactLensesTab";
 import { ContactNpsSummary } from "@/components/contacts/ContactNpsSummary";
 import { WhatsAppIcon } from "@/components/WhatsAppIcon";
 import { useCrmData } from "@/hooks/useCrmData";
@@ -71,7 +72,7 @@ export const formFromContact = (contact: Contact): ContactForm => ({
   segmento: contact.segmento ? contact.segmento.split(",").map((s) => s.trim()).filter(Boolean) : [],
 });
 
-export type ContactTab = "dados" | "perfil" | "pontuacao" | "campos" | "historico" | "receituario" | "comunicacoes";
+export type ContactTab = "dados" | "perfil" | "pontuacao" | "campos" | "historico" | "receituario" | "lentes" | "comunicacoes";
 
 const contactTabs: { key: ContactTab; label: string }[] = [
   { key: "dados", label: "Dados" },
@@ -80,6 +81,7 @@ const contactTabs: { key: ContactTab; label: string }[] = [
   { key: "campos", label: "Campos" },
   { key: "historico", label: "Histórico" },
   { key: "receituario", label: "Receituário" },
+  { key: "lentes", label: "Lentes" },
   { key: "comunicacoes", label: "Comunicações" },
 ];
 
@@ -304,6 +306,8 @@ export function ContactEditTabs({
         {activeTab === "historico" && <ContactPurchaseHistory contactId={selectedContact.id} />}
 
         {activeTab === "receituario" && <ContactPrescriptionsTab contactId={selectedContact.id} />}
+
+        {activeTab === "lentes" && <ContactLensesTab contactId={selectedContact.id} />}
 
         {activeTab === "pontuacao" && <ContactScoreTab contactId={selectedContact.id} onChanged={onScoreChanged} />}
 
