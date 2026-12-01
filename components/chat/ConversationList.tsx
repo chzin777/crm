@@ -201,7 +201,11 @@ type Props = {
   onDelete?: (item: ConversationItem) => void;
   /** Clique direito no card: mesmas ações dos 3 pontinhos, no ponto do mouse. */
   onContextMenu?: (item: ConversationItem, point: { x: number; y: number }) => void;
+  /** Próxima página (rolagem até o fim ou botão "Carregar mais"). */
   onEndReached: () => void;
+  hasMore?: boolean;
+  loadingMore?: boolean;
+  moreError?: boolean;
   actions?: React.ReactNode;
 };
 
@@ -238,7 +242,7 @@ function FilterSelect({ label, value, placeholder, options, onChange }: FilterSe
   );
 }
 
-export function ConversationList({ items, counts, tab, onTab, search, onSearch, queueId, onQueue, priority, onPriority, queues, assigneeId, onAssignee, attendants, silentTriage, loading, searching = false, onRetry, error, selectedId, onSelect, onDelete, onContextMenu, onEndReached, actions }: Props) {
+export function ConversationList({ items, counts, tab, onTab, search, onSearch, queueId, onQueue, priority, onPriority, queues, assigneeId, onAssignee, attendants, silentTriage, loading, searching = false, onRetry, error, selectedId, onSelect, onDelete, onContextMenu, onEndReached, hasMore = false, loadingMore = false, moreError = false, actions }: Props) {
   // Lista só troca para "Buscando..." se a busca demorar: resposta rápida não pisca carregamento.
   const [slowSearch, setSlowSearch] = useState(false);
   useEffect(() => {
@@ -250,10 +254,6 @@ export function ConversationList({ items, counts, tab, onTab, search, onSearch, 
     };
   }, [searching]);
   const showSearching = searching && slowSearch;
-  const handleScroll = (event: React.UIEvent<HTMLDivElement>) => {
-    const list = event.currentTarget;
-    if (list.scrollTop + list.clientHeight >= list.scrollHeight - 200) onEndReached();
-  };
   const [showFilters, setShowFilters] = useState(false);
   const hoverTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const activeFilters = (queueId ? 1 : 0) + (priority ? 1 : 0) + (assigneeId && tab !== "mine" ? 1 : 0);
@@ -409,7 +409,7 @@ export function ConversationList({ items, counts, tab, onTab, search, onSearch, 
         </div>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto py-1" onScroll={handleScroll}>
+      <div className="min-h-0 flex-1 overflow-y-auto py-1">
         {loading ? (
           <ListSkeleton />
         ) : searching && (showSearching || items.length === 0) ? (
@@ -568,7 +568,46 @@ export function ConversationList({ items, counts, tab, onTab, search, onSearch, 
             );
           })
         )}
+        {!loading && !(searching && (showSearching || items.length === 0)) && items.length > 0 && (
+          <ListFooter hasMore={hasMore} loadingMore={loadingMore} moreError={moreError} total={items.length} onLoadMore={onEndReached} />
+        )}
       </div>
     </>
+  );
+}
+
+/**
+ * Fim da lista: a próxima página carrega sozinha quando o rodapé aparece (IntersectionObserver), com o botão
+ * "Carregar mais conversas" como alternativa; depois da última página, avisa que tudo já foi carregado.
+ */
+function ListFooter({ hasMore, loadingMore, moreError, total, onLoadMore }: { hasMore: boolean; loadingMore: boolean; moreError: boolean; total: number; onLoadMore: () => void }) {
+  const sentinel = useRef<HTMLDivElement | null>(null);
+  const loadRef = useRef(onLoadMore);
+  useEffect(() => {
+    loadRef.current = onLoadMore;
+  }, [onLoadMore]);
+  useEffect(() => {
+    const node = sentinel.current;
+    if (!node || !hasMore || moreError || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) loadRef.current();
+    }, { root: node.parentElement, rootMargin: "0px 0px 240px 0px" });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [hasMore, moreError, total]);
+
+  const button = "inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium text-[#002187] transition-colors hover:bg-slate-100 dark:text-[#C4D600] dark:hover:bg-white/5";
+  return (
+    <div ref={sentinel} className="flex min-h-12 items-center justify-center px-3 py-2 text-center text-[11px] text-slate-400 dark:text-slate-500">
+      {loadingMore ? (
+        <span role="status" className="inline-flex items-center gap-1.5"><Loader2 aria-hidden className="h-3.5 w-3.5 animate-spin" />Carregando mais conversas...</span>
+      ) : moreError ? (
+        <button type="button" onClick={onLoadMore} className={button}><RotateCw className="h-3.5 w-3.5" />Falhou. Tentar carregar mais</button>
+      ) : hasMore ? (
+        <button type="button" onClick={onLoadMore} className={button}>Carregar mais conversas</button>
+      ) : (
+        <span>{total === 1 ? "1 conversa" : `${total} conversas`} · todas carregadas</span>
+      )}
+    </div>
   );
 }

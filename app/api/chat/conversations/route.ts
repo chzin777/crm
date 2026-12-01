@@ -12,6 +12,8 @@ import { conversationInclude, serializeConversation } from "@/lib/chat/serialize
 import { SLA_BREACH_MINUTES, type ChatCounts } from "@/lib/chat/types";
 
 const PAGE_SIZE = 40;
+/** Recarga em tempo real repõe tudo o que já estava na tela (até este teto) numa consulta só. */
+const MAX_LIMIT = 200;
 const PRIORITIES = ["low", "normal", "high", "urgent"] as const;
 const OPEN: Prisma.ChatConversationWhereInput = { closedAt: null };
 
@@ -139,7 +141,8 @@ export async function GET(request: Request) {
   // Atendente: "all"/omitido = todos; "unassigned" = sem atendente (fila ou IA); senão, o id do atendente.
   const assignee = (url.searchParams.get("assigneeId") ?? "").trim().slice(0, 64);
   const assigneeFilter: Prisma.ChatConversationWhereInput[] = !assignee || assignee === "all" ? [] : [{ assigneeId: assignee === "unassigned" ? null : assignee }];
-  const offset = Math.max(0, Number(url.searchParams.get("cursor")) || 0);
+  const offset = Math.max(0, Math.floor(Number(url.searchParams.get("cursor")) || 0));
+  const pageSize = Math.min(MAX_LIMIT, Math.max(1, Math.floor(Number(url.searchParams.get("limit")) || PAGE_SIZE)));
 
   const filters: Prisma.ChatConversationWhereInput[] = [
     scopeWhere(actor),
@@ -167,23 +170,23 @@ export async function GET(request: Request) {
     const owners = await prisma.chatConversation.findMany({ where: { id: { in: due.map((item) => item.conversationId) } }, select: { id: true, contactId: true } });
     const contactOf = new Map(owners.map((row) => [row.id, row.contactId]));
     const unique = firstPerContact(due, (item) => contactOf.get(item.conversationId));
-    const page = unique.slice(offset, offset + PAGE_SIZE).map((item) => item.conversationId);
+    const page = unique.slice(offset, offset + pageSize).map((item) => item.conversationId);
     const [rows, counts] = await Promise.all([
       prisma.chatConversation.findMany({ where: { id: { in: page } }, include: conversationInclude }),
       tabCounts(actor, filters, contacts),
     ]);
     const items = await withSessionTotals(page.flatMap((id) => rows.filter((row) => row.id === id)));
-    return NextResponse.json({ items, nextCursor: unique.length > offset + PAGE_SIZE ? offset + PAGE_SIZE : null, counts });
+    return NextResponse.json({ items, nextCursor: unique.length > offset + pageSize ? offset + pageSize : null, hasMore: unique.length > offset + pageSize, total: unique.length, counts });
   }
 
   if (byContact) {
     const [{ all, closed }, counts] = await Promise.all([byContact, tabCounts(actor, filters, contacts)]);
     const entries = tab === "all" ? all : closed;
-    const page = entries.slice(offset, offset + PAGE_SIZE);
+    const page = entries.slice(offset, offset + pageSize);
     const rows = await prisma.chatConversation.findMany({ where: { id: { in: page.map((entry) => entry.id) } }, include: conversationInclude });
     const byId = new Map(rows.map((row) => [row.id, row]));
     const items = await withSessionTotals(page.flatMap((entry) => (byId.has(entry.id) ? [byId.get(entry.id)!] : [])));
-    return NextResponse.json({ items, nextCursor: entries.length > offset + PAGE_SIZE ? offset + PAGE_SIZE : null, counts });
+    return NextResponse.json({ items, nextCursor: entries.length > offset + pageSize ? offset + pageSize : null, hasMore: entries.length > offset + pageSize, total: entries.length, counts });
   }
 
   // Abas de conversas abertas: o openKey único já garante no máximo 1 por contato.
@@ -196,15 +199,16 @@ export async function GET(request: Request) {
         ? [{ waitingSince: { sort: "asc", nulls: "last" } }, { createdAt: "asc" }, { id: "asc" }]
         : [{ lastMessageAt: { sort: "desc", nulls: "last" } }, { id: "asc" }],
       skip: offset,
-      take: PAGE_SIZE + 1,
+      take: pageSize + 1,
     }),
     tabCounts(actor, filters, contacts),
   ]);
 
   return NextResponse.json({
     // Posição na fila (pódio 1º/2º/3º na tela): só sem busca/prioridade, que mudariam a ordem real.
-    items: (await withSessionTotals(rows.slice(0, PAGE_SIZE))).map((item, index) => ({ ...item, queuePosition: tab === "queue" && !search && !priority && !assigneeFilter.length ? offset + index + 1 : null })),
-    nextCursor: rows.length > PAGE_SIZE ? offset + PAGE_SIZE : null,
+    items: (await withSessionTotals(rows.slice(0, pageSize))).map((item, index) => ({ ...item, queuePosition: tab === "queue" && !search && !priority && !assigneeFilter.length ? offset + index + 1 : null })),
+    nextCursor: rows.length > pageSize ? offset + pageSize : null,
+    hasMore: rows.length > pageSize,
     counts,
   });
 }

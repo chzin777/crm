@@ -33,6 +33,9 @@ import { usePulse } from "@/lib/chat/use-pulse";
 
 const EMPTY_COUNTS: ChatCounts = { queue: 0, mine: 0, all: 0, closed: 0, unread: 0, campaigns: 0, followups: 0, followupsOverdue: 0, slaBreached: 0 };
 const PANEL_KEY = "chat:painel-cliente";
+/** Conversas por página e teto da recarga em tempo real (mesmos limites da API). */
+const LIST_PAGE = 40;
+const LIST_MAX = 200;
 
 function ChatWorkspace() {
   const selectedId = useSearchParams().get("c");
@@ -49,12 +52,17 @@ function ChatWorkspace() {
   const [silentTriage, setSilentTriage] = useState(false);
   const [items, setItems] = useState<ConversationItem[]>([]);
   const [counts, setCounts] = useState(EMPTY_COUNTS);
-  const [nextCursor, setNextCursor] = useState<number | null>(null);
   const [loadingList, setLoadingList] = useState(true);
   const [listError, setListError] = useState(false);
   // Termo da última resposta da lista: diferente do digitado = busca pendente (debounce ou servidor).
   const [searchedTerm, setSearchedTerm] = useState("");
   const listAbort = useRef<AbortController | null>(null);
+  // O que está carregado na tela: lista (aba/busca/filtros) e quantos itens vieram do servidor.
+  const loadedList = useRef({ key: "", count: 0 });
+  const [hasMore, setHasMore] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [moreError, setMoreError] = useState(false);
+  const loadingMoreRef = useRef(false);
   const [detail, setDetail] = useState<ConversationDetail | null>(null);
   const [showDetails, setShowDetails] = useState(false);
   const [alertsOn, setAlertsOn] = useState(false);
@@ -196,34 +204,47 @@ function ChatWorkspace() {
     return () => clearTimeout(timer);
   }, [search]);
 
-  const loadList = useCallback(async (cursor = 0) => {
+  // Lista que está na tela (aba + busca + filtros). Mudou = volta para a 1ª página.
+  const listKey = JSON.stringify([tab, debouncedSearch, queueId, priority, tab !== "mine" ? assigneeId : ""]);
+  const listUrl = useCallback((extra: Record<string, number>) => {
+    const params = new URLSearchParams({ tab });
+    if (debouncedSearch) params.set("search", debouncedSearch);
+    if (queueId) params.set("queueId", queueId);
+    if (priority) params.set("priority", priority);
+    // Na aba "Minhas" a própria aba já filtra pelo atendente logado.
+    if (assigneeId && tab !== "mine") params.set("assigneeId", assigneeId);
+    for (const [key, value] of Object.entries(extra)) params.set(key, String(value));
+    return `/api/chat/conversations?${params}`;
+  }, [tab, debouncedSearch, queueId, priority, assigneeId]);
+
+  /**
+   * 1ª página (filtro/busca novos) ou recarga em tempo real. Na recarga da mesma lista, repõe de uma vez tudo o que
+   * já estava carregado (até 200): a conversa com mensagem nova sobe para o topo sem duplicar nem sumir das páginas seguintes.
+   */
+  const loadList = useCallback(async () => {
     const requestId = ++listRequest.current;
-    // Nova consulta da 1ª página cancela a anterior: resposta de termo antigo nunca chega à tela.
-    let signal: AbortSignal | undefined;
-    if (!cursor) {
-      listAbort.current?.abort();
-      listAbort.current = new AbortController();
-      signal = listAbort.current.signal;
-    }
+    // Nova consulta cancela a anterior: resposta de termo/filtro antigo nunca chega à tela.
+    listAbort.current?.abort();
+    const controller = new AbortController();
+    listAbort.current = controller;
+    const sameList = loadedList.current.key === listKey;
+    const limit = sameList ? Math.min(LIST_MAX, Math.max(LIST_PAGE, loadedList.current.count)) : LIST_PAGE;
     try {
-      const params = new URLSearchParams({ tab });
-      if (debouncedSearch) params.set("search", debouncedSearch);
-      if (queueId) params.set("queueId", queueId);
-      if (priority) params.set("priority", priority);
-      // Na aba "Minhas" a própria aba já filtra pelo atendente logado.
-      if (assigneeId && tab !== "mine") params.set("assigneeId", assigneeId);
-      if (cursor) params.set("cursor", String(cursor));
-      const response = await fetch(`/api/chat/conversations?${params}`, { cache: "no-store", signal });
+      const response = await fetch(listUrl({ limit }), { cache: "no-store", signal: controller.signal });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      const data = (await response.json()) as { items: ConversationItem[]; nextCursor: number | null; counts: ChatCounts };
+      const data = (await response.json()) as { items: ConversationItem[]; hasMore?: boolean; counts: ChatCounts };
       if (requestId !== listRequest.current) return;
+      const hasMore = data.hasMore ?? data.items.length >= limit;
       setItems((current) => {
-        if (!cursor) return data.items;
-        const loaded = new Set(current.map((item) => item.id));
-        return [...current, ...data.items.filter((item) => !loaded.has(item.id))];
+        if (!sameList || !hasMore) return data.items;
+        // Página extra que chegou durante a recarga (além do trecho recarregado) continua na tela.
+        const fresh = new Set(data.items.map((item) => item.id));
+        return [...data.items, ...current.slice(limit).filter((item) => !fresh.has(item.id))];
       });
+      loadedList.current = { key: listKey, count: Math.max(data.items.length, sameList ? loadedList.current.count : 0) };
       setCounts(data.counts);
-      setNextCursor(data.nextCursor);
+      setHasMore(hasMore);
+      setMoreError(false);
       setListError(false);
       setSearchedTerm(debouncedSearch);
     } catch (error) {
@@ -236,7 +257,34 @@ function ChatWorkspace() {
     } finally {
       if (requestId === listRequest.current) setLoadingList(false);
     }
-  }, [tab, debouncedSearch, queueId, priority, assigneeId]);
+  }, [listKey, listUrl, debouncedSearch]);
+
+  /** Próxima página, a partir do que já está na tela; descartada se a busca/filtro mudou enquanto carregava. */
+  const loadMore = useCallback(async () => {
+    if (loadingMoreRef.current || !hasMore || loadedList.current.key !== listKey) return;
+    loadingMoreRef.current = true;
+    setLoadingMore(true);
+    setMoreError(false);
+    const key = listKey;
+    try {
+      const response = await fetch(listUrl({ cursor: loadedList.current.count, limit: LIST_PAGE }), { cache: "no-store" });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const data = (await response.json()) as { items: ConversationItem[]; hasMore?: boolean };
+      if (loadedList.current.key !== key) return;
+      setItems((current) => {
+        const loaded = new Set(current.map((item) => item.id));
+        return [...current, ...data.items.filter((item) => !loaded.has(item.id))];
+      });
+      loadedList.current = { key, count: loadedList.current.count + data.items.length };
+      setHasMore(data.hasMore ?? data.items.length >= LIST_PAGE);
+    } catch (error) {
+      console.error("[chat] falha ao carregar mais conversas:", error);
+      if (loadedList.current.key === key) setMoreError(true);
+    } finally {
+      loadingMoreRef.current = false;
+      setLoadingMore(false);
+    }
+  }, [hasMore, listKey, listUrl]);
 
   useEffect(() => {
     void loadList();
@@ -603,9 +651,10 @@ function ChatWorkspace() {
               if (selectedId !== item.id) select(item.id);
               setContextMenu({ id: item.id, ...point });
             }}
-            onEndReached={() => {
-              if (nextCursor) void loadList(nextCursor);
-            }}
+            onEndReached={() => void loadMore()}
+            hasMore={hasMore}
+            loadingMore={loadingMore}
+            moreError={moreError}
             actions={(
               <>
                 {canWrite && (
