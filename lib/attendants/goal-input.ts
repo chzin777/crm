@@ -21,3 +21,32 @@ export function parseGoalBody(body: unknown):
   if ((rewardMode === null) !== (rewardValue === null)) return { ok: false, error: "Informe a regra e o valor da premiação (ou deixe os dois em branco para usar a regra geral)." };
   return { ok: true, value: { userId, month, salesTarget, revenueTarget: revenueTarget === null ? null : Math.round(revenueTarget * 100) / 100, rewardMode, rewardValue } };
 }
+
+export type GoalFormField = "userId" | "sales" | "revenue" | "reward";
+/** Texto do campo ("1.500,50", "60", "") → número, null (vazio) ou NaN (inválido). */
+export const goalNumber = (text: string) => {
+  const clean = text.trim();
+  if (!clean) return null;
+  // "1.500,50" e "80.000" (pontos de milhar) viram 1500.5 e 80000; "80000.5" segue como decimal.
+  const normalized = clean.includes(",") ? clean.replace(/\./g, "").replace(",", ".") : /^\d{1,3}(\.\d{3})+$/.test(clean) ? clean.replace(/\./g, "") : clean;
+  const value = Number(normalized);
+  return Number.isFinite(value) ? value : Number.NaN;
+};
+
+/** Erros por campo do formulário "Definir meta do atendente" (mesmas regras de parseGoalBody, antes de enviar). */
+export function goalFormErrors(form: { userId: string; sales: string; revenue: string; customReward: boolean; mode: "sale" | "percentage"; value: string }) {
+  const errors: Partial<Record<GoalFormField, string>> = {};
+  if (!form.userId) errors.userId = "Escolha o atendente.";
+  const sales = goalNumber(form.sales);
+  const revenue = goalNumber(form.revenue);
+  if (sales !== null && (Number.isNaN(sales) || sales < 0 || !Number.isInteger(sales) || sales > 100_000)) errors.sales = "Use um número inteiro de vendas.";
+  if (revenue !== null && (Number.isNaN(revenue) || revenue < 0 || revenue > 100_000_000)) errors.revenue = "Informe um valor em reais válido.";
+  if (sales === null && revenue === null) errors.sales = "Defina a meta de vendas, de faturamento ou as duas.";
+  if (form.customReward) {
+    const reward = goalNumber(form.value);
+    if (reward === null || Number.isNaN(reward) || reward < 0) errors.reward = "Informe o valor da premiação.";
+    else if (form.mode === "percentage" && reward > 100) errors.reward = "O percentual vai de 0 a 100.";
+    else if (reward > 1_000_000) errors.reward = "Valor de premiação muito alto.";
+  }
+  return errors;
+}

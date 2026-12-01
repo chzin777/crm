@@ -19,6 +19,20 @@ export function formatPhone(phone: string) {
 }
 
 /**
+ * Telefone legível com DDI: 556696193228 → "+55 (66) 9619-3228"; 5566996193228 → "+55 (66) 99619-3228";
+ * sem DDI (10/11 dígitos) assume +55. Número fora do padrão brasileiro volta como veio.
+ */
+export function formatPhoneIntl(phone: string | null | undefined) {
+  if (!phone) return "";
+  const digits = phone.replace(/\D/g, "");
+  const local = digits.startsWith("55") && (digits.length === 12 || digits.length === 13) ? digits.slice(2) : digits.length === 10 || digits.length === 11 ? digits : null;
+  if (!local) return phone;
+  const number = local.slice(2);
+  const split = number.length - 4;
+  return `+55 (${local.slice(0, 2)}) ${number.slice(0, split)}-${number.slice(split)}`;
+}
+
+/**
  * Número brasileiro (55 + DDD) no formato da Meta e a variante com/sem o 9º dígito:
  * 5562984341780 -> [5562984341780, 556284341780]; 556284341780 -> [556284341780, 5562984341780].
  * Fixo (8 dígitos começando com 2 a 5) e números de outros países não têm variante.

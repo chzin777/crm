@@ -83,7 +83,8 @@ describe("visão geral × atendente específico (gestor/admin)", () => {
     const route = readFileSync("app/api/atendentes/route.ts", "utf8");
     expect(route).toContain("team: manager && !scope.attendantId");
     const page = readFileSync("components/attendants/AttendantDashboard.tsx", "utf8");
-    expect(page).toContain("<TeamPanel rows={data.team} onFocus={focusAttendant} />");
+    expect(page).toContain("<TeamRanking rows={data.team} onFocus={focusAttendant} />");
+    expect(page).not.toContain("Comparativo da equipe");
     expect(page).toContain('onClick={() => focusAttendant("")}');
     expect(page).toContain("flex-nowrap");
   });

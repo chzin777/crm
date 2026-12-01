@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Bar, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import {
-  Activity, AlertTriangle, ArrowLeft, BadgeCheck, CalendarDays, Check, ChevronRight, CircleDollarSign, Coins, Flag, Gauge, LoaderCircle, MessageCircleHeart,
+  Activity, AlertTriangle, ArrowLeft, BadgeCheck, CalendarDays, Check, ChevronRight, CircleDollarSign, ClipboardList, Coins, Flag, Gauge, LoaderCircle, MessageCircleHeart, MessagesSquare,
   Percent, Receipt, Search, Settings2, ShieldAlert, Store, Target, Trophy, UserRound, Users, X,
 } from "lucide-react";
 import { EntityDialog } from "@/components/EntityDialog";
@@ -11,7 +11,9 @@ import { ChartTooltip, DateRange, EmptyState, FilterSelect, KpiCard, Pagination,
 import { useCrmTheme } from "@/hooks/useCrmTheme";
 import { useToast } from "@/components/ToastProvider";
 import { remainingLabel, type GoalStatus, type ItemCategory } from "@/lib/attendants/performance";
-import { buildAttendantPipeline, dashboardSections, SECTION_LABELS, type DashboardSection, type TeamRow } from "@/lib/attendants/board";
+import { goalFormErrors, goalNumber } from "@/lib/attendants/goal-input";
+import { buildAttendantPipeline, dashboardSections, orderHeadline, rankLabel, SECTION_LABELS, type DashboardSection, type TeamRow } from "@/lib/attendants/board";
+import { formatPhoneIntl } from "@/lib/chat/phone";
 
 type RewardRule = { mode: "sale" | "percentage"; value: number };
 type Settings = { attributionWindowDays: 7 | 15; commissionMode: "sale" | "percentage"; commissionValue: number };
@@ -394,7 +396,7 @@ export function AttendantDashboard() {
             <KpiCard icon={MessageCircleHeart} tone="amber" label="NPS do atendimento" value={kpis.nps.average === null ? "—" : decimal(kpis.nps.average)} hint="Nota média (0 a 10) das pesquisas respondidas no período" meta={kpis.nps.responses ? <span className="tabular-nums">{decimal(kpis.nps.promotersPercent ?? 0)}% promotores · {kpis.nps.responses} {kpis.nps.responses === 1 ? "resposta" : "respostas"}</span> : "sem respostas no período"} />
           </section>
 
-          {manager && !focusId && <TeamPanel rows={data.team} onFocus={focusAttendant} />}
+          {manager && !focusId && <TeamRanking rows={data.team} onFocus={focusAttendant} />}
 
           <section className="grid gap-4 xl:grid-cols-3">
             <div className={`${cardClass} min-w-0 p-4 sm:p-5 xl:col-span-2`}>
@@ -490,11 +492,9 @@ export function AttendantDashboard() {
       ) : null}
 
       {detail && (
-        <EntityDialog titleId="attendance-detail-title" title={detail.customerName} description={detail.saleKey ? `Pedido ${detail.orderNumber ?? "—"} · Loja ${detail.store ?? "—"}` : "Atendimento sem compra registrada"} size="center" onClose={() => setDetail(null)}>
-          {/* Modal centralizado: cabeçalho fixo, conteúdo rolável e ações do gestor sempre visíveis no rodapé. */}
-          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-            <DetailBody detail={detail} />
-          </div>
+        <EntityDialog titleId="attendance-detail-title" title={detail.customerName} description={detail.saleKey ? `Pedido ${detail.orderNumber ? `#${detail.orderNumber}` : "—"} · Loja ${detail.store ?? "—"}${detail.phone ? ` · ${formatPhoneIntl(detail.phone)}` : ""}` : `Atendimento sem compra registrada${detail.phone ? ` · ${formatPhoneIntl(detail.phone)}` : ""}`} size="center" fixedHeight onClose={() => setDetail(null)}>
+          {/* Modal centralizado com altura e largura fixas: abas no topo, conteúdo rolável e ações do gestor sempre visíveis no rodapé. */}
+          <DetailTabs key={detail.id} detail={detail} />
           {canReview && detail.saleKey && (
             <footer className="mt-4 flex shrink-0 flex-wrap items-center gap-2 border-t border-slate-200 pt-3 dark:border-slate-700">
               <input value={reviewNote} onChange={(event) => setReviewNote(event.target.value)} maxLength={500} placeholder="Justificativa (opcional)" className="h-10 min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-3 text-sm outline-none focus:border-[#002187] dark:border-slate-700 dark:bg-slate-900 dark:text-white" />
@@ -581,62 +581,60 @@ function HeroStat({ icon: Icon, label, value, hint, highlight = false }: { icon:
 }
 
 /* ------------------------------------------------------------------ */
-/* Comparativo da equipe (gestor) e pipeline do atendente              */
+/* Ranking da equipe (gestor) e pipeline do atendente                  */
 /* ------------------------------------------------------------------ */
 
 const GOAL_BAR: Record<GoalStatus, string> = { achieved: "bg-[#C4D600]", on_track: "bg-emerald-500", behind: "bg-[#F7915E]", no_goal: "bg-slate-300 dark:bg-slate-600" };
 
-function TeamPanel({ rows, onFocus }: { rows: TeamRow[]; onFocus: (id: string) => void }) {
-  const leader = rows.find((row) => row.revenue > 0 || row.validSales > 0)?.id ?? null;
+/** Medalha das 3 primeiras posições (paleta oficial); demais ficam neutras. */
+const RANK_BADGE = [
+  "bg-[#C4D600] text-[#051647]",
+  "bg-[#002187] text-white dark:bg-sky-500",
+  "bg-[#F7915E] text-white",
+];
+const RANK_COLUMNS = "md:grid-cols-[44px_minmax(0,1.6fr)_minmax(0,1fr)_minmax(0,.7fr)_minmax(0,.8fr)_minmax(0,1.3fr)_16px]";
+
+function TeamRanking({ rows, onFocus }: { rows: TeamRow[]; onFocus: (id: string) => void }) {
   const attention = rows.filter((row) => row.attention).length;
   return (
-    <section className={`${cardClass} min-w-0 p-4 sm:p-5`}>
-      <PanelHeader icon={Trophy} tone="indigo" title="Comparativo da equipe" subtitle={`Clique num atendente para ver só os dados dele${attention ? ` · ${attention} precisa${attention === 1 ? "" : "m"} de acompanhamento` : ""}`} />
+    <section aria-label="Ranking da equipe" className={`${cardClass} min-w-0 p-4 sm:p-5`}>
+      <PanelHeader icon={Trophy} tone="indigo" title="Ranking da equipe" subtitle={`Ordenado por faturamento gerado no período · toque num atendente para ver só os dados dele${attention ? ` · ${attention} precisa${attention === 1 ? "" : "m"} de acompanhamento` : ""}`} />
       {rows.length ? (
-        <ul className="divide-y divide-slate-100 dark:divide-white/5">
-          {rows.map((row, index) => {
-            const percent = Math.min(100, row.goalPercent ?? 0);
-            return (
-              <li key={row.id}>
-                <button type="button" onClick={() => onFocus(row.id)} className="grid w-full min-w-0 cursor-pointer grid-cols-[1fr_auto] items-center gap-x-3 gap-y-2 rounded-xl px-2 py-3 text-left transition-colors hover:bg-slate-50 md:grid-cols-[minmax(0,1.4fr)_repeat(4,minmax(0,1fr))_auto] dark:hover:bg-white/[0.03]">
-                  <div className="min-w-0">
-                    <p className="flex min-w-0 items-center gap-1.5 font-semibold text-[#051647] dark:text-white">
-                      <span className="tabular-nums text-xs text-slate-400">{index + 1}.</span>
-                      <span className="min-w-0 truncate">{row.name}</span>
-                      {row.id === leader && <span className="shrink-0 rounded-full bg-[#C4D600] px-2 py-0.5 text-[10px] font-bold text-[#051647]">Destaque</span>}
-                      {row.attention && <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#F7915E]/15 px-2 py-0.5 text-[10px] font-bold text-[#c2551f] dark:text-[#F7915E]"><AlertTriangle className="h-3 w-3" />Acompanhar</span>}
-                    </p>
-                    <div className="mt-1.5 flex items-center gap-2">
-                      <div className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-slate-100 dark:bg-white/5"><div className={`h-full rounded-full ${GOAL_BAR[row.goalStatus]}`} style={{ width: `${percent}%` }} /></div>
-                      <span className="shrink-0 text-[11px] tabular-nums text-slate-500 dark:text-slate-400">{row.goalPercent === null ? "sem meta" : `${decimal(row.goalPercent, 0)}% meta`}</span>
+        <div role="table" aria-label="Ranking por faturamento" className="min-w-0">
+          <div role="row" className={`hidden gap-3 border-b border-slate-200 px-2 pb-2 text-[10px] font-bold uppercase tracking-wide text-slate-400 md:grid dark:border-white/10 ${RANK_COLUMNS}`}>
+            <span role="columnheader">Pos.</span><span role="columnheader">Atendente</span><span role="columnheader" className="text-right">Faturamento</span><span role="columnheader" className="text-right">Vendas</span><span role="columnheader" className="text-right">Conversão</span><span role="columnheader">Meta do mês</span><span role="columnheader" className="sr-only">Abrir</span>
+          </div>
+          <ol className="divide-y divide-slate-100 dark:divide-white/5">
+            {rows.map((row, index) => {
+              const percent = Math.min(100, row.goalPercent ?? 0);
+              const scored = row.revenue > 0 || row.validSales > 0;
+              return (
+                <li key={row.id}>
+                  <button type="button" onClick={() => onFocus(row.id)} className={`grid w-full min-w-0 cursor-pointer grid-cols-[36px_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 rounded-xl px-2 py-3 text-left transition-colors hover:bg-slate-50 dark:hover:bg-white/[0.03] ${RANK_COLUMNS}`}>
+                    <span className={`grid h-8 w-8 place-items-center rounded-full text-xs font-bold tabular-nums ${scored && index < 3 ? RANK_BADGE[index] : "bg-slate-100 text-slate-500 dark:bg-white/10 dark:text-slate-300"}`}>{rankLabel(index + 1)}</span>
+                    <div className="min-w-0">
+                      <p className="flex min-w-0 items-center gap-1.5 text-sm font-semibold text-[#051647] dark:text-white">
+                        <span className="min-w-0 truncate">{row.name}</span>
+                        {row.attention && <span title="Abaixo do ritmo da meta ou com conversão bem abaixo da equipe" className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#F7915E]/15 px-1.5 py-0.5 text-[10px] font-bold text-[#c2551f] dark:text-[#F7915E]"><AlertTriangle className="h-3 w-3" /><span className="hidden sm:inline">Acompanhar</span></span>}
+                      </p>
+                      <p className="truncate text-[11px] tabular-nums text-slate-500 dark:text-slate-400">{row.attendances} atendimentos · {row.qualifiedAttendances} qualificados<span className="md:hidden"> · {row.validSales} vendas · {row.conversionRate === null ? "—" : `${decimal(row.conversionRate)}%`}</span></p>
                     </div>
-                  </div>
-                  <div className="text-right md:hidden">
-                    <p className="font-semibold tabular-nums text-slate-900 dark:text-white">{money(row.revenue)}</p>
-                    <p className="text-[11px] tabular-nums text-slate-500 dark:text-slate-400">{row.validSales} vendas · {row.conversionRate === null ? "—" : `${decimal(row.conversionRate)}%`}</p>
-                  </div>
-                  <TeamStat label="Atendimentos" value={`${row.attendances}`} hint={`${row.qualifiedAttendances} qualificados`} />
-                  <TeamStat label="Vendas" value={`${row.validSales}`} hint={money(row.revenue)} />
-                  <TeamStat label="Conversão" value={row.conversionRate === null ? "—" : `${decimal(row.conversionRate)}%`} hint={`ticket ${money(row.averageTicket)}`} />
-                  <TeamStat label="Premiação" value={money(row.reward)} hint="estimada" />
-                  <ChevronRight className="hidden h-4 w-4 text-slate-300 md:block dark:text-slate-600" />
-                </button>
-              </li>
-            );
-          })}
-        </ul>
+                    <p className="text-right text-sm font-bold tabular-nums text-slate-900 dark:text-white">{money(row.revenue)}<span className="block text-[10px] font-medium text-[#5f6b00] dark:text-[#C4D600]">prêmio {money(row.reward)}</span></p>
+                    <p className="hidden text-right text-sm font-semibold tabular-nums text-slate-800 md:block dark:text-slate-100">{row.validSales}</p>
+                    <p className="hidden text-right text-sm font-semibold tabular-nums text-slate-800 md:block dark:text-slate-100">{row.conversionRate === null ? "—" : `${decimal(row.conversionRate)}%`}</p>
+                    <div className="col-span-2 col-start-2 flex min-w-0 items-center gap-2 md:col-span-1 md:col-start-auto">
+                      <div className="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-slate-100 dark:bg-white/5" role="progressbar" aria-label={`Meta de ${row.name}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(percent)}><div className={`h-full rounded-full ${GOAL_BAR[row.goalStatus]}`} style={{ width: `${percent}%` }} /></div>
+                      <span className="w-14 shrink-0 text-right text-[11px] tabular-nums text-slate-500 dark:text-slate-400">{row.goalPercent === null ? "sem meta" : `${decimal(row.goalPercent, 0)}%`}</span>
+                    </div>
+                    <ChevronRight className="hidden h-4 w-4 text-slate-300 md:block dark:text-slate-600" />
+                  </button>
+                </li>
+              );
+            })}
+          </ol>
+        </div>
       ) : <EmptyState icon={Users} title="Sem atendentes" text="Os atendentes aparecem aqui assim que tiverem conversas no período." />}
     </section>
-  );
-}
-
-function TeamStat({ label, value, hint }: { label: string; value: string; hint: string }) {
-  return (
-    <div className="hidden min-w-0 md:block">
-      <p className="text-[10px] uppercase tracking-wide text-slate-400">{label}</p>
-      <p className="truncate text-sm font-semibold tabular-nums text-slate-900 dark:text-white">{value}</p>
-      <p className="truncate text-[11px] tabular-nums text-slate-500 dark:text-slate-400">{hint}</p>
-    </div>
   );
 }
 
@@ -748,27 +746,81 @@ function ItemRow({ item, tab, showAttendant, opening, onOpen, selection }: { ite
   );
 }
 
-function DetailBody({ detail }: { detail: Detail }) {
+type DetailTab = "resumo" | "pedido" | "conversa";
+
+function DetailTabs({ detail }: { detail: Detail }) {
+  const [tab, setTab] = useState<DetailTab>("resumo");
+  const tabs: { id: DetailTab; label: string; icon: React.ElementType; count?: number }[] = [
+    { id: "resumo", label: "Resumo", icon: ClipboardList },
+    { id: "pedido", label: "Pedido VMSet", icon: Receipt, count: detail.saleKey ? detail.orderLines.length : undefined },
+    { id: "conversa", label: "Conversa", icon: MessagesSquare, count: detail.messages.length },
+  ];
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div role="tablist" aria-label="Seções do atendimento" className="grid shrink-0 grid-cols-3 gap-1 rounded-xl border border-slate-200 bg-slate-50 p-1 dark:border-slate-700 dark:bg-white/[0.03]">
+        {tabs.map((item) => {
+          const Icon = item.icon;
+          const active = tab === item.id;
+          return (
+            <button key={item.id} type="button" role="tab" id={`detail-tab-${item.id}`} aria-controls={`detail-panel-${item.id}`} aria-selected={active} onClick={() => setTab(item.id)} className={`flex min-w-0 cursor-pointer items-center justify-center gap-1.5 rounded-lg px-2 py-2 text-xs font-bold transition-colors ${active ? "bg-[#051647] text-white shadow-sm dark:bg-[#C4D600] dark:text-[#051647]" : "text-slate-600 hover:bg-white hover:text-[#051647] dark:text-slate-300 dark:hover:bg-white/5"}`}>
+              <Icon className="h-3.5 w-3.5 shrink-0" />
+              <span className="truncate">{item.label}</span>
+              {item.count !== undefined && <span className={`hidden rounded-full px-1.5 text-[10px] tabular-nums sm:inline ${active ? "bg-white/20" : "bg-slate-200 dark:bg-white/10"}`}>{item.count}</span>}
+            </button>
+          );
+        })}
+      </div>
+      <div role="tabpanel" id={`detail-panel-${tab}`} aria-labelledby={`detail-tab-${tab}`} className="mt-3 min-h-0 flex-1 overflow-y-auto overscroll-contain pr-0.5">
+        {tab === "resumo" && <DetailSummary detail={detail} onOpen={setTab} />}
+        {tab === "pedido" && <DetailOrder detail={detail} />}
+        {tab === "conversa" && <DetailConversation detail={detail} />}
+      </div>
+    </div>
+  );
+}
+
+function DetailField({ label, value, strong = false }: { label: string; value: React.ReactNode; strong?: boolean }) {
+  return (
+    <div className="min-w-0 rounded-lg bg-slate-50 px-3 py-2 dark:bg-white/5">
+      <dt className="text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">{label}</dt>
+      <dd className={`mt-0.5 break-words text-sm tabular-nums ${strong ? "font-bold text-[#051647] dark:text-[#C4D600]" : "font-semibold text-slate-800 dark:text-slate-100"}`}>{value}</dd>
+    </div>
+  );
+}
+
+function DetailSummary({ detail, onOpen }: { detail: Detail; onOpen: (tab: DetailTab) => void }) {
   const state = verdict(detail);
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-2 rounded-xl bg-slate-50 px-3 py-2 text-xs text-slate-600 dark:bg-slate-900/60 dark:text-slate-300">
-        <span className={`rounded-full px-2 py-0.5 font-semibold ring-1 ${VERDICT_CLASS[state.tone]}`}>{state.label}{detail.aiConfidence !== null ? ` · ${detail.aiConfidence}%` : ""}</span>
-        <span>{detail.phone}</span>
-        <span>Atendido em {dateTime(detail.attendanceAt)}</span>
-        {detail.saleKey && <strong className="ml-auto tabular-nums text-[#051647] dark:text-[#C4D600]">{money(detail.netAmount)}</strong>}
-      </div>
-      {(detail.aiSummary || detail.reviewNote) && (
-        <div className="rounded-xl border border-[#C4D600]/40 bg-[#C4D600]/10 p-3 text-sm text-slate-700 dark:text-slate-200">
+      <dl className="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-2">
+        <DetailField label="Situação" value={<span className={`inline-block rounded-full px-2 py-0.5 text-xs font-semibold ring-1 ${VERDICT_CLASS[state.tone]}`}>{state.label}{detail.aiConfidence !== null ? ` · ${detail.aiConfidence}%` : ""}</span>} />
+        <DetailField label="Telefone" value={formatPhoneIntl(detail.phone) || "—"} />
+        <DetailField label="Atendido em" value={dateTime(detail.attendanceAt)} />
+        <DetailField label={detail.saleKey ? "Valor da venda" : "Compra"} value={detail.saleKey ? money(detail.netAmount) : "Sem compra registrada"} strong={!!detail.saleKey} />
+        {detail.saleKey && <DetailField label="Pedido" value={`${detail.orderNumber ? `#${detail.orderNumber}` : "—"}${detail.saleDate ? ` · nota ${shortDay(detail.saleDate)}` : ""}`} />}
+        {detail.saleKey && <DetailField label="Vendedor" value={detail.seller ?? "não informado"} />}
+        {detail.targetStore && <DetailField label="Loja indicada" value={detail.targetStore} />}
+      </dl>
+      {(detail.aiSummary || detail.reviewNote) ? (
+        <div className="space-y-2 rounded-xl border border-[#C4D600]/40 bg-[#C4D600]/10 p-3 text-sm text-slate-700 dark:text-slate-200">
           {detail.aiSummary && <p className="break-words"><strong>Resumo da IA:</strong> {detail.aiSummary}</p>}
-          {detail.reviewNote && <p className="mt-1 break-words"><strong>Gestor:</strong> {detail.reviewNote}</p>}
-          {detail.targetStore && <p className="mt-1 break-words"><strong>Loja indicada:</strong> {detail.targetStore}</p>}
+          {detail.reviewNote && <p className="break-words"><strong>Gestor:</strong> {detail.reviewNote}</p>}
         </div>
-      )}
-      {detail.saleKey && (
-        <section>
-          <h3 className="mb-2 text-sm font-bold text-[#051647] dark:text-white">Pedido no VMSet · Loja {detail.store ?? "—"} · {detail.seller ?? "vendedor não informado"}</h3>
-          <div className="space-y-2">
+      ) : <p className="rounded-xl bg-slate-50 p-3 text-xs text-slate-500 dark:bg-white/5 dark:text-slate-400">Sem resumo da IA para este atendimento.</p>}
+      <div className="flex flex-wrap gap-2">
+        {detail.saleKey && <button type="button" onClick={() => onOpen("pedido")} className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-white/5"><Receipt className="h-3.5 w-3.5" />Ver pedido</button>}
+        <button type="button" onClick={() => onOpen("conversa")} className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-white/5"><MessagesSquare className="h-3.5 w-3.5" />Ver conversa</button>
+      </div>
+    </div>
+  );
+}
+
+function DetailOrder({ detail }: { detail: Detail }) {
+  if (!detail.saleKey) return <EmptyState icon={Receipt} title="Sem pedido no VMSet" text="Este atendimento ainda não tem compra registrada." />;
+  return (
+    <section className="space-y-3">
+      <h3 className="break-words text-sm font-bold text-[#051647] dark:text-white">{orderHeadline(detail)}</h3>
+      <div className="space-y-2">
             {detail.orderLines.map((line, index) => (
               <div key={`${line.productCode}-${index}`} className={`flex items-start justify-between gap-3 rounded-lg border p-2.5 ${line.type === "Devolucao Cliente" ? "border-rose-200 bg-rose-50/60 dark:border-rose-900 dark:bg-rose-950/20" : "border-slate-200 dark:border-slate-700"}`}>
                 <div className="min-w-0">
@@ -779,11 +831,20 @@ function DetailBody({ detail }: { detail: Detail }) {
               </div>
             ))}
             {!detail.orderLines.length && <p className="text-xs text-slate-500">Itens do pedido indisponíveis no espelho do VMSet.</p>}
-          </div>
-        </section>
-      )}
+      </div>
+      <div className="flex items-center justify-between rounded-lg bg-slate-50 px-3 py-2 text-sm dark:bg-white/5">
+        <span className="font-semibold text-slate-600 dark:text-slate-300">Total líquido</span>
+        <strong className="tabular-nums text-[#051647] dark:text-[#C4D600]">{money(detail.netAmount)}</strong>
+      </div>
+    </section>
+  );
+}
+
+function DetailConversation({ detail }: { detail: Detail }) {
+  return (
+    <div>
       <section>
-        <h3 className="mb-2 text-sm font-bold text-[#051647] dark:text-white">Conversa no WhatsApp</h3>
+        <h3 className="mb-2 text-sm font-bold text-[#051647] dark:text-white">Conversa no WhatsApp · {formatPhoneIntl(detail.phone) || "sem telefone"}</h3>
         <div className="space-y-2 rounded-xl bg-slate-50/70 p-3 dark:bg-slate-950/30">
           {detail.messages.map((message) => (
             <article key={message.id} className={`max-w-[92%] rounded-xl border p-2.5 text-xs leading-relaxed ${message.attendant ? "ml-auto border-[#002187]/20 bg-[#002187]/[0.06] text-[#051647] dark:border-[#C4D600]/20 dark:bg-[#C4D600]/10 dark:text-slate-100" : "border-slate-200 bg-white text-slate-700 dark:border-slate-700 dark:bg-[#07194f] dark:text-slate-200"}`}>
@@ -805,6 +866,7 @@ function DetailBody({ detail }: { detail: Detail }) {
 
 const inputClass = "h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm outline-none focus:border-[#002187] dark:border-slate-700 dark:bg-slate-900 dark:text-white";
 const labelClass = "block space-y-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300";
+const goalLabel = "block text-xs font-semibold text-slate-700 dark:text-slate-200";
 
 function GoalDialog({ attendants, month, initialAttendant, initial, fallback, onClose, onSaved }: {
   attendants: { id: string; name: string }[];
@@ -824,18 +886,26 @@ function GoalDialog({ attendants, month, initialAttendant, initial, fallback, on
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
+  const toast = useToast();
+  const [touched, setTouched] = useState(false);
+  const errors = goalFormErrors({ userId, sales, revenue, customReward, mode, value });
+  const shown = touched ? errors : {};
+  const attendantName = attendants.find((item) => item.id === userId)?.name ?? null;
+
   async function save() {
-    const toNumber = (text: string) => (text.trim() === "" ? null : Number(text.replace(",", ".")));
-    setSaving(true);
+    setTouched(true);
     setError("");
+    if (Object.keys(errors).length) return;
+    setSaving(true);
     try {
       const response = await fetch("/api/atendentes/goals", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ userId, month, salesTarget: toNumber(sales), revenueTarget: toNumber(revenue), rewardMode: customReward ? mode : null, rewardValue: customReward ? toNumber(value) : null }),
+        body: JSON.stringify({ userId, month, salesTarget: goalNumber(sales), revenueTarget: goalNumber(revenue), rewardMode: customReward ? mode : null, rewardValue: customReward ? goalNumber(value) : null }),
       });
       const payload = await response.json() as { error?: string };
       if (!response.ok) throw new Error(payload.error ?? "Não foi possível salvar a meta.");
+      toast.success("Meta salva", attendantName ? `${attendantName} · ${monthName(month)}` : undefined);
       onSaved();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Não foi possível salvar a meta.");
@@ -844,42 +914,95 @@ function GoalDialog({ attendants, month, initialAttendant, initial, fallback, on
     }
   }
 
+  const field = (invalid: boolean) => `h-11 w-full min-w-0 rounded-lg border bg-white text-sm tabular-nums text-slate-900 outline-none transition-colors focus:ring-2 dark:bg-slate-900 dark:text-white ${invalid ? "border-rose-400 focus:border-rose-500 focus:ring-rose-500/20" : "border-slate-200 focus:border-[#002187] focus:ring-[#002187]/15 dark:border-slate-700"}`;
+  const fieldError = (key: keyof typeof shown) => shown[key] ? <p id={`goal-${key}-error`} className="mt-1 flex items-center gap-1 text-[11px] font-medium text-rose-600 dark:text-rose-300"><AlertTriangle className="h-3 w-3 shrink-0" />{shown[key]}</p> : null;
+
   return (
-    <EntityDialog titleId="attendant-goal-title" title="Definir meta do atendente" description={`Meta individual de ${monthName(month)}`} size="md" onClose={onClose}>
-      <div className="space-y-4">
-        <label className={labelClass}>Atendente
-          <select value={userId} onChange={(event) => setUserId(event.target.value)} className={`${inputClass} cursor-pointer`}>
-            <option value="">Escolha o atendente</option>
-            {attendants.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
-          </select>
-        </label>
-        <div className="grid gap-3 sm:grid-cols-2">
-          <label className={labelClass}>Vendas convertidas no mês<input type="number" min="0" step="1" value={sales} onChange={(event) => setSales(event.target.value)} placeholder="Ex.: 60" className={inputClass} /></label>
-          <label className={labelClass}>Faturamento gerado (R$)<input type="number" min="0" step="0.01" value={revenue} onChange={(event) => setRevenue(event.target.value)} placeholder="Ex.: 80000" className={inputClass} /></label>
+    <EntityDialog titleId="attendant-goal-title" title="Definir meta do atendente" description={`Meta individual de ${monthName(month)} · preencha vendas, faturamento ou os dois`} size="md" onClose={onClose}>
+      <form noValidate onSubmit={(event) => { event.preventDefault(); void save(); }} className="flex min-h-0 flex-1 flex-col">
+        <div className="min-h-0 flex-1 space-y-5 overflow-y-auto overscroll-contain pb-1">
+          <fieldset className="space-y-1.5">
+            <label htmlFor="goal-user" className={goalLabel}>Atendente</label>
+            <select id="goal-user" value={userId} onChange={(event) => setUserId(event.target.value)} aria-invalid={!!shown.userId} aria-describedby={shown.userId ? "goal-userId-error" : undefined} className={`${field(!!shown.userId)} cursor-pointer px-3`}>
+              <option value="">Escolha o atendente</option>
+              {attendants.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+            </select>
+            {fieldError("userId")}
+          </fieldset>
+
+          <fieldset className="space-y-3 rounded-xl border border-slate-200 p-3 sm:p-4 dark:border-slate-700">
+            <legend className="px-1 text-xs font-bold text-[#051647] dark:text-white">Metas do mês</legend>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div className="min-w-0">
+                <label htmlFor="goal-sales" className={goalLabel}>Vendas convertidas</label>
+                <div className="relative mt-1.5">
+                  <input id="goal-sales" inputMode="numeric" value={sales} onChange={(event) => setSales(event.target.value.replace(/[^\d]/g, ""))} placeholder="Ex.: 60" aria-invalid={!!shown.sales} aria-describedby={shown.sales ? "goal-sales-error" : "goal-sales-hint"} className={`${field(!!shown.sales)} pl-3 pr-16`} />
+                  <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-400">vendas</span>
+                </div>
+                {fieldError("sales") ?? <p id="goal-sales-hint" className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">Vendas validadas no VMSet.</p>}
+              </div>
+              <div className="min-w-0">
+                <label htmlFor="goal-revenue" className={goalLabel}>Faturamento gerado</label>
+                <div className="relative mt-1.5">
+                  <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-xs font-semibold text-slate-400">R$</span>
+                  <input id="goal-revenue" inputMode="decimal" value={revenue} onChange={(event) => setRevenue(event.target.value.replace(/[^\d.,]/g, ""))} placeholder="80.000,00" aria-invalid={!!shown.revenue} aria-describedby={shown.revenue ? "goal-revenue-error" : "goal-revenue-hint"} className={`${field(!!shown.revenue)} pl-10 pr-3`} />
+                </div>
+                {fieldError("revenue") ?? <p id="goal-revenue-hint" className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">Soma líquida das vendas.</p>}
+              </div>
+            </div>
+          </fieldset>
+
+          <fieldset className="space-y-3 rounded-xl border border-slate-200 p-3 sm:p-4 dark:border-slate-700">
+            <legend className="px-1 text-xs font-bold text-[#051647] dark:text-white">Premiação</legend>
+            <div role="radiogroup" aria-label="Regra de premiação" className="grid gap-2 sm:grid-cols-2">
+              {[
+                { custom: false, title: "Regra geral", text: ruleLabel(fallback) },
+                { custom: true, title: "Premiação própria", text: "Valor exclusivo deste atendente" },
+              ].map((option) => {
+                const active = customReward === option.custom;
+                return (
+                  <button key={option.title} type="button" role="radio" aria-checked={active} onClick={() => setCustomReward(option.custom)} className={`flex min-w-0 cursor-pointer items-start gap-2.5 rounded-lg border p-3 text-left transition-colors ${active ? "border-[#002187] bg-[#002187]/5 ring-1 ring-[#002187]/25 dark:border-[#C4D600] dark:bg-[#C4D600]/10" : "border-slate-200 hover:border-slate-300 dark:border-slate-700"}`}>
+                    <span className={`mt-0.5 grid h-4 w-4 shrink-0 place-items-center rounded-full border-2 ${active ? "border-[#002187] dark:border-[#C4D600]" : "border-slate-300 dark:border-slate-600"}`}>{active && <span className="h-2 w-2 rounded-full bg-[#002187] dark:bg-[#C4D600]" />}</span>
+                    <span className="min-w-0">
+                      <span className="block text-sm font-semibold text-slate-800 dark:text-slate-100">{option.title}</span>
+                      <span className="block break-words text-[11px] text-slate-500 dark:text-slate-400">{option.text}</span>
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+            {customReward && (
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="min-w-0">
+                  <label htmlFor="goal-mode" className={goalLabel}>Como calcular</label>
+                  <select id="goal-mode" value={mode} onChange={(event) => setMode(event.target.value as "sale" | "percentage")} className={`${field(false)} mt-1.5 cursor-pointer px-3`}>
+                    <option value="sale">Valor fixo por venda</option>
+                    <option value="percentage">% do faturamento</option>
+                  </select>
+                </div>
+                <div className="min-w-0">
+                  <label htmlFor="goal-reward" className={goalLabel}>{mode === "sale" ? "Valor por venda" : "Percentual"}</label>
+                  <div className="relative mt-1.5">
+                    {mode === "sale" && <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-xs font-semibold text-slate-400">R$</span>}
+                    <input id="goal-reward" inputMode="decimal" value={value} onChange={(event) => setValue(event.target.value.replace(/[^\d.,]/g, ""))} aria-invalid={!!shown.reward} aria-describedby={shown.reward ? "goal-reward-error" : undefined} className={`${field(!!shown.reward)} ${mode === "sale" ? "pl-10 pr-3" : "pl-3 pr-8"}`} />
+                    {mode === "percentage" && <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs font-semibold text-slate-400">%</span>}
+                  </div>
+                  {fieldError("reward")}
+                </div>
+              </div>
+            )}
+          </fieldset>
+
+          {error && <p role="alert" className="flex items-start gap-2 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700 dark:border-rose-900 dark:bg-rose-950/30 dark:text-rose-300"><AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />{error}</p>}
         </div>
-        <label className="flex cursor-pointer items-center gap-2 text-sm text-slate-700 dark:text-slate-200">
-          <input type="checkbox" checked={customReward} onChange={(event) => setCustomReward(event.target.checked)} className="h-4 w-4 cursor-pointer accent-[#002187]" />
-          Premiação própria deste atendente (senão: {ruleLabel(fallback)})
-        </label>
-        {customReward && (
-          <div className="grid gap-3 sm:grid-cols-2">
-            <label className={labelClass}>Regra
-              <select value={mode} onChange={(event) => setMode(event.target.value as "sale" | "percentage")} className={`${inputClass} cursor-pointer`}>
-                <option value="sale">R$ por venda validada</option>
-                <option value="percentage">% sobre o faturamento validado</option>
-              </select>
-            </label>
-            <label className={labelClass}>{mode === "sale" ? "Valor por venda (R$)" : "Percentual (%)"}<input type="number" min="0" step="0.01" value={value} onChange={(event) => setValue(event.target.value)} className={inputClass} /></label>
-          </div>
-        )}
-        {error && <p role="alert" className="rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-700 dark:bg-rose-950/30 dark:text-rose-300">{error}</p>}
-        <div className="flex justify-end gap-2">
-          <button type="button" onClick={onClose} className="h-10 cursor-pointer rounded-lg border border-slate-200 px-4 text-sm font-semibold text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-white/5">Cancelar</button>
-          <button type="button" onClick={() => void save()} disabled={saving || !userId} className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-lg bg-[#051647] px-4 text-sm font-semibold text-white hover:bg-[#002187] disabled:cursor-not-allowed disabled:opacity-60 dark:bg-[#C4D600] dark:text-[#051647]">
-            {saving ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />} Salvar meta
+
+        <footer className="mt-4 flex shrink-0 flex-col-reverse gap-2 border-t border-slate-200 pt-3 sm:flex-row sm:justify-end dark:border-slate-700">
+          <button type="button" onClick={onClose} disabled={saving} className="h-11 cursor-pointer rounded-lg border border-slate-200 px-4 text-sm font-semibold text-slate-600 hover:bg-slate-50 disabled:opacity-60 sm:h-10 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-white/5">Cancelar</button>
+          <button type="submit" disabled={saving} className="inline-flex h-11 cursor-pointer items-center justify-center gap-2 rounded-lg bg-[#051647] px-5 text-sm font-semibold text-white hover:bg-[#002187] disabled:cursor-not-allowed disabled:opacity-60 sm:h-10 dark:bg-[#C4D600] dark:text-[#051647]">
+            {saving ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}{saving ? "Salvando..." : "Salvar meta"}
           </button>
-        </div>
-      </div>
+        </footer>
+      </form>
     </EntityDialog>
   );
 }

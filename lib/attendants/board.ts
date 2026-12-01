@@ -164,3 +164,16 @@ export function teamComparison(input: {
   }
   return rows.sort((a, b) => b.revenue - a.revenue || b.validSales - a.validSales || a.name.localeCompare(b.name, "pt-BR"));
 }
+
+/* ------------------------------------------------------------------ */
+/* Textos do detalhe do atendimento                                    */
+/* ------------------------------------------------------------------ */
+
+/** "Pedido #12345 no VMSet · Loja 1 · VENDEDOR: LUIZ HUMBERTO SILVA" (nº do pedido; senão o da nota). */
+export function orderHeadline(detail: { orderNumber: string | null; invoiceNumber: string | null; store: string | null; seller: string | null }) {
+  const number = detail.orderNumber?.trim() || detail.invoiceNumber?.trim() || "";
+  return `Pedido ${number ? `#${number} ` : ""}no VMSet · Loja ${detail.store ?? "—"} · VENDEDOR: ${detail.seller?.trim() || "não informado"}`;
+}
+
+/** Posição no ranking: "1º", "2º"... (empate no critério mantém a ordem, posições seguem sequenciais). */
+export const rankLabel = (position: number) => `${position}º`;
