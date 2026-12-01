@@ -11,7 +11,7 @@ const validPrice = (value: unknown) => typeof value === "number" && Number.isFin
 
 /** Atualiza a tabela da Meta (US$ por mensagem) e a cotação. Exige acesso a Configurações ou Campanhas. */
 export async function PUT(request: Request) {
-  const guard = await requireModule("configuracoes", "campanhas");
+  const guard = await requireModule("configuracoes", "campanhas", "aniversariantes");
   if (guard.response) return guard.response;
   const body = (await request.json().catch(() => null)) as { usd?: Record<string, unknown>; usdBrlRate?: unknown } | null;
   const usd = body?.usd;

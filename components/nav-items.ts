@@ -1,5 +1,5 @@
 import {
-  AlertTriangle, Award, BarChart3, CalendarClock, Contact, Headphones, ScrollText, Send, Coins, FileText, Gem, KeyRound, Kanban, Layers, LayoutDashboard, Megaphone,
+  AlertTriangle, Award, BarChart3, Cake, CalendarClock, Contact, Headphones, ScrollText, Send, Coins, FileText, Gem, KeyRound, Kanban, Layers, LayoutDashboard, Megaphone,
   MessageSquare, MessageSquareText, PackageSearch, ListOrdered, Settings, ShieldCheck, Sparkles, Store, Target, TrendingUp, Trophy, UserCog, Users, Wallet, Workflow, Zap,
   type LucideIcon,
 } from "lucide-react";
@@ -12,6 +12,7 @@ export const MENU_ITEMS: NavItem[] = [
   { title: "Painel", href: "/painel", icon: LayoutDashboard },
   { title: "Pipelines", href: "/", icon: Kanban, label: "Pipeline de vendas" },
   { title: "Contatos & Clientes", href: "/contatos", icon: Users },
+  { title: "Aniversariantes", href: "/aniversariantes", icon: Cake },
   { title: "Segmentos", href: "/segmentos", icon: Layers },
   { title: "Atendimento", href: "/chat", icon: MessageSquare, short: "Atendimento", label: "Conversas" },
   { title: "Catálogo de Produtos", href: "/produtos", icon: PackageSearch, label: "Catálogo" },
@@ -48,7 +49,7 @@ export type NavGroup = { id: string; label: string; icon: LucideIcon; hrefs: str
 export const NAV_GROUPS: NavGroup[] = [
   { id: "atendimento", label: "Atendimento", icon: Headphones, hrefs: ["/chat", "/filas", "/respostas-rapidas", "/metricas-atendimento", "/atendentes"] },
   { id: "vendas", label: "Vendas", icon: TrendingUp, hrefs: ["/", "/vendas/ao-vivo", "/produtos", "/vendas/metas", "/vendas/campanhas"] },
-  { id: "clientes", label: "Clientes", icon: Contact, hrefs: ["/contatos", "/segmentos", "/clientes-vip", "/brasil-points"] },
+  { id: "clientes", label: "Clientes", icon: Contact, hrefs: ["/contatos", "/aniversariantes", "/segmentos", "/clientes-vip", "/brasil-points"] },
   { id: "marketing", label: "Marketing", icon: Megaphone, hrefs: ["/campanhas", "/modelos", "/automacoes", "/nps"] },
   { id: "financeiro", label: "Financeiro", icon: Wallet, hrefs: ["/financeiro/regua", "/financeiro/campanhas", "/financeiro/inadimplentes", "/financeiro/logs"] },
   { id: "administracao", label: "Administração", icon: ShieldCheck, hrefs: ["/lojas", "/usuarios", "/permissoes", "/ia", "/configuracoes"] },

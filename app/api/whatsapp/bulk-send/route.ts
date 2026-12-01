@@ -4,6 +4,8 @@ import { ensureInstance, listTemplates } from "@/lib/meta-whatsapp";
 import { ensureBucket, uploadFile } from "@/lib/minio";
 import { friendlyError, listBulkJobs, startBulkJob, toView, type BulkAttachment, type BulkParamSource, type BulkTemplateParam } from "@/lib/bulk-dispatch";
 import { forbidUnless } from "@/lib/api-auth";
+import { BIRTHDAY_DISPATCH_PREFIX } from "@/lib/birthdays";
+import { birthdayEligibleIds } from "@/lib/birthdays-db";
 
 const MAX_FILES = 5;
 const MAX_FILE_SIZE = 16 * 1024 * 1024;
@@ -78,6 +80,12 @@ export async function POST(request: Request) {
   if (files.length > MAX_FILES) return Response.json({ error: `Máximo de ${MAX_FILES} arquivos.` }, { status: 400 });
   const invalidFile = files.find((file) => !ALLOWED(file.type) || file.size > MAX_FILE_SIZE);
   if (invalidFile) return Response.json({ error: `Arquivo não permitido: ${invalidFile.name}` }, { status: 400 });
+
+  // Aniversariantes: número bloqueado no atendimento ou já parabenizado nos últimos 30 dias fica de fora (trava no servidor).
+  if (stageName.startsWith(BIRTHDAY_DISPATCH_PREFIX)) {
+    contactIds = await birthdayEligibleIds(contactIds.filter((id): id is string => typeof id === "string"));
+    if (contactIds.length === 0) return Response.json({ error: "Nenhum contato disponível: os selecionados estão bloqueados ou já foram parabenizados nos últimos 30 dias." }, { status: 400 });
+  }
 
   const contacts = await prisma.contact.findMany({
     // Opt-out (SAIR/PARAR) e número sem WhatsApp (erro 131026): fora de qualquer envio em massa pago.

@@ -32,8 +32,9 @@ export const API_POLICY = {
   "segments/import": { POST: ["segmentos", "campanhas"] },
   stores: { POST: ["lojas"], PATCH: ["lojas"], DELETE: ["lojas"] },
   "stores/geocode": { POST: ["lojas"] },
-  "whatsapp/bulk-send": { GET: CAMPAIGN, POST: CAMPAIGN },
-  "whatsapp/bulk-send/[id]": { GET: CAMPAIGN, PATCH: CAMPAIGN },
+  // /aniversariantes dispara pelo mesmo envio em massa (com a trava de aniversário no servidor).
+  "whatsapp/bulk-send": { GET: [...CAMPAIGN, "aniversariantes"], POST: [...CAMPAIGN, "aniversariantes"] },
+  "whatsapp/bulk-send/[id]": { GET: [...CAMPAIGN, "aniversariantes"], PATCH: [...CAMPAIGN, "aniversariantes"] },
   "whatsapp/bulk-send/[id]/retry": { POST: CAMPAIGN },
   "whatsapp/connection": { POST: ["configuracoes"], DELETE: ["configuracoes"] },
   "whatsapp/send": { POST: ["pipelines", "modelos", "contatos", ...CAMPAIGN] },

@@ -25,7 +25,9 @@ import {
   ChevronsUpDown,
   Ban,
   ShieldCheck,
+  Cake,
 } from "lucide-react";
+import Link from "next/link";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { BlockedPanel } from "@/components/chat/BlockedPanel";
 
@@ -328,11 +330,15 @@ export default function ContatosPage() {
               <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">Contatos</h1>
               <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Clientes, leads e oportunidades de relacionamento.</p>
             </div>
-            <div className="flex items-center gap-3">
+            <div className="flex flex-wrap items-center gap-2 sm:gap-3">
               <button type="button" onClick={() => void fetchContacts(1, searchTerm, activeFilter, undefined, sortConfig)} disabled={contactsLoading} aria-label="Atualizar lista" title="Atualizar lista" className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-700 shadow-sm hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50">
                 <RefreshCw className={`h-4 w-4 ${contactsLoading ? "animate-spin" : ""}`} />
                 Atualizar
               </button>
+              <Link href="/aniversariantes" title="Aniversariantes do dia, da semana e do mês (disparo de parabéns)" className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-700 shadow-sm hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700 cursor-pointer">
+                <Cake className="h-4 w-4 text-[#F7915E]" />
+                Aniversariantes
+              </Link>
               <button type="button" onClick={() => { setForm({ nome: "", telefone: "", email: "", dataNascimento: "", categoria: "lead", segmento: [] }); setFormError(""); setIsCreateOpen(true); }} className="inline-flex items-center gap-2 rounded-lg bg-[#051647] px-3 py-2 text-sm font-medium text-white shadow-sm hover:bg-[#002187] dark:bg-[#C4D600] dark:text-[#051647] dark:hover:bg-[#CFDB6D] cursor-pointer">
                 <Plus className="h-4 w-4" />
                 Novo Contato

@@ -13,6 +13,7 @@ export const MODULES = [
   { key: "vendas", label: "Vendas ao vivo", href: "/vendas/ao-vivo", group: "Marketing" },
   // "Disparos pelo pipeline" era a mesma tela /campanhas: consolidado em Campanhas (chave antiga migrada).
   { key: "campanhas", label: "Campanhas e disparos", href: "/campanhas", group: "Marketing" },
+  { key: "aniversariantes", label: "Aniversariantes", href: "/aniversariantes", group: "Marketing" },
   { key: "modelos", label: "Modelos WhatsApp", href: "/modelos", group: "Marketing" },
   { key: "nps", label: "Pesquisas NPS", href: "/nps", group: "Marketing" },
   { key: "automacoes", label: "Automações", href: "/automacoes", group: "Marketing" },
@@ -98,6 +99,8 @@ const DEFAULTS: Partial<Record<PermissionKey, (raw: Raw) => boolean>> = {
   vendas: (raw) => on(raw, "painel", "campanhas", "metricas"),
   metas: (raw) => on(raw, "lojas", "usuarios"),
   premiacoes: (raw) => on(raw, "metas", "lojas", "usuarios"),
+  // Página de aniversariantes: quem já disparava campanhas.
+  aniversariantes: (raw) => on(raw, "campanhas"),
   brasil_points: (raw) => on(raw, "metas", "usuarios"),
   atendentes: (raw) => on(raw, "metricas", "chat"),
   "chat.reopen": (raw) => on(raw, "chat.close"),
