@@ -4,7 +4,7 @@
  * Testado em tests/billing-pipeline.test.ts.
  */
 import {
-  DELIVERED_LIKE, pickBillingPhone, planCampaign, summarizePlan, titleEligibility,
+  DELIVERED_LIKE, MAX_CALLS, pickBillingPhone, planCampaign, summarizePlan, titleEligibility,
   type CallNumber, type CustomerGroup, type PlanSummary, type StageRule,
 } from "@/lib/billing/rules";
 
@@ -25,14 +25,16 @@ export function triggerLabel(daysOverdue: number) {
  * Marcos da linha do tempo em ordem: o vencimento (dia 0) e cada chamada no seu gatilho. A 2ª chamada também
  * respeita o intervalo depois da 1ª, então o dia efetivo mais cedo é o maior entre o gatilho e (1ª + intervalo).
  */
-export function buildTimeline(stages: TimelineStage[]) {
-  const first = stages.find((stage) => stage.callNumber === 1);
+export function buildTimeline<T extends TimelineStage>(stages: T[]) {
+  // Cada chamada depois da 1ª também espera o intervalo após a anterior: o dia efetivo acumula em sequência.
+  const effective = new Map<number, number>();
+  for (const stage of [...stages].sort((a, b) => a.callNumber - b.callNumber)) {
+    const previous = effective.get(stage.callNumber - 1);
+    effective.set(stage.callNumber, stage.callNumber > 1 && previous !== undefined ? Math.max(stage.daysOverdue, previous + stage.minIntervalDays) : stage.daysOverdue);
+  }
   const marks = [
     { kind: "due" as const, day: 0, label: "Vencimento" },
-    ...stages.map((stage) => {
-      const earliest = stage.callNumber === 2 && first ? Math.max(stage.daysOverdue, first.daysOverdue + stage.minIntervalDays) : stage.daysOverdue;
-      return { kind: "call" as const, day: earliest, label: stage.name, stage };
-    }),
+    ...stages.map((stage) => ({ kind: "call" as const, day: effective.get(stage.callNumber) ?? stage.daysOverdue, label: stage.name, stage })),
   ];
   // Vencimento antes da chamada do mesmo dia; chamadas pela ordem (1ª antes da 2ª) no empate.
   return marks.sort((a, b) => a.day - b.day || (a.kind === "due" ? -1 : b.kind === "due" ? 1 : (a.stage!.callNumber - b.stage!.callNumber)));
@@ -40,11 +42,15 @@ export function buildTimeline(stages: TimelineStage[]) {
 
 /** Problemas de configuração que atropelariam a régua (mostrados na tela antes de salvar). */
 export function timelineWarnings(stages: TimelineStage[]) {
-  const first = stages.find((stage) => stage.callNumber === 1);
-  const second = stages.find((stage) => stage.callNumber === 2);
   const warnings: string[] = [];
-  if (first && second && second.daysOverdue <= first.daysOverdue) warnings.push("A 2ª chamada dispara no mesmo dia ou antes da 1ª: aumente o gatilho da 2ª.");
-  if (second && second.minIntervalDays < 1) warnings.push("Sem intervalo mínimo, a 2ª chamada pode sair logo depois da 1ª.");
+  const ordered = [...stages].sort((a, b) => a.callNumber - b.callNumber);
+  for (const stage of ordered) {
+    if (stage.callNumber < 2) continue;
+    const previous = ordered.find((item) => item.callNumber === stage.callNumber - 1);
+    const n = stage.callNumber;
+    if (previous && stage.daysOverdue <= previous.daysOverdue) warnings.push(`A ${n}ª chamada dispara no mesmo dia ou antes da ${n - 1}ª: aumente o gatilho da ${n}ª.`);
+    if (stage.minIntervalDays < 1) warnings.push(`Sem intervalo mínimo, a ${n}ª chamada pode sair logo depois da ${n - 1}ª.`);
+  }
   return warnings;
 }
 
@@ -59,7 +65,7 @@ export const PIPELINE_STAGES: { id: PipelineStageId; title: string; hint: string
   { id: "call1", title: "Aptos 1ª Chamada", hint: "Atraso atingiu o gatilho; ainda sem registro da 1ª" },
   { id: "waiting2", title: "1ª Enviada / Em Intervalo", hint: "1ª registrada; aguardando confirmação ou intervalo" },
   { id: "call2", title: "Aptos 2ª Chamada", hint: "1ª entregue e intervalo mínimo cumprido" },
-  { id: "call2_sent", title: "2ª Chamada Enviada", hint: "2ª chamada já registrada para o cliente" },
+  { id: "call2_sent", title: "2ª Chamada Enviada", hint: "2ª chamada (ou etapa seguinte) já registrada" },
   { id: "critical", title: "Atraso crítico", hint: "Maior atraso: cobrança prioritária" },
   { id: "paid", title: "Regularizado", hint: "Títulos cobrados que saíram do aberto (pagos/baixados)" },
 ];
@@ -73,7 +79,7 @@ export type PipelineRules = { call1: StageRule; call2: StageRule; criticalDays?:
  */
 export function customerStage(group: CustomerGroup, rules: PipelineRules, now: Date): Exclude<PipelineStageId, "paid"> {
   if (group.daysLate >= (rules.criticalDays ?? CRITICAL_DAYS)) return "critical";
-  if (group.titles.some((title) => title.calls[2])) return "call2_sent";
+  if (group.titles.some((title) => Object.keys(title.calls).some((key) => Number(key) >= 2 && title.calls[Number(key)]))) return "call2_sent";
   const hadFirst = group.titles.some((title) => title.calls[1] && DELIVERED_LIKE.has(title.calls[1].status));
   if (hadFirst) return group.titles.some((title) => titleEligibility(title, rules.call2, now) === true) ? "call2" : "waiting2";
   if (group.titles.some((title) => title.calls[1])) return "waiting2";
@@ -100,7 +106,7 @@ const round2 = (value: number) => Math.round(value * 100) / 100;
 const STATUS_WORD: Record<string, string> = { pending: "na fila", sending: "enviando", sent: "enviada", delivered: "entregue", read: "lida", failed: "falhou", cancelled: "cancelada" };
 
 function lastCall(group: CustomerGroup) {
-  for (const number of [2, 1] as const) {
+  for (let number = MAX_CALLS; number >= 1; number -= 1) {
     const call = group.titles.map((title) => title.calls[number]).find(Boolean);
     if (call) return `${number}ª ${STATUS_WORD[call.status] ?? call.status}`;
   }

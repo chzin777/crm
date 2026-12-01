@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
-  checkBillingPhone, fillTemplate, groupCustomers, lockKeys, nextBillingStatus, parseFilters, pickBillingPhone, planCampaign, summarizePlan, templateParamCount, templateParams,
+  MAX_CALLS, checkBillingPhone, fillTemplate, groupCustomers, lockKeys, parseCallNumber, nextBillingStatus, parseFilters, pickBillingPhone, planCampaign, summarizePlan, templateParamCount, templateParams,
   type BillingFilters, type CallLookup, type CallRecord, type Receivable,
 } from "@/lib/billing/rules";
 import { MODULES, PERMISSION_KEYS, moduleForPath, resolvePermissions } from "@/lib/permissions";
@@ -186,5 +186,28 @@ describe("menu Financeiro e RBAC", () => {
     expect(resolvePermissions("admin", {})["financeiro.disparar"]).toBe(true);
     expect(readFileSync("app/api/financeiro/campanhas/route.ts", "utf8")).toContain('requirePermission("financeiro.disparar")');
     expect(readFileSync("app/api/financeiro/regua/route.ts", "utf8")).toContain('requirePermission("financeiro.regua")');
+  });
+});
+
+describe("etapas extras da régua (3ª chamada em diante)", () => {
+  it("3ª chamada exige a 2ª entregue e o intervalo cumprido", () => {
+    const sent = (sentAt: string): CallRecord => ({ status: "delivered", sentAt });
+    const rule = { callNumber: 3, daysOverdue: 10, minIntervalDays: 5 };
+    const without2 = groupCustomers([title({})], filters(), TODAY, lookup({ "t1:1": sent("2026-11-11T12:00:00Z") }));
+    expect(planCampaign(without2, rule, NOW)[0].status).toBe("ignored_not_ready");
+    const recent2 = groupCustomers([title({})], filters(), TODAY, lookup({ "t1:1": sent("2026-11-11T12:00:00Z"), "t1:2": sent("2026-11-28T12:00:00Z") }));
+    expect(planCampaign(recent2, rule, NOW)[0].reason).toContain("2ª chamada");
+    const ready = groupCustomers([title({})], filters(), TODAY, lookup({ "t1:1": sent("2026-11-11T12:00:00Z"), "t1:2": sent("2026-11-20T12:00:00Z") }));
+    expect(planCampaign(ready, rule, NOW)[0].status).toBe("eligible");
+    expect(ready[0].stage).toBe("call2");
+    const done = groupCustomers([title({})], filters(), TODAY, lookup({ "t1:2": sent("2026-11-20T12:00:00Z"), "t1:3": sent("2026-11-29T12:00:00Z") }));
+    expect(planCampaign(done, rule, NOW)[0].status).toBe("ignored_duplicate");
+  });
+
+  it("número de chamada limitado a MAX_CALLS", () => {
+    expect(parseCallNumber("3")).toBe(3);
+    expect(parseCallNumber(0)).toBeNull();
+    expect(parseCallNumber(MAX_CALLS + 1)).toBeNull();
+    expect(parseCallNumber("2.5")).toBeNull();
   });
 });

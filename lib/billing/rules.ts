@@ -22,9 +22,17 @@ export type Receivable = {
   position: string;
 };
 
-export type CallNumber = 1 | 2;
+/** Etapa (chamada) da régua: 1ª, 2ª e as etapas extras criadas pelo usuário, em sequência até MAX_CALLS. */
+export type CallNumber = number;
+export const MAX_CALLS = 6;
 export const CALL_NUMBERS: readonly CallNumber[] = [1, 2];
-export const CALL_LABEL: Record<CallNumber, string> = { 1: "1ª chamada", 2: "2ª chamada" };
+export const callLabel = (callNumber: number) => `${callNumber}ª chamada`;
+export const CALL_LABEL: Record<number, string> = Object.fromEntries(Array.from({ length: MAX_CALLS }, (_, index) => [index + 1, callLabel(index + 1)]));
+/** Número de chamada válido (1..MAX_CALLS) ou null. */
+export const parseCallNumber = (value: unknown): CallNumber | null => {
+  const number = Number(value);
+  return Number.isInteger(number) && number >= 1 && number <= MAX_CALLS ? number : null;
+};
 
 // ---------------------------------------------------------------- telefone
 
@@ -160,6 +168,16 @@ export type CustomerGroup = {
   stage: "none" | "call1" | "call2";
 };
 
+/** Chamadas registradas do título (1..MAX_CALLS), só as que existem. */
+function titleCalls(titleId: string, calls: CallLookup): Partial<Record<CallNumber, CallRecord>> {
+  const result: Partial<Record<CallNumber, CallRecord>> = {};
+  for (let number = 1; number <= MAX_CALLS; number += 1) {
+    const call = calls(titleId, number);
+    if (call) result[number] = call;
+  }
+  return result;
+}
+
 const onlyDigits = (value: string) => value.replace(/\D/g, "");
 const normalizeText = (value: string) => value.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 
@@ -178,7 +196,7 @@ export function groupCustomers(receivables: Receivable[], filters: BillingFilter
     if (filters.minDaysLate !== null && filters.minDaysLate !== undefined && daysLate < filters.minDaysLate) continue;
     if (filters.maxDaysLate !== null && filters.maxDaysLate !== undefined && daysLate > filters.maxDaysLate) continue;
     const open = Math.max(0, Math.round(((title.amount ?? 0) - (title.paid ?? 0)) * 100) / 100) || title.amount;
-    const view: TitleView = { ...title, storeCode, amount: open, daysLate, daysFromDue, calls: { 1: calls(title.id, 1), 2: calls(title.id, 2) } };
+    const view: TitleView = { ...title, storeCode, amount: open, daysLate, daysFromDue, calls: titleCalls(title.id, calls) };
     const group = byCpf.get(title.cpf) ?? { cpf: title.cpf, name: title.name, mobile: title.mobile, phone: title.phone, storeCode, store: title.store, titles: [], amount: 0, oldestDue: null, daysLate: 0, stage: "none" as const };
     group.titles.push(view);
     if (!group.mobile && title.mobile) group.mobile = title.mobile;
@@ -194,7 +212,9 @@ export function groupCustomers(receivables: Receivable[], filters: BillingFilter
     // A loja do cliente é a do título mais antigo (o que puxa a cobrança).
     group.storeCode = group.titles[0]?.storeCode ?? group.storeCode;
     group.store = group.titles[0]?.store ?? group.store;
-    group.stage = group.titles.some((title) => title.calls[2]) ? "call2" : group.titles.some((title) => title.calls[1]) ? "call1" : "none";
+    // "call2" = recebeu a 2ª chamada ou uma etapa posterior.
+    const highest = Math.max(0, ...group.titles.flatMap((title) => Object.keys(title.calls).map(Number)));
+    group.stage = highest >= 2 ? "call2" : highest === 1 ? "call1" : "none";
     if (filters.stage && filters.stage !== "any" && group.stage !== filters.stage) continue;
     if (filters.minAmount !== null && filters.minAmount !== undefined && group.amount < filters.minAmount) continue;
     if (filters.maxAmount !== null && filters.maxAmount !== undefined && group.amount > filters.maxAmount) continue;
@@ -220,8 +240,8 @@ export function titleEligibility(title: TitleView, rule: StageRule, now: Date, a
   if (title.calls[rule.callNumber]) return "duplicate";
   // daysOverdue negativo = "N dias antes do vencimento" (lembrete); positivo = dias de atraso.
   if ((title.daysFromDue ?? title.daysLate) < rule.daysOverdue) return "not_ready";
-  if (rule.callNumber === 2 && !allowSkip) {
-    const first = title.calls[1];
+  if (rule.callNumber > 1 && !allowSkip) {
+    const first = title.calls[rule.callNumber - 1];
     if (!first || !DELIVERED_LIKE.has(first.status) || !first.sentAt) return "not_ready";
     const elapsed = (now.getTime() - Date.parse(first.sentAt)) / 86_400_000;
     if (elapsed < rule.minIntervalDays) return "not_ready";
@@ -290,7 +310,7 @@ export function planCampaign(
     const base = { group, titles: eligible, amount: Math.round(eligible.reduce((sum, title) => sum + title.amount, 0) * 100) / 100, oldestDue: eligible[0]?.due ?? null, daysLate: eligible.length ? Math.max(...eligible.map((title) => title.daysLate)) : group.daysLate };
     if (!eligible.length) {
       const duplicate = verdicts.every((item) => item.verdict === "duplicate");
-      return { ...base, phone: null, status: duplicate ? "ignored_duplicate" : "ignored_not_ready", reason: duplicate ? `Já recebeu a ${CALL_LABEL[normalizedRule.callNumber]}` : normalizedRule.callNumber === 2 ? "Aguardando prazo da 1ª chamada ou atraso mínimo" : "Atraso abaixo do mínimo da régua" } as PlannedDispatch;
+      return { ...base, phone: null, status: duplicate ? "ignored_duplicate" : "ignored_not_ready", reason: duplicate ? `Já recebeu a ${CALL_LABEL[normalizedRule.callNumber]}` : normalizedRule.callNumber > 1 ? `Aguardando prazo da ${callLabel(normalizedRule.callNumber - 1)} ou atraso mínimo` : "Atraso abaixo do mínimo da régua" } as PlannedDispatch;
     }
     const phone = pickBillingPhone(group.mobile, group.phone, normalizedOptions.isFlagged);
     if (!phone.ok) return { ...base, phone: null, status: "ignored_invalid_phone", reason: `invalid_phone: ${phone.reason}` } as PlannedDispatch;

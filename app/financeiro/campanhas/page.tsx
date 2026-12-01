@@ -12,7 +12,7 @@ import { ChannelCard, ReviewItem, WhatsAppPreview, WizardSection } from "@/compo
 import { useToast } from "@/components/ToastProvider";
 import { useCrmTheme } from "@/hooks/useCrmTheme";
 import { usePermissions } from "@/hooks/usePermissions";
-import { CALL_LABEL, TEMPLATE_VARIABLES, type CallNumber, type PlanSummary, type TemplateVariable } from "@/lib/billing/rules";
+import { CALL_LABEL, TEMPLATE_VARIABLES, parseCallNumber, type CallNumber, type PlanSummary, type TemplateVariable } from "@/lib/billing/rules";
 import {
   campaignPayload, EXAMPLE_VALUES, fitVariables, livePreview, stageDefaults, validateBillingStep, variableLabel,
   type BillingWizardState, type WizardStage, type WizardTemplate,
@@ -70,7 +70,7 @@ export default function CampanhasCobrancaPage() {
   useEffect(() => {
     const query = new URLSearchParams(window.location.search);
     if (query.get("nova") !== "1" || !canSend) return;
-    const timer = setTimeout(() => { setShortcut({ call: query.get("call") === "2" ? 2 : 1, search: window.location.search }); setCreating(true); }, 0);
+    const timer = setTimeout(() => { setShortcut({ call: parseCallNumber(query.get("call")) ?? 1, search: window.location.search }); setCreating(true); }, 0);
     return () => clearTimeout(timer);
   }, [canSend]);
 
@@ -217,7 +217,7 @@ function NewCampaignDialog({ onClose, onCreated, initialCall, initialSearch }: {
   };
 
   // Público: auditoria ao vivo (encontrados, aptos, número inválido, já receberam) a cada mudança de filtro/chamada.
-  const audienceKey = JSON.stringify({ callNumber, allowSkip: callNumber === 2 && allowSkip, filters: filtersBody(filters) });
+  const audienceKey = JSON.stringify({ callNumber, allowSkip: callNumber > 1 && allowSkip, filters: filtersBody(filters) });
   useEffect(() => {
     const id = ++audienceRequest.current;
     const timer = setTimeout(() => {
@@ -321,7 +321,7 @@ function NewCampaignDialog({ onClose, onCreated, initialCall, initialSearch }: {
             </WizardSection>
             <WizardSection icon={Flag} title="Chamada da cobrança" hint="Etapa da Régua de Cobrança: define o atraso mínimo, o intervalo e o modelo padrão.">
               <div role="radiogroup" aria-label="Chamada da cobrança" className="grid gap-2 sm:grid-cols-2">
-                {([1, 2] as const).map((number) => {
+                {(stages.length ? stages.map((item) => item.callNumber) : [1, 2]).map((number) => {
                   const info = stages.find((item) => item.callNumber === number);
                   const active = callNumber === number;
                   return (
@@ -337,17 +337,17 @@ function NewCampaignDialog({ onClose, onCreated, initialCall, initialSearch }: {
                       <span className="min-w-0">
                         <span className="block text-xs font-semibold text-slate-800 dark:text-slate-100">{number}ª Chamada</span>
                         <span className="mt-0.5 block break-words text-[11px] text-slate-500 dark:text-slate-400">
-                          {info ? `Atraso mín. ${info.daysOverdue} dia(s)${number === 2 ? ` · ${info.minIntervalDays} dia(s) após a 1ª` : ""} · ${info.templateName ? `modelo ${info.templateName}` : "sem modelo na régua"}` : "Carregando a régua..."}
+                          {info ? `Atraso mín. ${info.daysOverdue} dia(s)${number > 1 ? ` · ${info.minIntervalDays} dia(s) após a ${number - 1}ª` : ""} · ${info.templateName ? `modelo ${info.templateName}` : "sem modelo na régua"}` : "Carregando a régua..."}
                         </span>
                       </span>
                     </button>
                   );
                 })}
               </div>
-              {callNumber === 2 && (
+              {callNumber > 1 && (
                 <label className="flex min-w-0 cursor-pointer items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 p-2.5 text-xs text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-100">
                   <input type="checkbox" className="mt-0.5 h-4 w-4 shrink-0 cursor-pointer accent-[#F7915E]" checked={allowSkip} onChange={(event) => setAllowSkip(event.target.checked)} />
-                  <span className="min-w-0 break-words">Permitir 2ª chamada sem a 1ª enviada antes (ignora ordem e intervalo mínimo da régua).</span>
+                  <span className="min-w-0 break-words">Permitir {callNumber}ª chamada sem a {callNumber - 1}ª enviada antes (ignora ordem e intervalo mínimo da régua).</span>
                 </label>
               )}
             </WizardSection>
@@ -418,7 +418,7 @@ function NewCampaignDialog({ onClose, onCreated, initialCall, initialSearch }: {
               <h3 className="flex items-center gap-1.5 text-sm font-semibold text-slate-900 dark:text-white"><ClipboardCheck className="h-4 w-4 text-[#002187] dark:text-[#C4D600]" />Revisão antes de confirmar</h3>
               <div className="grid gap-2 sm:grid-cols-2">
                 <ReviewItem label="Campanha" icon={Megaphone} value={name || "—"} detail="WhatsApp · envio imediato pela fila" onEdit={() => setStep(1)} />
-                <ReviewItem label="Chamada" icon={Flag} value={`${callNumber}ª Chamada`} detail={stage ? `Atraso mín. ${stage.daysOverdue} dia(s)${callNumber === 2 ? ` · ${allowSkip ? "sem exigir a 1ª" : `${stage.minIntervalDays} dia(s) após a 1ª`}` : ""}` : undefined} onEdit={() => setStep(1)} />
+                <ReviewItem label="Chamada" icon={Flag} value={`${callNumber}ª Chamada`} detail={stage ? `Atraso mín. ${stage.daysOverdue} dia(s)${callNumber > 1 ? ` · ${allowSkip ? `sem exigir a ${callNumber - 1}ª` : `${stage.minIntervalDays} dia(s) após a ${callNumber - 1}ª`}` : ""}` : undefined} onEdit={() => setStep(1)} />
                 <ReviewItem label="Público apto" icon={Users} value={<span className="tabular-nums">{reviewSummary ? `${int(reviewSummary.eligible)} cliente${reviewSummary.eligible === 1 ? "" : "s"}` : "Calculando..."}</span>} detail={reviewSummary ? `${money(reviewSummary.amount)} em aberto` : undefined} onEdit={() => setStep(2)} />
                 <ReviewItem label="Modelo" icon={FileText} value={template?.name ?? "—"} detail={variables.length ? variables.map((key, index) => `{{${index + 1}}} ${variableLabel(key)}`).join(" · ") : "Sem variáveis"} onEdit={() => setStep(3)} />
               </div>

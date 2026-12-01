@@ -75,7 +75,7 @@ export function campaignPayload(state: BillingWizardState, filters: unknown, aud
   return {
     name: state.name.trim(),
     callNumber: state.callNumber,
-    allowSkip: state.callNumber === 2 && state.allowSkip,
+    allowSkip: state.callNumber > 1 && state.allowSkip,
     filters,
     ...(state.template ? { templateName: state.template.name, templateLanguage: state.template.language, variables: state.variables } : {}),
     ...(audienceOnly ? { audienceOnly: true } : {}),

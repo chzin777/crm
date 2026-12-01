@@ -7,7 +7,7 @@ import { storeNameForErpCode } from "@/lib/stores";
 import { listTemplates, sendTemplate, type WhatsAppTemplate } from "@/lib/meta-whatsapp";
 import { ownTemplates } from "@/lib/meta-sample-templates";
 import {
-  CALL_LABEL, CALL_NUMBERS, DELIVERED_LIKE, checkBillingPhone, groupCustomers, nextBillingStatus, parseVariables, planCampaign, summarizePlan, templateParamCount, templateParams, variableValues,
+  CALL_LABEL, DELIVERED_LIKE, MAX_CALLS, parseCallNumber, checkBillingPhone, groupCustomers, nextBillingStatus, parseVariables, planCampaign, summarizePlan, templateParamCount, templateParams, variableValues,
   type BillingFilters, type CallLookup, type CallNumber, type CallRecord, type CustomerGroup, type PlannedDispatch, type Receivable, type StageRule, type TemplateVariable,
 } from "@/lib/billing/rules";
 
@@ -100,7 +100,7 @@ export async function billingPipeline(filters: BillingFilters) {
   const sentByCall = await prisma.billingDispatch.groupBy({ by: ["callNumber"], where: { status: { in: [...DELIVERED_LIKE] } }, _count: { _all: true } });
   const indicators = Object.fromEntries(
     await Promise.all(
-      CALL_NUMBERS.map(async (callNumber) => {
+      stages.map(({ callNumber }) => callNumber).map(async (callNumber) => {
         const calledPhones = await loadCalledPhones(callNumber);
         return [
           callNumber,
@@ -142,14 +142,32 @@ const DEFAULT_STAGES: StageView[] = [
   { callNumber: 2, name: "2ª Chamada", templateName: null, templateLanguage: "pt_BR", daysOverdue: 15, minIntervalDays: 7, variables: ["nome", "valor", "vencimento", "loja"], isActive: false },
 ];
 
+/** 1ª e 2ª chamada sempre existem (padrão quando não salvas); etapas extras (3ª..) vêm do banco, em sequência. */
 export async function getStages(): Promise<StageView[]> {
-  const rows = await prisma.billingStage.findMany();
-  return DEFAULT_STAGES.map((fallback) => {
-    const row = rows.find((item) => item.callNumber === fallback.callNumber);
-    return row
-      ? { callNumber: fallback.callNumber, name: row.name, templateName: row.templateName, templateLanguage: row.templateLanguage, daysOverdue: row.daysOverdue, minIntervalDays: row.minIntervalDays, variables: parseVariables(row.variables), isActive: row.isActive }
-      : fallback;
+  const rows = await prisma.billingStage.findMany({ orderBy: { callNumber: "asc" } });
+  const view = (row: (typeof rows)[number]): StageView => ({
+    callNumber: row.callNumber, name: row.name, templateName: row.templateName, templateLanguage: row.templateLanguage, daysOverdue: row.daysOverdue, minIntervalDays: row.minIntervalDays, variables: parseVariables(row.variables), isActive: row.isActive,
   });
+  const stages = DEFAULT_STAGES.map((fallback) => {
+    const row = rows.find((item) => item.callNumber === fallback.callNumber);
+    return row ? view(row) : fallback;
+  });
+  for (let number = DEFAULT_STAGES.length + 1; number <= MAX_CALLS; number += 1) {
+    const row = rows.find((item) => item.callNumber === number);
+    if (!row) break;
+    stages.push(view(row));
+  }
+  return stages;
+}
+
+/** Remove a última etapa extra (3ª em diante). O histórico de envios dessa chamada é preservado. */
+export async function deleteStage(input: unknown) {
+  const callNumber = parseCallNumber(input);
+  const stages = await getStages();
+  if (!callNumber || callNumber <= DEFAULT_STAGES.length) throw new BillingError("A 1ª e a 2ª chamada não podem ser removidas; desative-as.");
+  if (stages[stages.length - 1]?.callNumber !== callNumber) throw new BillingError("Remova primeiro a última etapa da régua.");
+  await prisma.billingStage.delete({ where: { callNumber } });
+  return getStages();
 }
 
 const clampInt = (value: unknown, min: number, max: number, fallback: number) => {
@@ -174,8 +192,10 @@ async function checkTemplate(name: string, language: string, variables: Template
 }
 
 export async function saveStage(input: Record<string, unknown>, userId: string) {
-  const callNumber = Number(input.callNumber) === 2 ? 2 : Number(input.callNumber) === 1 ? 1 : null;
-  if (!callNumber) throw new BillingError("Chamada inválida.");
+  const callNumber = parseCallNumber(input.callNumber);
+  if (!callNumber) throw new BillingError(`Chamada inválida (máximo de ${MAX_CALLS} etapas).`);
+  // Etapas em sequência: a 4ª só existe depois da 3ª, e assim por diante.
+  if (callNumber > DEFAULT_STAGES.length && !(await getStages()).some((stage) => stage.callNumber === callNumber - 1)) throw new BillingError("Crie as etapas anteriores antes desta.");
   const templateName = typeof input.templateName === "string" && input.templateName.trim() ? input.templateName.trim() : null;
   const templateLanguage = typeof input.templateLanguage === "string" && input.templateLanguage.trim() ? input.templateLanguage.trim() : "pt_BR";
   const variables = parseVariables(input.variables);
@@ -187,8 +207,8 @@ export async function saveStage(input: Record<string, unknown>, userId: string) 
     name: typeof input.name === "string" && input.name.trim() ? input.name.trim().slice(0, 60) : defaultName,
     templateName, templateLanguage, variables,
     // Negativo = dias ANTES do vencimento (lembrete); a 2ª chamada é sempre depois do vencimento.
-    daysOverdue: clampInt(input.daysOverdue, callNumber === 1 ? -30 : 0, 365, callNumber === 1 ? 1 : 15),
-    minIntervalDays: callNumber === 2 ? clampInt(input.minIntervalDays, 0, 180, 7) : 0,
+    daysOverdue: clampInt(input.daysOverdue, callNumber === 1 ? -30 : 0, 365, callNumber === 1 ? 1 : 15 * (callNumber - 1)),
+    minIntervalDays: callNumber > 1 ? clampInt(input.minIntervalDays, 0, 180, 7) : 0,
     isActive, updatedById: userId,
   };
   await prisma.billingStage.upsert({ where: { callNumber }, create: { id: `billing-stage-${callNumber}`, callNumber, ...data }, update: data });
@@ -200,7 +220,8 @@ export async function saveStage(input: Record<string, unknown>, userId: string) 
 export type CampaignInput = { name: string; callNumber: CallNumber; filters: BillingFilters; allowSkip: boolean; templateName?: string; templateLanguage?: string; variables?: TemplateVariable[] };
 
 async function campaignSetup(input: CampaignInput, audienceOnly = false) {
-  const stage = (await getStages()).find((item) => item.callNumber === input.callNumber)!;
+  const stage = (await getStages()).find((item) => item.callNumber === input.callNumber);
+  if (!stage) throw new BillingError(`A ${CALL_LABEL[input.callNumber] ?? "chamada"} não existe na Régua de Cobrança.`);
   const templateName = input.templateName || stage.templateName;
   const templateLanguage = input.templateLanguage || stage.templateLanguage;
   const variables = input.variables?.length ? input.variables : stage.variables;

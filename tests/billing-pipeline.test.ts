@@ -48,10 +48,11 @@ describe("separação da página da régua", () => {
     expect(page).toContain('aria-label="Linha do tempo da régua"');
     expect(page).toContain('aria-label="Pipeline de cobrança"');
     expect(page).toContain('showFilters && activeTab === "timeline"');
-    expect(page).toContain("grid-cols-1 gap-4 border-l-2");
-    expect(page).toContain("md:grid-cols-3");
-    expect(page).toContain("2xl:grid-cols-3");
-    expect(page).not.toContain("flex-nowrap gap-3 overflow-x-auto");
+    // Linha do tempo em trilha horizontal com cards de mesma altura; pipeline contínuo da esquerda para a direita.
+    expect(page).toContain("grid-flow-col gap-3 overflow-x-auto");
+    expect(page).toContain("flex h-full min-h-[212px] min-w-0 flex-col");
+    expect(page).toContain("flex min-w-0 flex-nowrap items-stretch gap-3 overflow-x-auto");
+    expect(page).not.toContain("sm:grid-cols-2 2xl:grid-cols-3");
   });
 });
 
@@ -73,6 +74,17 @@ describe("linha do tempo da régua", () => {
   it("avisa quando a 2ª atropelaria a 1ª", () => {
     expect(timelineWarnings([{ callNumber: 1, name: "", daysOverdue: 10, minIntervalDays: 0, isActive: true }, { callNumber: 2, name: "", daysOverdue: 5, minIntervalDays: 0, isActive: true }])).toHaveLength(2);
     expect(timelineWarnings([{ callNumber: 1, name: "", daysOverdue: 1, minIntervalDays: 0, isActive: true }, { callNumber: 2, name: "", daysOverdue: 15, minIntervalDays: 7, isActive: true }])).toEqual([]);
+  });
+
+  it("etapas extras: 3ª chamada acumula o intervalo após a 2ª e avisa quando atropela", () => {
+    const stages = [
+      { callNumber: 1, name: "1ª", daysOverdue: 1, minIntervalDays: 0, isActive: true },
+      { callNumber: 2, name: "2ª", daysOverdue: 15, minIntervalDays: 7, isActive: true },
+      { callNumber: 3, name: "3ª", daysOverdue: 20, minIntervalDays: 10, isActive: true },
+    ];
+    expect(buildTimeline(stages).map((mark) => mark.day)).toEqual([0, 1, 15, 25]);
+    expect(timelineWarnings(stages)).toEqual([]);
+    expect(timelineWarnings([...stages.slice(0, 2), { ...stages[2], daysOverdue: 10 }])).toEqual(["A 3ª chamada dispara no mesmo dia ou antes da 2ª: aumente o gatilho da 3ª."]);
   });
 
   it("lembrete antes do vencimento: título a vencer fica apto N dias antes", () => {
@@ -177,7 +189,7 @@ describe("pipeline de cobrança: estágios, contagens e R$", () => {
     const parsed = filtersFromQuery("?stage=call1&minDaysLate=60&store=007&dueFrom=2026-01-01", defaultFilters());
     expect(parsed).toMatchObject({ stage: "call1", minDaysLate: "60", stores: ["007"], dueFrom: "2026-01-01" });
     const page = readFileSync("app/financeiro/regua/page.tsx", "utf8");
-    expect(page).toContain("grid min-w-0 grid-cols-1 gap-3 transition-opacity sm:grid-cols-2 2xl:grid-cols-3");
+    expect(page).toContain("w-[min(272px,82vw)] shrink-0 snap-start");
     expect(page).toContain("/api/financeiro/regua/pipeline");
   });
 });
