@@ -73,18 +73,159 @@ export const CRITICAL_DAYS = 60;
 
 export type PipelineRules = { call1: StageRule; call2: StageRule; criticalDays?: number };
 
+/* ------------------------------------------------------------------ */
+/* Etapas configuráveis do pipeline (gatilhos de entrada automática)   */
+/* ------------------------------------------------------------------ */
+
 /**
- * Estágio do cliente no ciclo: atraso crítico tem prioridade; depois a chamada mais avançada que ele recebeu ou
- * pode receber agora (2ª apta → "2ª Chamada"; recebeu a 1ª e espera o intervalo → "Aguardando 2ª").
+ * Gatilho de entrada automática da etapa, sempre sobre dados que o sistema já avalia:
+ * - due: título a vencer ou vencido há no máximo N dias;
+ * - late: maior atraso do cliente ≥ N dias;
+ * - eligible: apto agora para a Nª chamada da Régua (gatilho em dias, intervalo e ordem das chamadas);
+ * - sent: Nª chamada (ou posterior) já registrada — enviada, entregue, lida ou na fila;
+ * - regularized: cobrado cujos títulos saíram do aberto no VMSet (pagos/baixados).
+ */
+export type PipelineTrigger =
+  | { kind: "due"; maxDaysLate: number }
+  | { kind: "late"; minDays: number }
+  | { kind: "eligible"; call: number }
+  | { kind: "sent"; call: number }
+  | { kind: "regularized" };
+export type PipelineTriggerKind = PipelineTrigger["kind"];
+
+/** Etapa do pipeline. `auto: false` = entrada automática desligada (a coluna fica visível, sem clientes). */
+export type PipelineStageConfig = { id: string; title: string; trigger: PipelineTrigger; auto: boolean; campaignCall: number | null };
+
+export const MAX_PIPELINE_STAGES = 12;
+
+export const TRIGGER_KINDS: { kind: PipelineTriggerKind; label: string }[] = [
+  { kind: "due", label: "Dias em relação ao vencimento" },
+  { kind: "late", label: "Atraso mínimo" },
+  { kind: "eligible", label: "Apto para chamada da Régua" },
+  { kind: "sent", label: "Chamada registrada" },
+  { kind: "regularized", label: "Regularizado após cobrança" },
+];
+
+/** Pipeline padrão: as 8 etapas originais, com os mesmos critérios (classificação idêntica à versão fixa). */
+export function defaultPipelineStages(criticalDays = CRITICAL_DAYS): PipelineStageConfig[] {
+  const trigger: Record<PipelineStageId, PipelineTrigger> = {
+    pre_due: { kind: "due", maxDaysLate: 0 },
+    waiting1: { kind: "late", minDays: 1 },
+    call1: { kind: "eligible", call: 1 },
+    waiting2: { kind: "sent", call: 1 },
+    call2: { kind: "eligible", call: 2 },
+    call2_sent: { kind: "sent", call: 2 },
+    critical: { kind: "late", minDays: criticalDays },
+    paid: { kind: "regularized" },
+  };
+  const campaign: Partial<Record<PipelineStageId, number>> = { call1: 1, call2: 2, critical: 2 };
+  return PIPELINE_STAGES.map((stage) => ({ id: stage.id, title: stage.title, trigger: trigger[stage.id], auto: true, campaignCall: campaign[stage.id] ?? null }));
+}
+
+/** Gatilho em texto curto para o cabeçalho da coluna e o editor. */
+export function pipelineTriggerText(trigger: PipelineTrigger) {
+  switch (trigger.kind) {
+    case "due": return trigger.maxDaysLate <= 0 ? "A vencer ou vence hoje" : `A vencer ou até ${trigger.maxDaysLate} dia(s) de atraso`;
+    case "late": return `Atraso de ${trigger.minDays} dia(s) ou mais`;
+    case "eligible": return `Apto para a ${trigger.call}ª chamada (gatilho e intervalo da Régua)`;
+    case "sent": return `${trigger.call}ª chamada registrada (ou posterior)`;
+    case "regularized": return "Cobrado e título saiu do aberto (pago/baixado)";
+  }
+}
+
+const intIn = (value: unknown, min: number, max: number) => {
+  const number = Math.round(Number(value));
+  return Number.isFinite(number) ? Math.min(max, Math.max(min, number)) : null;
+};
+
+/** Configuração recebida (tela/banco) → etapas válidas, ou o erro para o usuário. Sem entrada válida: erro. */
+export function sanitizePipelineStages(input: unknown, maxCall = MAX_CALLS): { ok: true; stages: PipelineStageConfig[] } | { ok: false; error: string } {
+  if (!Array.isArray(input) || !input.length) return { ok: false, error: "O pipeline precisa de pelo menos uma etapa." };
+  if (input.length > MAX_PIPELINE_STAGES) return { ok: false, error: `Use no máximo ${MAX_PIPELINE_STAGES} etapas.` };
+  const stages: PipelineStageConfig[] = [];
+  const ids = new Set<string>();
+  for (const [index, raw] of input.entries()) {
+    const item = (typeof raw === "object" && raw !== null ? raw : {}) as Record<string, unknown>;
+    const title = typeof item.title === "string" ? item.title.trim().slice(0, 40) : "";
+    if (!title) return { ok: false, error: `Dê um nome para a etapa ${index + 1}.` };
+    let id = typeof item.id === "string" && /^[a-z0-9_-]{1,40}$/i.test(item.id) ? item.id : `etapa-${index + 1}`;
+    while (ids.has(id)) id = `${id}-${index + 1}`;
+    ids.add(id);
+    const rawTrigger = (typeof item.trigger === "object" && item.trigger !== null ? item.trigger : {}) as Record<string, unknown>;
+    let trigger: PipelineTrigger;
+    if (rawTrigger.kind === "due") {
+      const max = intIn(rawTrigger.maxDaysLate, 0, 365);
+      if (max === null) return { ok: false, error: `Informe os dias do gatilho de "${title}".` };
+      trigger = { kind: "due", maxDaysLate: max };
+    } else if (rawTrigger.kind === "late") {
+      const min = intIn(rawTrigger.minDays, 1, 3650);
+      if (min === null) return { ok: false, error: `Informe o atraso mínimo de "${title}".` };
+      trigger = { kind: "late", minDays: min };
+    } else if (rawTrigger.kind === "eligible" || rawTrigger.kind === "sent") {
+      const call = intIn(rawTrigger.call, 1, maxCall);
+      if (call === null) return { ok: false, error: `Escolha a chamada do gatilho de "${title}".` };
+      trigger = { kind: rawTrigger.kind, call };
+    } else if (rawTrigger.kind === "regularized") {
+      if (stages.some((stage) => stage.trigger.kind === "regularized")) return { ok: false, error: "Só uma etapa pode receber os regularizados." };
+      trigger = { kind: "regularized" };
+    } else {
+      return { ok: false, error: `Escolha o gatilho de "${title}".` };
+    }
+    const campaignCall = item.campaignCall === null || item.campaignCall === undefined || item.campaignCall === "" ? null : intIn(item.campaignCall, 1, maxCall);
+    stages.push({ id, title, trigger, auto: item.auto !== false, campaignCall: trigger.kind === "regularized" ? null : campaignCall });
+  }
+  return { ok: true, stages };
+}
+
+const hasCallFrom = (group: CustomerGroup, call: number) =>
+  group.titles.some((title) => Object.keys(title.calls).some((key) => Number(key) >= call && title.calls[Number(key)]));
+
+/** O cliente (títulos em aberto) atende ao gatilho? Regularizado nunca casa aqui: vem dos envios, não do aberto. */
+export function matchesTrigger(group: CustomerGroup, trigger: PipelineTrigger, rules: Map<number, StageRule>, now: Date) {
+  switch (trigger.kind) {
+    case "due": return group.daysLate <= trigger.maxDaysLate;
+    case "late": return group.daysLate >= trigger.minDays;
+    case "sent": return hasCallFrom(group, trigger.call);
+    case "eligible": {
+      const rule = rules.get(trigger.call);
+      return !!rule && group.titles.some((title) => titleEligibility(title, rule, now) === true);
+    }
+    case "regularized": return false;
+  }
+}
+
+/**
+ * Etapa do cliente: das etapas com entrada automática, vale a MAIS À DIREITA cujo gatilho ele atende (o pipeline
+ * avança da esquerda para a direita). null = não se encaixa em nenhuma etapa configurada.
+ */
+export function classifyCustomer(group: CustomerGroup, stages: PipelineStageConfig[], rules: Map<number, StageRule>, now: Date): string | null {
+  for (let index = stages.length - 1; index >= 0; index -= 1) {
+    const stage = stages[index];
+    if (stage.auto && matchesTrigger(group, stage.trigger, rules, now)) return stage.id;
+  }
+  return null;
+}
+
+const rulesMap = (rules: PipelineRules) => new Map<number, StageRule>([[1, rules.call1], [2, rules.call2]]);
+
+/**
+ * Estágio do cliente no pipeline padrão: atraso crítico tem prioridade; depois a chamada mais avançada que ele
+ * recebeu ou pode receber agora (2ª apta → "2ª Chamada"; recebeu a 1ª e espera o intervalo → "Aguardando 2ª").
  */
 export function customerStage(group: CustomerGroup, rules: PipelineRules, now: Date): Exclude<PipelineStageId, "paid"> {
-  if (group.daysLate >= (rules.criticalDays ?? CRITICAL_DAYS)) return "critical";
-  if (group.titles.some((title) => Object.keys(title.calls).some((key) => Number(key) >= 2 && title.calls[Number(key)]))) return "call2_sent";
-  const hadFirst = group.titles.some((title) => title.calls[1] && DELIVERED_LIKE.has(title.calls[1].status));
-  if (hadFirst) return group.titles.some((title) => titleEligibility(title, rules.call2, now) === true) ? "call2" : "waiting2";
-  if (group.titles.some((title) => title.calls[1])) return "waiting2";
-  if (group.titles.some((title) => titleEligibility(title, rules.call1, now) === true)) return "call1";
-  return group.daysLate > 0 ? "waiting1" : "pre_due";
+  return (classifyCustomer(group, defaultPipelineStages(rules.criticalDays), rulesMap(rules), now) ?? "pre_due") as Exclude<PipelineStageId, "paid">;
+}
+
+/** Atalhos da etapa configurada: filtro em /financeiro/inadimplentes conforme o gatilho e a campanha escolhida. */
+export function triggerShortcuts(stage: Pick<PipelineStageConfig, "trigger" | "campaignCall">): { query: string | null; call: number | null } {
+  const { trigger } = stage;
+  const query =
+    trigger.kind === "due" ? `maxDaysLate=${trigger.maxDaysLate}`
+      : trigger.kind === "late" ? `minDaysLate=${trigger.minDays}`
+        : trigger.kind === "eligible" ? (trigger.call === 1 ? "stage=none" : trigger.call === 2 ? "stage=call1" : "stage=call2")
+          : trigger.kind === "sent" ? (trigger.call === 1 ? "stage=call1" : "stage=call2")
+            : null;
+  return { query, call: stage.campaignCall };
 }
 
 export type PipelineCard = {
@@ -113,21 +254,38 @@ function lastCall(group: CustomerGroup) {
   return null;
 }
 
-/** Colunas com quantidade de clientes/títulos, soma em aberto (R$) e os cards (maiores valores primeiro, até `limit`). */
+/** Colunas do pipeline padrão (compatibilidade): mesmo cálculo de buildConfiguredPipeline com as 8 etapas originais. */
 export function buildBillingPipeline(groups: CustomerGroup[], rules: PipelineRules, now: Date, regularized: Regularized[] = [], limit = 30) {
-  const buckets = new Map<PipelineStageId, CustomerGroup[]>(PIPELINE_STAGES.map((stage) => [stage.id, []]));
-  for (const group of groups) buckets.get(customerStage(group, rules, now))!.push(group);
-  return PIPELINE_STAGES.map((stage) => {
-    if (stage.id === "paid") {
-      const cards = [...regularized].sort((a, b) => b.amount - a.amount);
+  return buildConfiguredPipeline(groups, defaultPipelineStages(rules.criticalDays), rulesMap(rules), now, regularized, limit).columns;
+}
+
+export type ConfiguredColumn = PipelineStageConfig & { hint: string; customers: number; titles: number; amount: number; cards: PipelineCard[] };
+
+/**
+ * Colunas das etapas configuradas, na ordem (esquerda → direita), com quantidade de clientes/títulos, soma em aberto
+ * (R$) e os cards (maiores valores primeiro, até `limit`). `unassigned` = clientes que não casaram com nenhuma etapa.
+ */
+export function buildConfiguredPipeline(groups: CustomerGroup[], stages: PipelineStageConfig[], rules: Map<number, StageRule>, now: Date, regularized: Regularized[] = [], limit = 30) {
+  const buckets = new Map<string, CustomerGroup[]>(stages.map((stage) => [stage.id, []]));
+  let unassigned = 0;
+  for (const group of groups) {
+    const id = classifyCustomer(group, stages, rules, now);
+    if (id) buckets.get(id)!.push(group);
+    else unassigned += 1;
+  }
+  const columns = stages.map((stage): ConfiguredColumn => {
+    const hint = pipelineTriggerText(stage.trigger);
+    if (stage.trigger.kind === "regularized") {
+      const cards = stage.auto ? [...regularized].sort((a, b) => b.amount - a.amount) : [];
       return {
-        ...stage, customers: cards.length, titles: cards.reduce((sum, item) => sum + item.titles, 0), amount: round2(cards.reduce((sum, item) => sum + item.amount, 0)),
+        ...stage, hint, customers: cards.length, titles: cards.reduce((sum, item) => sum + item.titles, 0), amount: round2(cards.reduce((sum, item) => sum + item.amount, 0)),
         cards: cards.slice(0, limit).map((item): PipelineCard => ({ cpf: item.cpf, name: item.name, store: item.store, amount: item.amount, titles: item.titles, daysLate: 0, oldestDue: null, phoneValid: true, callStatus: `${item.callNumber}ª chamada · regularizado` })),
       };
     }
     const list = [...buckets.get(stage.id)!].sort((a, b) => b.amount - a.amount);
     return {
       ...stage,
+      hint,
       customers: list.length,
       titles: list.reduce((sum, group) => sum + group.titles.length, 0),
       amount: round2(list.reduce((sum, group) => sum + group.amount, 0)),
@@ -137,6 +295,7 @@ export function buildBillingPipeline(groups: CustomerGroup[], rules: PipelineRul
       })),
     };
   });
+  return { columns, unassigned };
 }
 
 export type DispatchRecord = { cpf: string; customerName: string; storeCode: string | null; storeName: string | null; titleIds: string[]; amount: number; callNumber: number; status: string; sentAt: string | null };

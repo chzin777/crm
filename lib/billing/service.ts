@@ -1,7 +1,8 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
-import { buildBillingPipeline, CRITICAL_DAYS, regularizedFromDispatches, stageIndicators } from "@/lib/billing/pipeline";
+import { buildConfiguredPipeline, CRITICAL_DAYS, defaultPipelineStages, regularizedFromDispatches, sanitizePipelineStages, stageIndicators, type PipelineStageConfig } from "@/lib/billing/pipeline";
 import { prisma } from "@/lib/prisma";
+import type { Prisma } from "@/generated/prisma/client";
 import { brDay } from "@/lib/br-time";
 import { storeNameForErpCode } from "@/lib/stores";
 import { listTemplates, sendTemplate, type WhatsAppTemplate } from "@/lib/meta-whatsapp";
@@ -127,10 +128,12 @@ export async function billingPipeline(filters: BillingFilters) {
     new Set(receivables.map((item) => item.id)),
     filters.stores ?? [],
   );
-  const columns = buildBillingPipeline(groups, { call1: ruleOf(1), call2: ruleOf(2) }, now, regularized);
+  const pipelineStages = await getPipelineStages();
+  const rules = new Map(stages.map((stage) => [stage.callNumber, ruleOf(stage.callNumber)] as const));
+  const { columns, unassigned } = buildConfiguredPipeline(groups, pipelineStages, rules, now, regularized);
   const stores = [...new Map(receivables.filter((item) => item.storeCode).map((item) => [item.storeCode.replace(/^0+(?=\d)/, ""), item.store])).entries()]
     .map(([code, name]) => ({ code, name })).sort((a, b) => Number(a.code) - Number(b.code));
-  return { stages, indicators, columns, criticalDays: CRITICAL_DAYS, stores };
+  return { stages, indicators, columns, unassigned, criticalDays: CRITICAL_DAYS, stores };
 }
 
 // ---------------------------------------------------------------- régua
@@ -510,4 +513,28 @@ export async function applyBillingDispatchStatus(event: StatusEvent) {
     },
   });
   if (updated.count && next === "failed") await releaseLocks([row.id]);
+}
+
+// ---------------------------------------------------------------- etapas do pipeline
+
+const PIPELINE_KEY = "billing.pipeline.stages";
+
+/** Etapas do pipeline de cobrança salvas (CrmWorkspaceData); sem configuração válida, as 8 etapas padrão. */
+export async function getPipelineStages(): Promise<PipelineStageConfig[]> {
+  const row = await prisma.crmWorkspaceData.findUnique({ where: { key: PIPELINE_KEY }, select: { value: true } });
+  const parsed = row ? sanitizePipelineStages((row.value as { stages?: unknown } | null)?.stages, MAX_CALLS) : null;
+  return parsed?.ok ? parsed.stages : defaultPipelineStages(CRITICAL_DAYS);
+}
+
+/** Salva nome, ordem, gatilho e entrada automática das etapas (null = volta ao padrão). */
+export async function savePipelineStages(input: unknown, userId: string) {
+  if (input === null) {
+    await prisma.crmWorkspaceData.deleteMany({ where: { key: PIPELINE_KEY } });
+    return getPipelineStages();
+  }
+  const parsed = sanitizePipelineStages(input, MAX_CALLS);
+  if (!parsed.ok) throw new BillingError(parsed.error);
+  const value = { stages: parsed.stages, updatedById: userId, updatedAt: new Date().toISOString() } as unknown as Prisma.InputJsonValue;
+  await prisma.crmWorkspaceData.upsert({ where: { key: PIPELINE_KEY }, create: { key: PIPELINE_KEY, value }, update: { value } });
+  return parsed.stages;
 }

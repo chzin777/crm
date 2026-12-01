@@ -2,7 +2,8 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { groupCustomers, titleEligibility, type BillingFilters, type CallLookup, type CallRecord, type Receivable, type StageRule } from "@/lib/billing/rules";
 import {
-  buildBillingPipeline, buildTimeline, customerStage, regularizedFromDispatches, stageIndicators, stageShortcuts, timelineWarnings, triggerLabel, type DispatchRecord,
+  buildBillingPipeline, buildConfiguredPipeline, buildTimeline, customerStage, defaultPipelineStages, regularizedFromDispatches, sanitizePipelineStages, stageIndicators, stageShortcuts,
+  timelineWarnings, triggerLabel, triggerShortcuts, type DispatchRecord, type PipelineStageConfig,
 } from "@/lib/billing/pipeline";
 import { filtersFromQuery, defaultFilters } from "@/components/financeiro/shared";
 
@@ -191,5 +192,56 @@ describe("pipeline de cobrança: estágios, contagens e R$", () => {
     const page = readFileSync("app/financeiro/regua/page.tsx", "utf8");
     expect(page).toContain("w-[min(272px,82vw)] shrink-0 snap-start");
     expect(page).toContain("/api/financeiro/regua/pipeline");
+  });
+});
+
+describe("pipeline editável: etapas e gatilhos de entrada automática", () => {
+  const ruleMap = new Map<number, StageRule>([[1, call1], [2, call2]]);
+  const groups = () => {
+    const pre = title({ cpf: "p", due: "2026-12-05", amount: 50 });
+    const late10 = title({ cpf: "l", due: "2026-11-20", amount: 100 });
+    const late90 = title({ cpf: "c", due: "2026-09-01", amount: 900 });
+    const got1 = title({ cpf: "s", due: "2026-11-25", amount: 70 });
+    return groupCustomers([pre, late10, late90, got1], filters(), TODAY, lookup({ [`${got1.id}:1`]: sent(1) }));
+  };
+
+  it("padrão: classificação igual à do pipeline fixo e contagens/R$ por coluna", () => {
+    const { columns, unassigned } = buildConfiguredPipeline(groups(), defaultPipelineStages(60), ruleMap, NOW);
+    expect(unassigned).toBe(0);
+    expect(columns.map((column) => [column.id, column.customers])).toEqual([["pre_due", 1], ["waiting1", 0], ["call1", 1], ["waiting2", 1], ["call2", 0], ["call2_sent", 0], ["critical", 1], ["paid", 0]]);
+    expect(columns.find((column) => column.id === "critical")).toMatchObject({ amount: 900, hint: "Atraso de 60 dia(s) ou mais" });
+  });
+
+  it("renomear, nova etapa no meio, gatilho próprio e etapa desligada", () => {
+    const stages: PipelineStageConfig[] = [
+      { id: "a", title: "A vencer", trigger: { kind: "due", maxDaysLate: 0 }, auto: true, campaignCall: null },
+      { id: "b", title: "Atrasados", trigger: { kind: "late", minDays: 1 }, auto: true, campaignCall: 1 },
+      { id: "x", title: "Atraso 30+", trigger: { kind: "late", minDays: 30 }, auto: true, campaignCall: 2 },
+      { id: "d", title: "Já cobrados", trigger: { kind: "sent", call: 1 }, auto: false, campaignCall: null },
+    ];
+    const { columns, unassigned } = buildConfiguredPipeline(groups(), stages, ruleMap, NOW);
+    expect(columns.map((column) => [column.title, column.customers])).toEqual([["A vencer", 1], ["Atrasados", 2], ["Atraso 30+", 1], ["Já cobrados", 0]]);
+    expect(unassigned).toBe(0);
+    expect(triggerShortcuts(stages[2])).toEqual({ query: "minDaysLate=30", call: 2 });
+  });
+
+  it("remover etapa reclassifica pelos gatilhos restantes e avisa quem ficou de fora", () => {
+    const stages: PipelineStageConfig[] = [{ id: "c", title: "Crítico", trigger: { kind: "late", minDays: 60 }, auto: true, campaignCall: 2 }];
+    const { columns, unassigned } = buildConfiguredPipeline(groups(), stages, ruleMap, NOW);
+    expect(columns[0].customers).toBe(1);
+    expect(unassigned).toBe(3);
+  });
+
+  it("validação da configuração", () => {
+    expect(sanitizePipelineStages([])).toEqual({ ok: false, error: "O pipeline precisa de pelo menos uma etapa." });
+    expect(sanitizePipelineStages([{ title: " ", trigger: { kind: "late", minDays: 1 } }])).toMatchObject({ ok: false });
+    expect(sanitizePipelineStages([{ title: "R1", trigger: { kind: "regularized" } }, { title: "R2", trigger: { kind: "regularized" } }])).toMatchObject({ ok: false, error: "Só uma etapa pode receber os regularizados." });
+    const ok = sanitizePipelineStages([{ id: "a", title: "Apto 3ª", trigger: { kind: "eligible", call: 9 }, auto: true }, { id: "a", title: "Dup", trigger: { kind: "late", minDays: 0 } }], 3);
+    expect(ok).toMatchObject({ ok: true });
+    if (ok.ok) {
+      expect(ok.stages[0].trigger).toEqual({ kind: "eligible", call: 3 });
+      expect(ok.stages[1].id).not.toBe("a");
+      expect(ok.stages[1].trigger).toEqual({ kind: "late", minDays: 1 });
+    }
   });
 });
