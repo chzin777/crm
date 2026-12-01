@@ -52,6 +52,9 @@ function ChatWorkspace() {
   const [nextCursor, setNextCursor] = useState<number | null>(null);
   const [loadingList, setLoadingList] = useState(true);
   const [listError, setListError] = useState(false);
+  // Termo da última resposta da lista: diferente do digitado = busca pendente (debounce ou servidor).
+  const [searchedTerm, setSearchedTerm] = useState("");
+  const listAbort = useRef<AbortController | null>(null);
   const [detail, setDetail] = useState<ConversationDetail | null>(null);
   const [showDetails, setShowDetails] = useState(false);
   const [alertsOn, setAlertsOn] = useState(false);
@@ -195,6 +198,13 @@ function ChatWorkspace() {
 
   const loadList = useCallback(async (cursor = 0) => {
     const requestId = ++listRequest.current;
+    // Nova consulta da 1ª página cancela a anterior: resposta de termo antigo nunca chega à tela.
+    let signal: AbortSignal | undefined;
+    if (!cursor) {
+      listAbort.current?.abort();
+      listAbort.current = new AbortController();
+      signal = listAbort.current.signal;
+    }
     try {
       const params = new URLSearchParams({ tab });
       if (debouncedSearch) params.set("search", debouncedSearch);
@@ -203,7 +213,7 @@ function ChatWorkspace() {
       // Na aba "Minhas" a própria aba já filtra pelo atendente logado.
       if (assigneeId && tab !== "mine") params.set("assigneeId", assigneeId);
       if (cursor) params.set("cursor", String(cursor));
-      const response = await fetch(`/api/chat/conversations?${params}`, { cache: "no-store" });
+      const response = await fetch(`/api/chat/conversations?${params}`, { cache: "no-store", signal });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const data = (await response.json()) as { items: ConversationItem[]; nextCursor: number | null; counts: ChatCounts };
       if (requestId !== listRequest.current) return;
@@ -215,9 +225,14 @@ function ChatWorkspace() {
       setCounts(data.counts);
       setNextCursor(data.nextCursor);
       setListError(false);
+      setSearchedTerm(debouncedSearch);
     } catch (error) {
+      if ((error as { name?: string })?.name === "AbortError") return;
       console.error("[chat] falha ao carregar conversas:", error);
-      if (requestId === listRequest.current) setListError(true);
+      if (requestId === listRequest.current) {
+        setListError(true);
+        setSearchedTerm(debouncedSearch);
+      }
     } finally {
       if (requestId === listRequest.current) setLoadingList(false);
     }
@@ -578,6 +593,8 @@ function ChatWorkspace() {
             attendants={attendants}
             silentTriage={silentTriage}
             loading={loadingList}
+            searching={!loadingList && search.trim() !== searchedTerm}
+            onRetry={() => void loadList()}
             error={listError}
             selectedId={selectedId}
             onSelect={select}

@@ -1,7 +1,7 @@
 "use client";
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { prefetchMessages } from "@/lib/chat/message-cache";
-import { AlertCircle, CalendarClock, Check, CheckCheck, ChevronDown, Clock, Crown, Hourglass, Megaphone, Timer, MessageSquare, Mic, Search, SearchX, ShieldCheck, ShoppingBag, SlidersHorizontal, Smile, Trash2, X } from "lucide-react";
+import { AlertCircle, CalendarClock, Check, CheckCheck, ChevronDown, Clock, Crown, Hourglass, Loader2, Megaphone, Timer, MessageSquare, Mic, RotateCw, Search, SearchX, ShieldCheck, ShoppingBag, SlidersHorizontal, Smile, Trash2, X } from "lucide-react";
 import { FloatingMenu } from "@/components/chat/FloatingMenu";
 import { AttendantFilter, type Attendant } from "@/components/chat/AttendantFilter";
 import { displayName, initials, relativeTime, waitingLabel } from "@/lib/chat/format";
@@ -152,10 +152,12 @@ const PODIUM: Record<number, { card: string; badge: string; title: string }> = {
   3: { card: "border-[#F7915E]/70 bg-[#F7915E]/[0.06] hover:bg-[#F7915E]/10 dark:bg-[#F7915E]/[0.06]", badge: "bg-[#F7915E]/20 text-[#9a3d12] dark:text-[#F7915E]", title: "Terceiro da fila" },
 };
 
-function ListSkeleton() {
+function ListSkeleton({ label, rows }: { label?: string; rows?: number }) {
   return (
-    <div role="status" aria-label="Carregando conversas" className="animate-pulse">
-      {SKELETON_ROWS.map((row) => (
+    <div role="status" aria-label={label ?? "Carregando conversas"}>
+      {label && <p className="flex items-center gap-1.5 px-5 pb-1 pt-2 text-xs font-medium text-slate-500 dark:text-slate-400"><Loader2 aria-hidden className="h-3.5 w-3.5 animate-spin" />{label}</p>}
+      <div className="animate-pulse">
+      {SKELETON_ROWS.slice(0, rows ?? SKELETON_ROWS.length).map((row) => (
         <div key={row} className="mx-2 my-0.5 flex h-[72px] items-center gap-3 px-3 py-2.5">
           <div className="h-10 w-10 shrink-0 rounded-full bg-slate-200 dark:bg-slate-800" />
           <div className="min-w-0 flex-1 space-y-2">
@@ -167,6 +169,7 @@ function ListSkeleton() {
           </div>
         </div>
       ))}
+      </div>
     </div>
   );
 }
@@ -189,6 +192,9 @@ type Props = {
   /** IA em Modo Triagem Silenciosa (filtra robôs/ruídos pós-campanha, respostas automáticas desligadas). */
   silentTriage?: boolean;
   loading: boolean;
+  /** Termo digitado ainda sem resposta (debounce ou servidor). */
+  searching?: boolean;
+  onRetry?: () => void;
   error: boolean;
   selectedId: string | null;
   onSelect: (id: string) => void;
@@ -232,7 +238,18 @@ function FilterSelect({ label, value, placeholder, options, onChange }: FilterSe
   );
 }
 
-export function ConversationList({ items, counts, tab, onTab, search, onSearch, queueId, onQueue, priority, onPriority, queues, assigneeId, onAssignee, attendants, silentTriage, loading, error, selectedId, onSelect, onDelete, onContextMenu, onEndReached, actions }: Props) {
+export function ConversationList({ items, counts, tab, onTab, search, onSearch, queueId, onQueue, priority, onPriority, queues, assigneeId, onAssignee, attendants, silentTriage, loading, searching = false, onRetry, error, selectedId, onSelect, onDelete, onContextMenu, onEndReached, actions }: Props) {
+  // Lista só troca para "Buscando..." se a busca demorar: resposta rápida não pisca carregamento.
+  const [slowSearch, setSlowSearch] = useState(false);
+  useEffect(() => {
+    if (!searching) return;
+    const timer = setTimeout(() => setSlowSearch(true), 450);
+    return () => {
+      clearTimeout(timer);
+      setSlowSearch(false);
+    };
+  }, [searching]);
+  const showSearching = searching && slowSearch;
   const handleScroll = (event: React.UIEvent<HTMLDivElement>) => {
     const list = event.currentTarget;
     if (list.scrollTop + list.clientHeight >= list.scrollHeight - 200) onEndReached();
@@ -294,15 +311,25 @@ export function ConversationList({ items, counts, tab, onTab, search, onSearch, 
         </div>
         <div className="flex items-center gap-2">
           <div className="relative min-w-0 flex-1">
-            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            {searching ? (
+              <Loader2 aria-hidden className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 animate-spin text-[#002187] dark:text-[#C4D600]" />
+            ) : (
+              <Search aria-hidden className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+            )}
             <input
               type="text"
               value={search}
               onChange={(event) => onSearch(event.target.value)}
               placeholder="Buscar conversa..."
               aria-label="Buscar conversa"
-              className="h-9 w-full rounded-lg border border-slate-200/60 bg-slate-100/60 px-3 pl-9 text-sm outline-none transition-all focus:border-[#002187] focus:ring-1 focus:ring-[#002187]/30 dark:border-slate-700/60 dark:bg-slate-800/80! dark:text-white dark:focus:border-[#C4D600] dark:focus:ring-[#C4D600]/30"
+              aria-busy={searching}
+              className="h-9 w-full rounded-lg border border-slate-200/60 bg-slate-100/60 pl-9 pr-8 text-sm outline-none transition-all focus:border-[#002187] focus:ring-1 focus:ring-[#002187]/30 dark:border-slate-700/60 dark:bg-slate-800/80! dark:text-white dark:focus:border-[#C4D600] dark:focus:ring-[#C4D600]/30"
             />
+            {search && (
+              <button type="button" onClick={() => onSearch("")} title="Limpar busca" aria-label="Limpar busca" className="absolute right-1.5 top-1/2 flex h-6 w-6 -translate-y-1/2 cursor-pointer items-center justify-center rounded-md text-slate-400 transition-colors hover:bg-slate-200/70 hover:text-slate-600 dark:hover:bg-white/10 dark:hover:text-slate-200">
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
           </div>
           <button
             type="button"
@@ -385,6 +412,14 @@ export function ConversationList({ items, counts, tab, onTab, search, onSearch, 
       <div className="min-h-0 flex-1 overflow-y-auto py-1" onScroll={handleScroll}>
         {loading ? (
           <ListSkeleton />
+        ) : searching && (showSearching || items.length === 0) ? (
+          <ListSkeleton label="Buscando conversas..." rows={4} />
+        ) : error && (search.trim() || items.length === 0) ? (
+          <div role="alert" className="flex h-48 flex-col items-center justify-center gap-2 px-6 text-center text-slate-500 dark:text-slate-400">
+            <AlertCircle className="h-8 w-8 text-red-400 opacity-70" />
+            <p className="text-sm">{search.trim() ? "Não foi possível buscar as conversas" : "Não foi possível carregar as conversas"}</p>
+            {onRetry && <button type="button" onClick={onRetry} className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium text-[#002187] transition-colors hover:bg-slate-100 dark:text-[#C4D600] dark:hover:bg-white/5"><RotateCw className="h-3.5 w-3.5" />Tentar novamente</button>}
+          </div>
         ) : items.length === 0 ? (
           search.trim() && !error ? (
             <div className="flex h-48 flex-col items-center justify-center gap-2 px-6 text-center text-slate-500 dark:text-slate-400">
