@@ -9,16 +9,16 @@ export type FlowTemplate = { id: string; name: string; description: string; grap
 
 /**
  * Pesquisas oficiais de NPS pós-compra (vendas faturadas no VMSet): saem só por modelo aprovado da Meta, uma de cada
- * tipo por pedido. 20 minutos depois avalia o atendimento; 30 dias depois, o produto e a adaptação.
+ * tipo por pedido. 30 minutos depois avalia o atendimento; 30 dias depois, o produto e a adaptação.
  */
 export const NPS_FLOWS: FlowTemplate[] = [
   {
     id: "nps-atendimento-20min",
-    name: "NPS Atendimento (20 minutos após a compra)",
-    description: "Venda faturada no VMSet: 20 minutos depois pede nota de 0 a 10 para o atendimento na loja (modelo da Meta).",
+    name: "NPS Atendimento (30 minutos após a compra)",
+    description: "Venda faturada no VMSet: 30 minutos depois pede nota de 0 a 10 para o atendimento na loja (modelo da Meta).",
     graph: {
       nodes: [
-        node("t", "trigger_erp_after_sale", 0, 0, { amount: 20, unit: "minutes", businessHours: false }),
+        node("t", "trigger_erp_after_sale", 0, 0, { amount: 30, unit: "minutes", businessHours: false }),
         node("n", "send_nps", 0, 160, { surveyType: "ATENDIMENTO", template: null }),
       ],
       edges: [edge("t", "n")],

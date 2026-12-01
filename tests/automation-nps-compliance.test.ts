@@ -14,9 +14,9 @@ const withTemplate = (graph: FlowGraph, surveyType: "ATENDIMENTO" | "PRODUTO_ADA
 });
 
 describe("automações de NPS pós-compra", () => {
-  it("20 minutos e 30 dias depois da venda faturada no VMSet", () => {
+  it("30 minutos e 30 dias depois da venda faturada no VMSet", () => {
     const [atendimento, produto] = NPS_FLOWS;
-    expect(atendimento.graph.nodes[0]).toMatchObject({ type: "trigger_erp_after_sale", data: { config: { amount: 20, unit: "minutes" } } });
+    expect(atendimento.graph.nodes[0]).toMatchObject({ type: "trigger_erp_after_sale", data: { config: { amount: 30, unit: "minutes" } } });
     expect(atendimento.graph.nodes[1].data.config.surveyType).toBe("ATENDIMENTO");
     expect(produto.graph.nodes[0]).toMatchObject({ type: "trigger_erp_after_sale", data: { config: { amount: 30, unit: "days" } } });
     expect(produto.graph.nodes[1].data.config.surveyType).toBe("PRODUTO_ADAPTACAO");

@@ -132,28 +132,33 @@ export function consolidateByCustomer(answers: NpsAnswer[]): CustomerNps[] {
 // ---------------------------------------------------------------- Modelo oficial (Meta) da pesquisa
 
 /**
- * Modelos oficiais prontos (fora da janela de 24 h), um por pesquisa, sem travessões ou hífens: {{1}} = primeiro nome.
- * O cliente responde digitando o número de 0 a 10.
+ * Modelos oficiais prontos (fora da janela de 24 h), um por pesquisa, sem travessões ou hífens: {{1}} = primeiro nome
+ * (no meio da frase, nunca nas pontas). O cliente responde digitando o número de 0 a 10.
+ * Enviados à Meta em 01/12/2026 (Utilidade, pt_BR): nps_30min_atendimento e nps_30dias_experiencia.
  */
 export const NPS_TEMPLATES: Record<NpsSurveyType, { name: string; language: string; category: "UTILITY"; body: string; footer: string; examples: string[] }> = {
   ATENDIMENTO: {
-    name: "nps_atendimento_0_10",
+    name: "nps_30min_atendimento",
     language: "pt_BR",
     category: "UTILITY",
-    body: "Olá, {{1}}! 😊 Obrigado por escolher a Óticas Brasil. Queremos muito saber como foi o seu atendimento hoje! De 0 a 10 (sendo 0 a 6 baixa, 7 e 8 boa e 9 e 10 excelente), qual nota você dá para nossa equipe? É só responder com o número!",
+    body: "Olá, {{1}}! Aqui é da Óticas Brasil. Obrigado pela sua visita hoje. Como foi o seu atendimento? Responda com uma nota de 0 a 10, em que 0 é muito insatisfeito e 10 é muito satisfeito. É só enviar o número nesta conversa.",
     footer: "Sua opinião nos ajuda a melhorar",
     examples: ["Maria"],
   },
   PRODUTO_ADAPTACAO: {
-    name: "nps_produto_adaptacao_0_10",
+    name: "nps_30dias_experiencia",
     language: "pt_BR",
     category: "UTILITY",
-    body: "Olá, {{1}}! 😊 Já faz 30 dias desde a sua compra na Óticas Brasil e queremos saber como você está se adaptando aos seus óculos! De 0 a 10 (sendo 0 a 6 baixa, 7 e 8 boa e 9 e 10 excelente), que nota você dá para o seu produto e conforto visual? Responda com o número!",
+    body: "Olá, {{1}}! Aqui é da Óticas Brasil. Já faz 30 dias da sua compra e queremos saber como está a sua experiência com os óculos, do conforto à adaptação das lentes. De 0 a 10, qual nota você dá? Considere 0 para muito insatisfeito e 10 para muito satisfeito. É só responder com o número.",
     footer: "Sua opinião nos ajuda a melhorar",
-    examples: ["Maria"],
+    examples: ["Ana"],
   },
 };
-export const npsTemplatePreset = (name: string | null | undefined) => NPS_SURVEY_TYPES.find((type) => NPS_TEMPLATES[type].name === name) ?? null;
+
+/** Modelos de NPS da versão anterior (seguem aprovados e válidos para quem ainda os usa). */
+export const NPS_LEGACY_TEMPLATES: Record<string, NpsSurveyType> = { nps_atendimento_0_10: "ATENDIMENTO", nps_produto_adaptacao_0_10: "PRODUTO_ADAPTACAO" };
+export const npsTemplatePreset = (name: string | null | undefined) =>
+  NPS_SURVEY_TYPES.find((type) => NPS_TEMPLATES[type].name === name) ?? (name ? NPS_LEGACY_TEMPLATES[name] ?? null : null);
 
 // ---------------------------------------------------------------- Lista interativa (dentro da janela de 24 h)
 

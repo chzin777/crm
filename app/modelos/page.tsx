@@ -261,7 +261,7 @@ export default function ModelosPage() {
     setIsCreateOpen(true);
   }, []);
 
-  // /modelos?preset=nps_atendimento_0_10 (link do alerta em /automacoes) abre o modelo pronto; o nome antigo abre o de atendimento.
+  // /modelos?preset=nps_30min_atendimento (link do alerta em /automacoes) abre o modelo pronto; nomes antigos abrem o da mesma pesquisa.
   useEffect(() => {
     const preset = new URLSearchParams(window.location.search).get("preset");
     const surveyType = preset === NPS_TEMPLATE.name ? "ATENDIMENTO" : npsTemplatePreset(preset);

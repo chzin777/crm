@@ -168,11 +168,16 @@ describe("NPS híbrido: lista interativa na janela de 24 h, modelo oficial fora 
     expect(npsDeliveryMode({ windowOpen: false, hasTemplate: true })).toBe("template");
     expect(npsDeliveryMode({ windowOpen: false, hasTemplate: false })).toBeNull();
     for (const template of Object.values(NPS_TEMPLATES)) {
-      expect(template.body.startsWith("Olá, {{1}}! 😊")).toBe(true);
-      expect(template.body).toContain("0 a 6 baixa, 7 e 8 boa e 9 e 10 excelente");
+      // Regras da Meta: variável no meio (nunca nas pontas), exemplo para cada variável, sem travessões/hífens.
+      expect(template.body.startsWith("Olá, {{1}}!")).toBe(true);
+      expect(template.body.trim().endsWith("}}")).toBe(false);
+      expect(template.examples).toHaveLength((template.body.match(/\{\{\d+\}\}/g) ?? []).length);
+      expect(template.body).toContain("0 a 10");
       expect(template.body).not.toMatch(/[–—-]/);
       expect(template.name).toMatch(/^[a-z0-9_]+$/);
     }
+    expect(NPS_TEMPLATES.ATENDIMENTO.name).toBe("nps_30min_atendimento");
+    expect(NPS_TEMPLATES.PRODUTO_ADAPTACAO.name).toBe("nps_30dias_experiencia");
     expect(NPS_TEMPLATES.PRODUTO_ADAPTACAO.body).toContain("30 dias");
   });
 
