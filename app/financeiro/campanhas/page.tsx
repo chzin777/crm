@@ -339,11 +339,17 @@ function NewCampaignDialog({ onClose, onCreated, initialCall, initialSearch }: {
                         <span className="mt-0.5 block break-words text-[11px] text-slate-500 dark:text-slate-400">
                           {info ? `Atraso mín. ${info.daysOverdue} dia(s)${number > 1 ? ` · ${info.minIntervalDays} dia(s) após a ${number - 1}ª` : ""} · ${info.templateName ? `modelo ${info.templateName}` : "sem modelo na régua"}` : "Carregando a régua..."}
                         </span>
+                        {info && !info.isActive && <span className="mt-1 inline-block rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600 dark:bg-white/10 dark:text-slate-300">Inativa na régua · não envia</span>}
                       </span>
                     </button>
                   );
                 })}
               </div>
+              {stages.find((item) => item.callNumber === callNumber)?.isActive === false && (
+                <p role="status" className="rounded-lg border border-[#F7915E]/40 bg-[#F7915E]/10 p-2.5 text-xs text-[#9a3d12] dark:text-[#F7915E]">
+                  Esta chamada está inativa na Régua de Cobrança: você pode montar e conferir a campanha, mas o envio só é liberado depois de ativar a etapa.
+                </p>
+              )}
               {callNumber > 1 && (
                 <label className="flex min-w-0 cursor-pointer items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 p-2.5 text-xs text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-100">
                   <input type="checkbox" className="mt-0.5 h-4 w-4 shrink-0 cursor-pointer accent-[#F7915E]" checked={allowSkip} onChange={(event) => setAllowSkip(event.target.checked)} />

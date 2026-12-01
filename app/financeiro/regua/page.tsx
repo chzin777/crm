@@ -3,8 +3,9 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  ArrowRight, Check, ChevronDown, ChevronRight, Info, Loader2, MessageCircle, PhoneOff, Phone, Plus, RefreshCw, RotateCcw, Save, Search, Send,
+  ArrowRight, Check, Info, Loader2, MessageCircle, PhoneOff, Phone, Plus, RefreshCw, RotateCcw, Save, Search, Send,
   ArrowDown, ArrowUp, Settings2, Trash2, TriangleAlert, Users, Zap, ZapOff,
+  Ban, ChevronUp, Flag, Minus, Pencil, Route, ShieldCheck,
 } from "lucide-react";
 import { useToast } from "@/components/ToastProvider";
 import { usePermissions } from "@/hooks/usePermissions";
@@ -48,8 +49,6 @@ const sameStage = (left: Stage, right: Stage) =>
   left.variables.length === right.variables.length && left.variables.every((value, index) => value === right.variables[index]);
 const effectiveDayOf = (timeline: Timeline, callNumber: number, fallback: number) =>
   timeline.find((mark) => mark.kind === "call" && mark.stage.callNumber === callNumber)?.day ?? fallback;
-const conditionText = (stage: Stage) =>
-  stage.callNumber === 1 ? "Título em aberto · WhatsApp válido · ainda sem esta chamada" : `Título em aberto · WhatsApp válido · ${stage.callNumber - 1}ª entregue e intervalo cumprido`;
 
 export default function ReguaPage() {
   const toast = useToast();
@@ -201,7 +200,7 @@ export default function ReguaPage() {
             {hasUnsavedChanges ? `${changedStages.length} alteração(ões) não salva(s)` : "Tudo salvo"}
           </span>
         )}
-        {canEdit && hasUnsavedChanges && (
+        {canEdit && hasUnsavedChanges && activeTab !== "regua" && (
           <>
             <button type="button" className={ghostButton} disabled={saving} onClick={discard}><RotateCcw className="h-3.5 w-3.5" />Descartar</button>
             <button type="button" className={primaryButton} disabled={saving} onClick={() => void saveAll()}>
@@ -247,7 +246,7 @@ export default function ReguaPage() {
         </section>
       )}
 
-      {activeTab !== "timeline" && warnings.map((warning) => (
+      {activeTab === "chamadas" && warnings.map((warning) => (
         <p key={warning} role="status" className="flex items-start gap-2 rounded-lg border border-[#F7915E]/40 bg-[#F7915E]/10 px-3 py-2 text-xs text-[#9a3d12] dark:text-[#F7915E]"><TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />{warning}</p>
       ))}
 
@@ -257,26 +256,31 @@ export default function ReguaPage() {
             <div className="flex justify-center py-16"><LoadingSpinner label="Carregando régua" /></div>
           ) : (
             <>
-              <RulerTrack
+              <ReguaGuide />
+              <ReguaFlow
                 timeline={timeline}
-                selected={expanded}
-                canAdd={canEdit && !saving && stages.length < MAX_CALLS}
-                onSelect={(callNumber) => setExpanded((current) => (current === callNumber ? null : callNumber))}
-                onAdd={addStage}
-              />
-              <RuleTable
                 stages={stages}
-                timeline={timeline}
                 savedStages={savedStages ?? []}
-                expanded={expanded}
+                templates={templates}
+                templatesLoaded={templatesLoaded}
+                warnings={warnings}
+                editing={expanded}
                 canEdit={editable}
-                canAdd={canEdit && !saving && stages.length < MAX_CALLS}
-                onToggleExpand={(callNumber) => setExpanded((current) => (current === callNumber ? null : callNumber))}
+                onEdit={setExpanded}
                 onChange={update}
                 onAdd={addStage}
                 onRemove={(stage) => void removeStage(stage)}
                 onOpenCall={(callNumber) => { setSelectedCall(callNumber); setActiveTab("chamadas"); }}
               />
+              {canEdit && hasUnsavedChanges && (
+                <div role="status" className="sticky bottom-3 z-20 flex min-w-0 flex-col gap-2 rounded-2xl border border-[#F7915E]/40 bg-white p-3 shadow-lg sm:flex-row sm:items-center sm:justify-between dark:bg-[#0a1d52]">
+                  <p className="flex min-w-0 items-center gap-2 text-xs font-semibold text-[#9a3d12] dark:text-[#F7915E]"><TriangleAlert className="h-4 w-4 shrink-0" />{changedStages.length === 1 ? "1 etapa com alteração não salva" : `${changedStages.length} etapas com alterações não salvas`}</p>
+                  <div className="grid grid-cols-2 gap-2 sm:flex">
+                    <button type="button" className={ghostButton} disabled={saving} onClick={discard}><RotateCcw className="h-3.5 w-3.5" />Descartar</button>
+                    <button type="button" className={primaryButton} disabled={saving} onClick={() => void saveAll()}>{saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}Salvar</button>
+                  </div>
+                </div>
+              )}
             </>
           )}
         </section>
@@ -362,173 +366,244 @@ export default function ReguaPage() {
 /* Aba Régua                                                           */
 /* ------------------------------------------------------------------ */
 
-function RulerTrack({ timeline, selected, canAdd, onSelect, onAdd }: {
-  timeline: Timeline; selected: number | null; canAdd: boolean; onSelect: (callNumber: number) => void; onAdd: () => void;
-}) {
+/** Explica em 3 frases o que a régua é, faz e não faz (para quem nunca viu a tela). */
+function ReguaGuide() {
+  const items = [
+    { icon: Route, title: "O que é", text: "A sequência de mensagens de cobrança pelo WhatsApp: do lembrete antes do vencimento às chamadas de quem está em atraso." },
+    { icon: Zap, title: "O que faz", text: "Define quando cada título fica apto para cada chamada e qual mensagem aprovada é usada. Só etapas ativas podem ser enviadas." },
+    { icon: Ban, title: "O que não faz", text: "Não envia sozinha: o envio sai quando você cria uma Campanha de Cobrança. Nunca repete a mesma chamada no mesmo título nem envia para número inválido ou descadastrado." },
+  ];
   return (
-    <section aria-label="Régua de cobrança" className={`${cardClass} min-w-0 space-y-3`}>
-      <div className="flex min-w-0 flex-wrap items-start justify-between gap-2">
-        <div className="min-w-0">
-          <h2 className="text-sm font-bold text-[#051647] dark:text-white">Régua de cobrança</h2>
-          <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">Sequência de dias em relação ao vencimento. Toque em uma etapa para editar.</p>
+    <section aria-label="Como funciona a régua" className="grid min-w-0 gap-3 rounded-2xl bg-[#051647] p-4 text-white sm:grid-cols-3 sm:gap-5 sm:p-5">
+      {items.map(({ icon: Icon, title, text }) => (
+        <div key={title} className="flex min-w-0 gap-3">
+          <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-[#C4D600]/15 text-[#C4D600]"><Icon className="h-4 w-4" /></span>
+          <div className="min-w-0">
+            <h3 className="text-xs font-bold uppercase tracking-wide text-[#C4D600]">{title}</h3>
+            <p className="mt-1 text-xs leading-relaxed text-white/80">{text}</p>
+          </div>
         </div>
-        {canAdd && <button type="button" className={ghostButton} onClick={onAdd}><Plus className="h-3.5 w-3.5" />Nova etapa</button>}
-      </div>
-      <ol className="flex min-w-0 flex-nowrap items-stretch overflow-x-auto overscroll-x-contain pb-1 [scrollbar-width:thin]">
-        {timeline.map((mark, index) => {
-          const isCall = mark.kind === "call";
-          const active = isCall && selected === mark.stage.callNumber;
-          const content = (
-            <>
-              <span className={`text-[11px] font-bold tabular-nums ${mark.kind === "due" ? "text-[#b4521f] dark:text-[#F7915E]" : "text-[#002187] dark:text-[#C4D600]"}`}>{dayLabel(mark.day)}</span>
-              <span className="mt-0.5 block truncate text-xs font-bold text-[#051647] dark:text-white">{isCall ? mark.stage.name : "Vencimento"}</span>
-              <span className="mt-1 inline-flex items-center gap-1 text-[10px] font-semibold text-slate-500 dark:text-slate-400">
-                <span className={`h-1.5 w-1.5 rounded-full ${!isCall ? "bg-[#F7915E]" : mark.stage.isActive ? "bg-[#C4D600]" : "bg-slate-300 dark:bg-slate-600"}`} />
-                {!isCall ? "Marco inicial" : mark.stage.isActive ? "Ativa" : "Inativa"}
-              </span>
-            </>
-          );
-          return (
-            <li key={isCall ? `rule-${mark.stage.callNumber}` : "due"} className="flex min-w-[148px] flex-1 items-center">
-              {index > 0 && <ChevronRight aria-hidden className="mx-0.5 h-4 w-4 shrink-0 text-slate-300 dark:text-slate-600" />}
-              {isCall ? (
-                <button type="button" aria-pressed={active} onClick={() => onSelect(mark.stage.callNumber)} className={`h-full min-w-0 flex-1 cursor-pointer rounded-xl border px-3 py-2.5 text-left transition-colors ${active ? "border-[#002187] bg-[#002187]/5 ring-1 ring-[#002187]/30 dark:border-[#C4D600] dark:bg-[#C4D600]/10" : "border-slate-200 bg-slate-50 hover:border-slate-300 dark:border-slate-700 dark:bg-white/[0.03]"}`}>
-                  {content}
-                </button>
-              ) : (
-                <div className="h-full min-w-0 flex-1 rounded-xl border border-[#F7915E]/40 bg-[#F7915E]/5 px-3 py-2.5">{content}</div>
-              )}
-            </li>
-          );
-        })}
-      </ol>
+      ))}
     </section>
   );
 }
 
-const RULE_COLUMNS = "md:grid-cols-[minmax(0,1.3fr)_minmax(0,1.1fr)_minmax(0,.9fr)_minmax(0,1.6fr)_96px_32px]";
+type Moment = "before" | "on" | "after";
+const momentOf = (days: number): Moment => (days < 0 ? "before" : days === 0 ? "on" : "after");
 
-function RuleTable({ stages, timeline, savedStages, expanded, canEdit, canAdd, onToggleExpand, onChange, onAdd, onRemove, onOpenCall }: {
-  stages: Stage[]; timeline: Timeline; savedStages: Stage[]; expanded: number | null; canEdit: boolean; canAdd: boolean;
-  onToggleExpand: (callNumber: number) => void; onChange: (callNumber: number, patch: Partial<Stage>) => void;
-  onAdd: () => void; onRemove: (stage: Stage) => void; onOpenCall: (callNumber: number) => void;
+/** Frase do disparo: "1 dia após o vencimento · espera 7 dias depois da 1ª entregue". */
+function triggerSentence(stage: Stage) {
+  const base = stage.daysOverdue === 0 ? "No dia do vencimento" : triggerLabel(stage.daysOverdue).replace(/^./, (letter) => letter.toUpperCase());
+  return stage.callNumber > 1 ? `${base} · e ${stage.minIntervalDays} dia(s) depois da ${stage.callNumber - 1}ª entregue` : base;
+}
+
+function NumberStepper({ value, min, max, onChange, label, suffix, disabled }: { value: number; min: number; max: number; onChange: (value: number) => void; label: string; suffix: string; disabled?: boolean }) {
+  const set = (next: number) => onChange(Math.min(max, Math.max(min, next)));
+  const button = "grid h-10 w-10 shrink-0 cursor-pointer place-items-center text-slate-600 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40 dark:text-slate-300 dark:hover:bg-white/5";
+  return (
+    <div className="flex h-10 w-full min-w-0 items-stretch overflow-hidden rounded-lg border border-slate-200 bg-white dark:border-slate-700 dark:bg-[#051647]">
+      <button type="button" aria-label={`Diminuir ${label}`} disabled={disabled || value <= min} onClick={() => set(value - 1)} className={`${button} border-r border-slate-200 dark:border-slate-700`}><Minus className="h-4 w-4" /></button>
+      <label className="flex min-w-0 flex-1 items-center justify-center gap-1.5 px-2">
+        <input aria-label={label} inputMode="numeric" disabled={disabled} value={String(value)} onChange={(event) => set(Number(event.target.value.replace(/\D/g, "") || 0))} className="w-12 min-w-0 bg-transparent text-center text-sm font-bold tabular-nums text-slate-900 outline-none dark:text-white" />
+        <span className="truncate text-xs text-slate-500 dark:text-slate-400">{suffix}</span>
+      </label>
+      <button type="button" aria-label={`Aumentar ${label}`} disabled={disabled || value >= max} onClick={() => set(value + 1)} className={`${button} border-l border-slate-200 dark:border-slate-700`}><Plus className="h-4 w-4" /></button>
+    </div>
+  );
+}
+
+const fieldTitle = "text-xs font-semibold text-slate-700 dark:text-slate-200";
+const fieldHint = "mt-1 text-[11px] leading-snug text-slate-500 dark:text-slate-400";
+
+function StageEditor({ stage, canEdit, canRemove, onChange, onRemove, onDone, onOpenCall }: {
+  stage: Stage; canEdit: boolean; canRemove: boolean; onChange: (patch: Partial<Stage>) => void; onRemove: () => void; onDone: () => void; onOpenCall: () => void;
+}) {
+  const moment = momentOf(stage.daysOverdue);
+  const days = Math.abs(stage.daysOverdue);
+  const moments: { id: Moment; label: string }[] = [
+    ...(stage.callNumber === 1 ? [{ id: "before" as const, label: "Antes" }] : []),
+    { id: "on", label: "No dia" },
+    { id: "after", label: "Depois" },
+  ];
+  const setMoment = (next: Moment) => onChange({ daysOverdue: next === "on" ? 0 : next === "before" ? -Math.min(30, days || 1) : Math.min(365, days || 1) });
+  const canActivate = stage.isActive || !!stage.templateName;
+  const rules = [
+    "Título em aberto no VMSet",
+    "WhatsApp válido e cliente não descadastrado (SAIR/PARAR)",
+    "O título ainda não recebeu esta chamada",
+    ...(stage.callNumber > 1 ? [`A ${stage.callNumber - 1}ª chamada foi entregue antes`] : []),
+  ];
+  return (
+    <fieldset disabled={!canEdit} className="mt-4 space-y-5 border-t border-slate-200 pt-4 dark:border-slate-700">
+      <legend className="sr-only">Editar {stage.name}</legend>
+      <div className="grid min-w-0 gap-5 md:grid-cols-2">
+        <div className="min-w-0">
+          <label htmlFor={`stage-name-${stage.callNumber}`} className={fieldTitle}>Nome da etapa</label>
+          <input id={`stage-name-${stage.callNumber}`} value={stage.name} maxLength={60} onChange={(event) => onChange({ name: event.target.value })} className={`${inputClass} mt-1.5 h-10 font-semibold`} />
+          <p className={fieldHint}>Aparece nas campanhas, no pipeline e nos relatórios.</p>
+        </div>
+        <div className="min-w-0">
+          <span className={fieldTitle}>Situação</span>
+          <div className="mt-1.5 flex min-h-10 items-center">
+            <StatusSwitch checked={stage.isActive} disabled={!canEdit || !canActivate} label={`Situação da ${stage.name}`} onChange={(isActive) => onChange({ isActive })} />
+          </div>
+          <p className={fieldHint}>
+            {!canActivate
+              ? <>Para ativar, escolha a mensagem aprovada. <button type="button" onClick={onOpenCall} className="cursor-pointer font-semibold text-[#002187] underline-offset-2 hover:underline dark:text-[#C4D600]">Escolher mensagem</button></>
+              : stage.isActive ? "Ativa: campanhas desta chamada podem ser enviadas." : "Inativa: fica guardada, mas nenhuma campanha desta chamada é enviada."}
+          </p>
+        </div>
+        <div className="min-w-0">
+          <span className={fieldTitle}>Quando dispara</span>
+          <div role="radiogroup" aria-label="Momento do disparo" className="mt-1.5 grid grid-flow-col gap-1 rounded-lg bg-slate-100 p-1 dark:bg-white/5">
+            {moments.map((item) => (
+              <button key={item.id} type="button" role="radio" aria-checked={moment === item.id} onClick={() => setMoment(item.id)} className={`h-8 cursor-pointer rounded-md px-2 text-xs font-semibold transition-colors ${moment === item.id ? "bg-white text-[#051647] shadow-sm dark:bg-[#C4D600] dark:text-[#051647]" : "text-slate-600 hover:text-[#051647] dark:text-slate-300"}`}>{item.label}</button>
+            ))}
+          </div>
+          {moment !== "on" && (
+            <div className="mt-2">
+              <NumberStepper
+                label="dias do disparo"
+                value={days}
+                min={1}
+                max={moment === "before" ? 30 : 365}
+                suffix={moment === "before" ? "dia(s) antes do vencimento" : "dia(s) após o vencimento"}
+                onChange={(value) => onChange({ daysOverdue: moment === "before" ? -value : value })}
+              />
+            </div>
+          )}
+          <p className={fieldHint}>{stage.callNumber === 1 ? "A 1ª etapa pode ser um lembrete antes de vencer." : "Conta a partir da data de vencimento do título."}</p>
+        </div>
+        {stage.callNumber > 1 && (
+          <div className="min-w-0">
+            <span className={fieldTitle}>Espera depois da {stage.callNumber - 1}ª chamada</span>
+            <div className="mt-1.5">
+              <NumberStepper label="dias de espera" value={stage.minIntervalDays} min={0} max={180} suffix="dia(s) após a entrega" onChange={(minIntervalDays) => onChange({ minIntervalDays })} />
+            </div>
+            <p className={fieldHint}>Evita mandar duas cobranças seguidas para o mesmo cliente.</p>
+          </div>
+        )}
+      </div>
+
+      <div className="min-w-0 rounded-xl bg-slate-50 p-3 dark:bg-white/[0.04]">
+        <p className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200"><ShieldCheck className="h-3.5 w-3.5 text-[#002187] dark:text-[#C4D600]" />Regras que sempre valem para esta etapa</p>
+        <ul className="mt-2 grid gap-1.5 sm:grid-cols-2">
+          {rules.map((rule) => (
+            <li key={rule} className="flex min-w-0 items-start gap-1.5 text-[11px] leading-snug text-slate-600 dark:text-slate-300"><Check className="mt-0.5 h-3 w-3 shrink-0 text-emerald-600 dark:text-emerald-400" />{rule}</li>
+          ))}
+        </ul>
+      </div>
+
+      <div className="flex min-w-0 flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-between">
+        {canRemove ? (
+          <button type="button" onClick={onRemove} className="inline-flex h-9 cursor-pointer items-center justify-center gap-1.5 rounded-lg px-3 text-xs font-semibold text-red-600 hover:bg-red-50 dark:text-red-300 dark:hover:bg-red-500/10"><Trash2 className="h-3.5 w-3.5" />Remover etapa</button>
+        ) : <span className="hidden text-[11px] text-slate-400 sm:block">{stage.callNumber <= FIXED_STAGES ? "A 1ª e a 2ª etapa não podem ser removidas; desative-as se não usar." : "Remova primeiro as etapas seguintes."}</span>}
+        <button type="button" onClick={onDone} className={primaryButton}><Check className="h-3.5 w-3.5" />Concluir edição</button>
+      </div>
+    </fieldset>
+  );
+}
+
+function ReguaFlow({ timeline, stages, savedStages, templates, templatesLoaded, warnings, editing, canEdit, onEdit, onChange, onAdd, onRemove, onOpenCall }: {
+  timeline: Timeline; stages: Stage[]; savedStages: Stage[]; templates: Template[]; templatesLoaded: boolean; warnings: string[]; editing: number | null; canEdit: boolean;
+  onEdit: (callNumber: number | null) => void; onChange: (callNumber: number, patch: Partial<Stage>) => void; onAdd: () => void; onRemove: (stage: Stage) => void; onOpenCall: (callNumber: number) => void;
 }) {
   const lastCall = stages[stages.length - 1]?.callNumber;
+  const canAdd = canEdit && stages.length < MAX_CALLS;
   return (
-    <section aria-label="Regras por etapa" className={`${cardClass} min-w-0 p-0`}>
-      <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 px-4 pb-3 pt-4">
+    <section aria-label="Etapas da régua" className={`${cardClass} min-w-0 p-4 sm:p-6`}>
+      <header className="flex min-w-0 flex-wrap items-end justify-between gap-2">
         <div className="min-w-0">
-          <h2 className="text-sm font-bold text-[#051647] dark:text-white">Regras por etapa</h2>
-          <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">Gatilho, intervalo e condição de envio de cada etapa. A loja é escolhida em cada campanha.</p>
+          <h2 className="text-base font-bold text-[#051647] dark:text-white">Etapas da régua</h2>
+          <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">Em ordem de disparo, a partir do vencimento do título. {stages.length} de {MAX_CALLS} etapas.</p>
         </div>
-      </div>
-      <div role="table" aria-label="Regras da régua" className="min-w-0">
-        <div role="row" className={`hidden gap-3 border-y border-slate-200 bg-slate-50 px-4 py-2 text-[10px] font-bold uppercase tracking-wide text-slate-500 md:grid dark:border-slate-800 dark:bg-white/[0.03] dark:text-slate-400 ${RULE_COLUMNS}`}>
-          <span role="columnheader">Etapa</span><span role="columnheader">Gatilho</span><span role="columnheader">Intervalo mínimo</span><span role="columnheader">Condição de envio</span><span role="columnheader">Status</span><span role="columnheader" className="sr-only">Editar</span>
+      </header>
+
+      {warnings.length > 0 && (
+        <div className="mt-4 space-y-2">
+          {warnings.map((warning) => (
+            <p key={warning} role="status" className="flex items-start gap-2 rounded-lg border border-[#F7915E]/40 bg-[#F7915E]/10 px-3 py-2 text-xs text-[#9a3d12] dark:text-[#F7915E]"><TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />{warning}</p>
+          ))}
         </div>
-        <div className="divide-y divide-slate-100 border-t border-slate-200 md:border-t-0 dark:divide-slate-800 dark:border-slate-800">
-          {stages.map((stage) => {
-            const open = expanded === stage.callNumber;
-            const effectiveDay = effectiveDayOf(timeline, stage.callNumber, stage.daysOverdue);
-            const isNew = !savedStages.some((item) => item.callNumber === stage.callNumber);
-            const canActivate = stage.isActive || !!stage.templateName;
+      )}
+
+      <ol className="mt-5 min-w-0">
+        {timeline.map((mark, index) => {
+          const last = index === timeline.length - 1 && !canAdd;
+          const rail = <span aria-hidden className={`w-px flex-1 ${last ? "bg-transparent" : "bg-slate-200 dark:bg-slate-700"}`} />;
+          if (mark.kind === "due") {
             return (
-              <div key={stage.callNumber} role="rowgroup" className={open ? "bg-slate-50/60 dark:bg-white/[0.02]" : ""}>
-                <div role="row" className={`grid min-w-0 grid-cols-[minmax(0,1fr)_auto_32px] items-center gap-3 px-4 py-3 ${RULE_COLUMNS}`}>
-                  <div role="cell" className="flex min-w-0 items-center gap-2.5">
-                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#051647] text-xs font-bold text-[#C4D600]">{stage.callNumber}ª</span>
-                    <div className="min-w-0">
-                      <p className="truncate text-sm font-semibold text-slate-900 dark:text-white">{stage.name || `${stage.callNumber}ª Chamada`}</p>
-                      <p className="truncate text-[11px] text-slate-500 md:hidden dark:text-slate-400">{dayLabel(effectiveDay)} · {triggerLabel(stage.daysOverdue)}</p>
-                      {isNew && <p className="text-[10px] font-semibold text-[#b4521f] dark:text-[#F7915E]">Nova · salve para criar</p>}
-                    </div>
+              <li key="due" className="grid min-w-0 grid-cols-[36px_minmax(0,1fr)] gap-x-3 sm:gap-x-4">
+                <div className="flex flex-col items-center">
+                  <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[#F7915E] text-white"><Flag className="h-4 w-4" /></span>
+                  {rail}
+                </div>
+                <div className="min-w-0 pb-5 pt-1.5">
+                  <p className="text-sm font-bold text-[#051647] dark:text-white">Vencimento do título <span className="ml-1 rounded-full bg-[#F7915E]/15 px-2 py-0.5 text-[10px] font-bold text-[#9a3d12] dark:text-[#F7915E]">D0</span></p>
+                  <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">Ponto de partida: os dias de cada etapa contam a partir daqui.</p>
+                </div>
+              </li>
+            );
+          }
+          const stage = stages.find((item) => item.callNumber === mark.stage.callNumber) ?? mark.stage;
+          const open = editing === stage.callNumber;
+          const isNew = !savedStages.some((item) => item.callNumber === stage.callNumber);
+          const template = templates.find((item) => item.name === stage.templateName && item.language === stage.templateLanguage);
+          return (
+            <li key={`stage-${stage.callNumber}`} className="grid min-w-0 grid-cols-[36px_minmax(0,1fr)] gap-x-3 sm:gap-x-4">
+              <div className="flex flex-col items-center">
+                <span className={`grid h-9 w-9 shrink-0 place-items-center rounded-full text-xs font-bold ${stage.isActive ? "bg-[#051647] text-[#C4D600] dark:bg-[#C4D600] dark:text-[#051647]" : "border-2 border-dashed border-slate-300 bg-white text-slate-500 dark:border-slate-600 dark:bg-transparent dark:text-slate-300"}`}>{stage.callNumber}ª</span>
+                {rail}
+              </div>
+              <article className={`mb-4 min-w-0 rounded-2xl border p-4 transition-colors ${open ? "border-[#002187] ring-1 ring-[#002187]/20 dark:border-[#C4D600] dark:ring-[#C4D600]/20" : "border-slate-200 dark:border-slate-700"}`}>
+                <div className="flex min-w-0 flex-wrap items-start justify-between gap-x-3 gap-y-2">
+                  <div className="min-w-0 flex-1">
+                    <h3 className="flex min-w-0 flex-wrap items-center gap-2 text-sm font-bold text-slate-900 dark:text-white">
+                      <span className="min-w-0 break-words">{stage.name || `${stage.callNumber}ª Chamada`}</span>
+                      <span className="rounded-full bg-[#002187]/10 px-2 py-0.5 text-[10px] font-bold tabular-nums text-[#002187] dark:bg-[#C4D600]/15 dark:text-[#C4D600]">{dayLabel(mark.day)}</span>
+                      {isNew && <span className="rounded-full bg-[#F7915E]/15 px-2 py-0.5 text-[10px] font-bold text-[#9a3d12] dark:text-[#F7915E]">Nova · não salva</span>}
+                    </h3>
+                    <p className="mt-1 break-words text-xs text-slate-600 dark:text-slate-300">{triggerSentence(stage)}{mark.day !== stage.daysOverdue ? `. Na prática, a partir de ${dayLabel(mark.day)}.` : "."}</p>
+                    <p className="mt-1.5 flex min-w-0 flex-wrap items-center gap-x-1.5 text-[11px]">
+                      <MessageCircle className="h-3 w-3 shrink-0 text-slate-400" />
+                      {template || (stage.templateName && !templatesLoaded) ? <span className="min-w-0 truncate text-slate-500 dark:text-slate-400">Mensagem: {stage.templateName}</span>
+                        : <button type="button" onClick={() => onOpenCall(stage.callNumber)} className="cursor-pointer font-semibold text-[#b4521f] hover:underline dark:text-[#F7915E]">{stage.templateName ? "Mensagem indisponível · trocar" : "Sem mensagem · escolher"}</button>}
+                    </p>
                   </div>
-                  <div role="cell" className="hidden min-w-0 md:block">
-                    <p className="truncate text-xs font-semibold text-slate-800 dark:text-slate-100">{triggerLabel(stage.daysOverdue)}</p>
-                    <p className="text-[10px] tabular-nums text-slate-500 dark:text-slate-400">{dayLabel(stage.daysOverdue)}{effectiveDay !== stage.daysOverdue ? ` · efetivo ${dayLabel(effectiveDay)}` : ""}</p>
+                  <div className="flex shrink-0 items-center gap-1">
+                    <StatusSwitch checked={stage.isActive} disabled={!canEdit || (!stage.isActive && !stage.templateName)} title={!stage.isActive && !stage.templateName ? "Escolha a mensagem antes de ativar" : undefined} label={`Situação da ${stage.name}`} onChange={(isActive) => onChange(stage.callNumber, { isActive })} />
+                    {canEdit && (
+                      <button type="button" aria-expanded={open} onClick={() => onEdit(open ? null : stage.callNumber)} className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold text-[#002187] hover:bg-[#002187]/5 dark:text-[#C4D600] dark:hover:bg-white/5">
+                        {open ? <ChevronUp className="h-3.5 w-3.5" /> : <Pencil className="h-3.5 w-3.5" />}{open ? "Fechar" : "Editar"}
+                      </button>
+                    )}
                   </div>
-                  <div role="cell" className="hidden min-w-0 truncate text-xs text-slate-700 md:block dark:text-slate-200">
-                    {stage.callNumber === 1 ? <span className="text-slate-400">Não se aplica</span> : `${stage.minIntervalDays} dia(s) após a ${stage.callNumber - 1}ª`}
-                  </div>
-                  <div role="cell" className="hidden min-w-0 text-[11px] leading-snug text-slate-600 md:block dark:text-slate-300">
-                    <p className="line-clamp-2">{conditionText(stage)}</p>
-                    {!stage.templateName && <button type="button" onClick={() => onOpenCall(stage.callNumber)} className="mt-0.5 cursor-pointer text-[10px] font-semibold text-[#b4521f] hover:underline dark:text-[#F7915E]">Sem modelo · configurar</button>}
-                  </div>
-                  <div role="cell" className="flex min-w-0 items-center">
-                    <StatusSwitch
-                      checked={stage.isActive}
-                      disabled={!canEdit || !canActivate}
-                      title={!canActivate ? "Escolha o modelo na aba Chamadas antes de ativar" : undefined}
-                      label={`Status da ${stage.name}`}
-                      onChange={(isActive) => onChange(stage.callNumber, { isActive })}
-                    />
-                  </div>
-                  <button type="button" aria-expanded={open} aria-label={`${open ? "Fechar" : "Editar"} ${stage.name}`} onClick={() => onToggleExpand(stage.callNumber)} className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-white/10">
-                    <ChevronDown className={`h-4 w-4 transition-transform ${open ? "rotate-180" : ""}`} />
-                  </button>
                 </div>
                 {open && (
-                  <fieldset disabled={!canEdit} className="grid min-w-0 gap-3 px-4 pb-4 sm:grid-cols-2 lg:grid-cols-4">
-                    <label className={labelClass}>Nome da etapa
-                      <input value={stage.name} maxLength={60} onChange={(event) => onChange(stage.callNumber, { name: event.target.value })} className={`${inputClass} mt-1 font-semibold normal-case tracking-normal`} />
-                    </label>
-                    <div className="min-w-0">
-                      <span className={labelClass}>Gatilho</span>
-                      <div className="mt-1 flex min-w-0 gap-2">
-                        <input
-                          inputMode="numeric"
-                          aria-label={`Dias do gatilho da ${stage.name}`}
-                          className={`${inputClass} w-16 shrink-0 text-center tabular-nums`}
-                          value={String(Math.abs(stage.daysOverdue))}
-                          onChange={(event) => {
-                            const days = Number(event.target.value.replace(/\D/g, "") || 0);
-                            onChange(stage.callNumber, { daysOverdue: stage.daysOverdue < 0 ? -Math.min(30, days) : Math.min(365, days) });
-                          }}
-                        />
-                        <select
-                          aria-label={`Antes ou após o vencimento na ${stage.name}`}
-                          className={`${inputClass} cursor-pointer`}
-                          value={stage.daysOverdue < 0 ? "before" : "after"}
-                          onChange={(event) => onChange(stage.callNumber, { daysOverdue: event.target.value === "before" ? -Math.min(30, Math.abs(stage.daysOverdue) || 1) : Math.abs(stage.daysOverdue) })}
-                        >
-                          <option value="after">após o vencimento</option>
-                          {stage.callNumber === 1 && <option value="before">antes do vencimento</option>}
-                        </select>
-                      </div>
-                    </div>
-                    <label className={labelClass}>Intervalo mínimo
-                      {stage.callNumber === 1 ? (
-                        <span className="mt-1 flex h-9 items-center rounded-lg bg-slate-100 px-2.5 text-xs font-medium normal-case tracking-normal text-slate-500 dark:bg-white/5 dark:text-slate-400">Não se aplica à 1ª etapa</span>
-                      ) : (
-                        <span className="relative mt-1 block">
-                          <input inputMode="numeric" className={`${inputClass} pr-24 tabular-nums`} value={String(stage.minIntervalDays)} onChange={(event) => onChange(stage.callNumber, { minIntervalDays: Math.min(180, Number(event.target.value.replace(/\D/g, "") || 0)) })} />
-                          <span className="pointer-events-none absolute right-2.5 top-2.5 text-[10px] normal-case tracking-normal text-slate-500">dias após a {stage.callNumber - 1}ª</span>
-                        </span>
-                      )}
-                    </label>
-                    <div className="min-w-0">
-                      <span className={labelClass}>Condição de envio</span>
-                      <p className="mt-1 rounded-lg bg-slate-100 px-2.5 py-2 text-[11px] leading-snug text-slate-600 dark:bg-white/5 dark:text-slate-300">{conditionText(stage)}</p>
-                    </div>
-                    <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 sm:col-span-2 lg:col-span-4">
-                      <button type="button" className={ghostButton} onClick={() => onOpenCall(stage.callNumber)}><MessageCircle className="h-3.5 w-3.5" />{stage.templateName ? "Mensagem da etapa" : "Configurar mensagem"}</button>
-                      {stage.callNumber > FIXED_STAGES && stage.callNumber === lastCall && (
-                        <button type="button" onClick={() => onRemove(stage)} className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg px-3 text-xs font-semibold text-red-600 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50 dark:text-red-300 dark:hover:bg-red-500/10">
-                          <Trash2 className="h-3.5 w-3.5" />Remover etapa
-                        </button>
-                      )}
-                    </div>
-                  </fieldset>
+                  <StageEditor
+                    stage={stage}
+                    canEdit={canEdit}
+                    canRemove={stage.callNumber > FIXED_STAGES && stage.callNumber === lastCall}
+                    onChange={(patch) => onChange(stage.callNumber, patch)}
+                    onRemove={() => onRemove(stage)}
+                    onDone={() => onEdit(null)}
+                    onOpenCall={() => onOpenCall(stage.callNumber)}
+                  />
                 )}
-              </div>
-            );
-          })}
-        </div>
-      </div>
-      <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 border-t border-slate-200 px-4 py-3 dark:border-slate-800">
-        <p className="text-[11px] text-slate-500 dark:text-slate-400">{stages.length} de {MAX_CALLS} etapas · novas etapas exigem a anterior entregue.</p>
-        {canAdd && <button type="button" className={primaryButton} onClick={onAdd}><Plus className="h-3.5 w-3.5" />Adicionar etapa</button>}
-      </div>
+              </article>
+            </li>
+          );
+        })}
+        {canAdd && (
+          <li className="grid min-w-0 grid-cols-[36px_minmax(0,1fr)] gap-x-3 sm:gap-x-4">
+            <div className="flex justify-center"><span className="grid h-9 w-9 place-items-center rounded-full border-2 border-dashed border-slate-300 text-slate-400 dark:border-slate-600"><Plus className="h-4 w-4" /></span></div>
+            <button type="button" onClick={onAdd} className="flex min-h-[68px] min-w-0 cursor-pointer flex-col items-start justify-center rounded-2xl border-2 border-dashed border-slate-300 px-4 py-3 text-left transition-colors hover:border-[#002187] hover:bg-[#002187]/[0.03] dark:border-slate-600 dark:hover:border-[#C4D600] dark:hover:bg-white/[0.03]">
+              <span className="text-sm font-bold text-[#002187] dark:text-[#C4D600]">Adicionar etapa</span>
+              <span className="text-[11px] text-slate-500 dark:text-slate-400">Nova chamada depois da {lastCall}ª · você ajusta os dias e a mensagem em seguida</span>
+            </button>
+          </li>
+        )}
+      </ol>
     </section>
   );
 }

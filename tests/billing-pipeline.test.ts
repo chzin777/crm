@@ -39,7 +39,13 @@ describe("separação da página da régua", () => {
     expect(page).toContain("const [stages, setStages] = useState<Stage[] | null>(null)");
     expect(page).toContain("onClick={() => setActiveTab(tab.id)}");
     expect(page).toContain("setStages((list)");
-    expect(page).toContain("function RuleTable(");
+    // Régua em fluxo vertical guiado: explicação (o que é / faz / não faz), etapas em ordem e editor por etapa.
+    expect(page).toContain("function ReguaGuide(");
+    expect(page).toContain("function ReguaFlow(");
+    expect(page).toContain("function StageEditor(");
+    expect(page).toContain("O que não faz");
+    expect(page).toContain('aria-label="Momento do disparo"');
+    expect(page).not.toContain("function RuleTable(");
     expect(page).toContain("aria-label={`Pré-visualização do WhatsApp para ${stage.name}`}");
     expect(page).toContain("Salvar alterações");
   });

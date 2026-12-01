@@ -280,6 +280,9 @@ export async function previewCampaign(input: CampaignInput, options: { audienceO
  * ON CONFLICT DO NOTHING (só fica com o envio quem ganhou a trava). Inválidos/duplicados ficam no log sem ir à fila.
  */
 export async function createCampaign(input: CampaignInput, user: { id: string; name?: string | null }) {
+  // Etapa inativa na Régua não dispara: a prévia continua liberada, o envio não.
+  const stage = (await getStages()).find((item) => item.callNumber === input.callNumber);
+  if (stage && !stage.isActive) throw new BillingError(`A ${stage.name} está inativa na Régua de Cobrança. Ative a etapa para enviar.`);
   const { plan, templateName, templateLanguage, variables, storeName } = await buildPlan(input, true);
   const summary = summarizePlan(plan);
   if (!summary.eligible) throw new BillingError("Nenhum cliente apto para envio com esses filtros.");
