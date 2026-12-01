@@ -8,6 +8,7 @@ import { firstActiveQueue, isWindowOpen } from "@/lib/chat/conversation";
 import { DISPATCH_TAG } from "@/lib/chat/dispatch-history";
 import { ChatRuleError, sendAgentMessage } from "@/lib/chat/outbound";
 import { consolidateByContact, firstPerContact, isSession } from "@/lib/chat/consolidate";
+import { conversationIdsMatching } from "@/lib/chat/search-db";
 import { conversationInclude, serializeConversation } from "@/lib/chat/serialize";
 import { SLA_BREACH_MINUTES, type ChatCounts } from "@/lib/chat/types";
 
@@ -34,19 +35,28 @@ const slaBreachedWhere = (): Prisma.ChatConversationWhereInput => ({
   waitingSince: { lte: new Date(Date.now() - SLA_BREACH_MINUTES * 60_000) },
 });
 
-function searchWhere(search: string): Prisma.ChatConversationWhereInput[] {
-  return search.split(/\s+/).filter(Boolean).map((token) => {
-    const digits = token.replace(/\D/g, "").replace(/^55(?=\d{10})/, "");
-    return {
-      OR: [
-        { contact: { name: { contains: token, mode: "insensitive" } } },
-        { subject: { contains: token, mode: "insensitive" } },
-        { tags: { has: token } },
-        { messages: { some: { internal: false, text: { contains: token, mode: "insensitive" } } } },
-        ...(digits ? [{ phone: { contains: digits } }] : []),
-      ],
-    };
-  });
+/**
+ * Busca no banco inteiro: cliente por nome (sem acento/maiúscula), telefone (inteiro ou final, com/sem 55 e 9º dígito)
+ * ou número da OS do VMSet; ou então assunto, etiqueta e texto das mensagens. Todos os termos precisam bater.
+ */
+async function searchWhere(search: string): Promise<Prisma.ChatConversationWhereInput[]> {
+  const tokens = search.split(/\s+/).filter(Boolean);
+  if (!tokens.length) return [];
+  const ids = await conversationIdsMatching(search);
+  return [{
+    OR: [
+      ...(ids.length ? [{ id: { in: ids } }] : []),
+      {
+        AND: tokens.map((token) => ({
+          OR: [
+            { subject: { contains: token, mode: "insensitive" as const } },
+            { tags: { has: token } },
+            { messages: { some: { internal: false, text: { contains: token, mode: "insensitive" as const } } } },
+          ],
+        })),
+      },
+    ],
+  }];
 }
 
 const newConversationBody = z.object({
@@ -134,10 +144,14 @@ export async function GET(request: Request) {
   const { actor } = guard;
 
   const url = new URL(request.url);
-  const tab = url.searchParams.get("tab") ?? "queue";
+  const requestedTab = url.searchParams.get("tab") ?? "queue";
+  const searchText = (url.searchParams.get("search") ?? "").trim();
+  // Com busca, procura em todas as conversas (abertas e encerradas, 1 por cliente), não só na aba aberta;
+  // a aba de lembretes segue com o próprio filtro.
+  const tab = searchText && requestedTab !== "followups" ? "all" : requestedTab;
   const queueId = url.searchParams.get("queueId");
   const priority = PRIORITIES.find((item) => item === url.searchParams.get("priority"));
-  const search = (url.searchParams.get("search") ?? "").trim();
+  const search = searchText;
   // Atendente: "all"/omitido = todos; "unassigned" = sem atendente (fila ou IA); senão, o id do atendente.
   const assignee = (url.searchParams.get("assigneeId") ?? "").trim().slice(0, 64);
   const assigneeFilter: Prisma.ChatConversationWhereInput[] = !assignee || assignee === "all" ? [] : [{ assigneeId: assignee === "unassigned" ? null : assignee }];
@@ -148,7 +162,7 @@ export async function GET(request: Request) {
     scopeWhere(actor),
     ...(queueId ? [{ queueId }] : []),
     ...(priority ? [{ priority }] : []),
-    ...searchWhere(search),
+    ...(await searchWhere(search)),
     ...assigneeFilter,
   ];
 
@@ -186,7 +200,7 @@ export async function GET(request: Request) {
     const rows = await prisma.chatConversation.findMany({ where: { id: { in: page.map((entry) => entry.id) } }, include: conversationInclude });
     const byId = new Map(rows.map((row) => [row.id, row]));
     const items = await withSessionTotals(page.flatMap((entry) => (byId.has(entry.id) ? [byId.get(entry.id)!] : [])));
-    return NextResponse.json({ items, nextCursor: entries.length > offset + pageSize ? offset + pageSize : null, hasMore: entries.length > offset + pageSize, total: entries.length, counts });
+    return NextResponse.json({ items, nextCursor: entries.length > offset + pageSize ? offset + pageSize : null, hasMore: entries.length > offset + pageSize, total: entries.length, searchedAllTabs: tab !== requestedTab, counts });
   }
 
   // Abas de conversas abertas: o openKey único já garante no máximo 1 por contato.

@@ -653,6 +653,7 @@ function ChatWorkspace() {
             }}
             onEndReached={() => void loadMore()}
             hasMore={hasMore}
+            onSearchContacts={(term) => { setNewSearch(term); setShowNew(true); }}
             loadingMore={loadingMore}
             moreError={moreError}
             actions={(

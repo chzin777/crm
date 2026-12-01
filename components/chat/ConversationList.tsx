@@ -204,6 +204,8 @@ type Props = {
   /** Próxima página (rolagem até o fim ou botão "Carregar mais"). */
   onEndReached: () => void;
   hasMore?: boolean;
+  /** Busca sem conversa: abre "Nova conversa" já procurando o termo nos contatos. */
+  onSearchContacts?: (term: string) => void;
   loadingMore?: boolean;
   moreError?: boolean;
   actions?: React.ReactNode;
@@ -242,7 +244,7 @@ function FilterSelect({ label, value, placeholder, options, onChange }: FilterSe
   );
 }
 
-export function ConversationList({ items, counts, tab, onTab, search, onSearch, queueId, onQueue, priority, onPriority, queues, assigneeId, onAssignee, attendants, silentTriage, loading, searching = false, onRetry, error, selectedId, onSelect, onDelete, onContextMenu, onEndReached, hasMore = false, loadingMore = false, moreError = false, actions }: Props) {
+export function ConversationList({ items, counts, tab, onTab, search, onSearch, queueId, onQueue, priority, onPriority, queues, assigneeId, onAssignee, attendants, silentTriage, loading, searching = false, onRetry, error, selectedId, onSelect, onDelete, onContextMenu, onEndReached, hasMore = false, onSearchContacts, loadingMore = false, moreError = false, actions }: Props) {
   // Lista só troca para "Buscando..." se a busca demorar: resposta rápida não pisca carregamento.
   const [slowSearch, setSlowSearch] = useState(false);
   useEffect(() => {
@@ -410,6 +412,9 @@ export function ConversationList({ items, counts, tab, onTab, search, onSearch, 
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto py-1">
+        {search.trim() && tab !== "followups" && !loading && !searching && !error && items.length > 0 && (
+          <p className="px-4 pb-1 pt-1.5 text-[11px] text-slate-500 dark:text-slate-400">Resultados de todas as conversas, abertas e encerradas</p>
+        )}
         {loading ? (
           <ListSkeleton />
         ) : searching && (showSearching || items.length === 0) ? (
@@ -425,7 +430,11 @@ export function ConversationList({ items, counts, tab, onTab, search, onSearch, 
             <div className="flex h-48 flex-col items-center justify-center gap-2 px-6 text-center text-slate-500 dark:text-slate-400">
               <SearchX className="h-8 w-8 opacity-40" />
               <p className="text-sm">Nenhuma conversa encontrada</p>
-              <button type="button" onClick={() => onSearch("")} className="cursor-pointer rounded-lg px-3 py-1.5 text-xs font-medium text-[#002187] transition-colors hover:bg-slate-100 dark:text-[#C4D600] dark:hover:bg-white/5">Limpar busca</button>
+              <p className="text-[11px]">Procuramos por nome, telefone e número da OS em todas as conversas.</p>
+              <div className="flex flex-wrap items-center justify-center gap-1">
+                {onSearchContacts && <button type="button" onClick={() => onSearchContacts(search.trim())} className="cursor-pointer rounded-lg bg-[#C4D600] px-3 py-1.5 text-xs font-semibold text-[#051647] transition-opacity hover:opacity-90">Procurar nos contatos</button>}
+                <button type="button" onClick={() => onSearch("")} className="cursor-pointer rounded-lg px-3 py-1.5 text-xs font-medium text-[#002187] transition-colors hover:bg-slate-100 dark:text-[#C4D600] dark:hover:bg-white/5">Limpar busca</button>
+              </div>
             </div>
           ) : (
             <div className="flex h-40 flex-col items-center justify-center gap-2 text-center text-slate-500 dark:text-slate-400">
