@@ -2,6 +2,7 @@ import { prisma } from "@/lib/prisma";
 import { getUserAccess, requireApiSession } from "@/lib/api-auth";
 import { bulkCampaignId, getBulkJob } from "@/lib/bulk-dispatch";
 import { campaignMetrics } from "@/lib/campaign-metrics";
+import { BIRTHDAY_DISPATCH_PREFIX } from "@/lib/birthdays";
 import { listTemplates } from "@/lib/meta-whatsapp";
 import { forbidUnless } from "@/lib/api-auth";
 
@@ -21,7 +22,11 @@ export async function GET(request: Request) {
 
   try {
     if (type === "bulk") {
-      const job = await getBulkJob(id, user.id, access.isAdmin);
+      // Disparos de aniversário são listados para toda a equipe em /aniversariantes: os resultados seguem a mesma regra.
+      const job = (await getBulkJob(id, user.id, access.isAdmin))
+        ?? (access.modules.aniversariantes || access.modules.campanhas
+          ? await getBulkJob(id, user.id, true).then((found) => (found?.stageName.startsWith(BIRTHDAY_DISPATCH_PREFIX) ? found : null))
+          : null);
       if (!job) return Response.json({ error: "Envio não encontrado." }, { status: 404 });
       // Lotes antigos não guardam a categoria do modelo: consulta a Meta.
       const category = job.template
