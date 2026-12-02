@@ -81,6 +81,17 @@ const lastDayOfMonth = (day: string) => {
   return String(new Date(Date.UTC(y, m, 0)).getUTCDate()).padStart(2, "0");
 };
 
+/** "Este mês": o mesmo mês CHEIO do ano passado (01 ao último dia), ex.: 01/12/2026 → 2025-12-01 a 2025-12-31. */
+export function fullMonthLastYear(from: string) {
+  const start = `${shiftYear(from).slice(0, 7)}-01`;
+  return { from: start, to: `${start.slice(0, 8)}${lastDayOfMonth(start)}` };
+}
+
+/** Quanto do mês cheio do ano passado já foi feito (%), ou null sem base. Sem teto: passa de 100% quando supera. */
+export function monthReachPct(current: number, fullMonth: number) {
+  return Number.isFinite(current) && Number.isFinite(fullMonth) && fullMonth > 0 ? (current / fullMonth) * 100 : null;
+}
+
 /** Hora HH:MM de Brasília de um instante ISO. */
 export const clockOf = (at: string) => new Date(new Date(at).getTime() - 3 * 3_600_000).toISOString().slice(11, 16);
 

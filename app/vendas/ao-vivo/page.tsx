@@ -7,7 +7,7 @@ import {
   Activity, BadgeCheck, BadgeDollarSign, Bell, BellOff, CalendarDays, Check, ChevronLeft, ChevronRight, CreditCard, Expand, Eye, Glasses, Hash, LayoutList, Loader2, MessageCircle, Minimize, Package, Pencil,
   Megaphone, Receipt, RefreshCw, Search, ShoppingBag, Store, Sun, Tags, Target, TrendingUp, Trophy, UserRound, Users, WifiOff, X, Zap, ArrowDownRight, ArrowUpRight, History,
 } from "lucide-react";
-import { clockOf, cutoffGap, formatPct, ordersUntil, weekdayOf, yoyChange, yoyLabel, yoyPairsDetail, yoyRange } from "@/lib/sales-live/yoy";
+import { clockOf, cutoffGap, formatPct, fullMonthLastYear, monthReachPct, ordersUntil, weekdayOf, yoyChange, yoyLabel, yoyPairsDetail, yoyRange } from "@/lib/sales-live/yoy";
 import { goalTitle } from "@/lib/sales-goals/network";
 import { EntityDialog } from "@/components/EntityDialog";
 import { useToast } from "@/components/ToastProvider";
@@ -154,6 +154,39 @@ function StatusPill({ status, updatedAt, now }: { status: Status; updatedAt: str
   );
 }
 
+/** Barra de progresso do card de faturamento (meta e mês cheio do ano passado usam a mesma). */
+function ProgressTrack({ pct, label }: { pct: number; label?: string }) {
+  return (
+    <div className="mt-2 h-2.5 overflow-hidden rounded-full bg-white/10" role={label ? "progressbar" : undefined} aria-label={label} aria-valuemin={label ? 0 : undefined} aria-valuemax={label ? 100 : undefined} aria-valuenow={label ? Math.round(pct) : undefined}>
+      <div className="h-full rounded-full bg-gradient-to-r from-[#C4D600] to-[#e2f25c] shadow-[0_0_12px_rgba(196,214,0,0.6)] transition-[width] duration-700" style={{ width: `${Math.max(0, Math.min(100, pct))}%` }} />
+    </div>
+  );
+}
+
+/** "Este mês": faturamento do mês cheio do ano passado e quanto dele já foi feito (mesmos filtros de loja e itens). */
+function LastYearMonthBar({ revenue, fullMonth, month, error }: { revenue: number; fullMonth: number | null; month: { from: string; to: string }; error: string }) {
+  const pct = fullMonth === null ? null : monthReachPct(revenue, fullMonth);
+  const short = (day: string) => `${day.slice(8, 10)}/${day.slice(5, 7)}`;
+  const label = `Mês cheio ${month.from.slice(5, 7)}/${month.from.slice(0, 4)}`;
+  return (
+    <div className="mt-3" title={`${label}: ${short(month.from)} a ${short(month.to)}/${month.from.slice(0, 4)} (faturamento líquido do VMSet)`}>
+      <div className="flex items-center justify-between gap-2 text-[11px] text-white/70">
+        <span className="flex min-w-0 items-center gap-1 font-semibold uppercase tracking-wide"><CalendarDays className="h-3.5 w-3.5 shrink-0 text-[#C4D600]" /><span className="truncate">{label}</span></span>
+        <span className="shrink-0 px-1.5 py-0.5 font-semibold tabular-nums text-white">
+          {fullMonth !== null ? formatMoney(fullMonth) : error ? <span className="font-medium text-white/60">{error}</span> : <Loader2 className="inline h-3.5 w-3.5 animate-spin text-white/60" aria-label="Carregando mês do ano passado" />}
+        </span>
+      </div>
+      <ProgressTrack pct={pct ?? 0} label={`${label} atingido`} />
+      {fullMonth !== null && (
+        <p className="mt-1.5 flex justify-between gap-2 text-[11px] tabular-nums text-white/70">
+          <span className="font-bold text-[#C4D600]">{pct === null ? "—" : `${percent(pct)} atingido`}</span>
+          <span className="truncate">{pct === null ? "sem vendas no ano passado" : revenue >= fullMonth ? "Mês do ano passado superado!" : `faltam ${formatMoney(fullMonth - revenue)}`}</span>
+        </p>
+      )}
+    </div>
+  );
+}
+
 /** Meta diária global (a mesma para todos, gravada no banco); só gestores veem o lápis. */
 function GoalBar({ revenue, goal, canEdit, updatedBy, onChange, title, note }: { revenue: number; goal: number | null; canEdit: boolean; updatedBy?: string | null; onChange: (value: number | null) => void; title: string; note?: string | null }) {
   const [editing, setEditing] = useState(false);
@@ -182,9 +215,7 @@ function GoalBar({ revenue, goal, canEdit, updatedBy, onChange, title, note }: {
           <span title={updatedBy ? `Definida por ${updatedBy}` : undefined} className="px-1.5 py-0.5 font-semibold tabular-nums text-white">{goal ? formatMoney(goal) : "Sem meta definida"}</span>
         )}
       </div>
-      <div className="mt-2 h-2.5 overflow-hidden rounded-full bg-white/10">
-        <div className="h-full rounded-full bg-gradient-to-r from-[#C4D600] to-[#e2f25c] shadow-[0_0_12px_rgba(196,214,0,0.6)] transition-[width] duration-700" style={{ width: `${pct}%` }} />
-      </div>
+      <ProgressTrack pct={pct} />
       {goal ? (
         <p className="mt-1.5 flex justify-between text-[11px] tabular-nums text-white/70">
           <span className="font-bold text-[#C4D600]">{percent((revenue / goal) * 100)}</span>
@@ -640,7 +671,9 @@ export default function LiveSalesPage() {
 
   // Mesmo período do ano passado (YoY): mesma fonte e regra líquida; os filtros de loja e itens são aplicados na tela.
   const lastYear = useMemo(() => (rangeValid ? yoyRange(period, range) : null), [rangeValid, period, range]);
-  const lastYearKey = lastYear ? `${lastYear.from}|${lastYear.to}` : "";
+  // "Este mês": busca o mês cheio do ano passado de uma vez (o YoY parcial usa só os dias pareados dele).
+  const lastYearMonth = useMemo(() => (lastYear && period === "month" ? fullMonthLastYear(range.from) : null), [lastYear, period, range.from]);
+  const lastYearKey = lastYear ? `${lastYear.from}|${lastYearMonth && lastYearMonth.to > lastYear.to ? lastYearMonth.to : lastYear.to}` : "";
   const [lastYearData, setLastYearData] = useState<{ key: string; orders: LiveOrder[]; returns: StoreReturn[] } | null>(null);
   const [lastYearError, setLastYearError] = useState("");
   useEffect(() => {
@@ -736,6 +769,14 @@ export default function LiveSalesPage() {
     const full = yoyCutoff ? dayKpis(lastYearScoped.orders, lastYearScoped.returns).revenue : kpisUntil.revenue;
     return { ...kpisUntil, fullRevenue: full };
   }, [lastYear, lastYearScoped, yoyCutoff]);
+  // Faturamento líquido do mês cheio do ano passado, com os mesmos filtros de loja e itens.
+  const lastYearMonthRevenue = useMemo(() => {
+    if (!lastYearMonth || !lastYearData || lastYearData.key !== lastYearKey) return null;
+    const inMonth = (day: string) => day >= lastYearMonth.from && day <= lastYearMonth.to;
+    const orders = ordersInStores(filterOrdersByItems(lastYearData.orders, itemFilter), selectedStores).filter((order) => inMonth(order.day ?? dayOfInstant(order.at)));
+    const returns = filterReturnsByItems(lastYearData.returns, itemFilter).filter((item) => (!selectedStores.length || selectedStores.includes(item.store)) && inMonth(item.day));
+    return dayKpis(orders, returns).revenue;
+  }, [lastYearMonth, lastYearData, lastYearKey, itemFilter, selectedStores]);
   // Hoje: hora a hora; períodos: dia a dia (destaque no dia de hoje, se estiver no intervalo).
   // Série "Ano passado": cada barra recebe o dia pareado (mesmo pareamento do card; nunca mistura outro mês).
   const hourly = useMemo<ChartPoint[]>(() => {
@@ -977,6 +1018,7 @@ export default function LiveSalesPage() {
               </div>
             </div>
             {lastYear && <YoyCompare current={kpis.revenue} previous={lastYearKpis?.revenue ?? null} fullDay={yoyCutoff && lastYearKpis ? lastYearKpis.fullRevenue : null} period={period} label={yoyLabel(period, { from: lastYear.pairs[0].last, to: lastYear.lastOfTo }, yoyCutoff)} pairs={yoyPairsDetail(lastYear.pairs)} error={lastYearError} />}
+            {lastYearMonth && <LastYearMonthBar revenue={kpis.revenue} fullMonth={lastYearMonthRevenue} month={lastYearMonth} error={lastYearError} />}
           </div>
         </section>
 

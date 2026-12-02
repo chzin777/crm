@@ -134,3 +134,19 @@ describe("variação e seta", () => {
     expect(page.indexOf("<YoyCompare")).toBeGreaterThan(page.indexOf("crm.orders} ped."));
   });
 });
+
+describe("mês cheio do ano passado (Este mês)", () => {
+  it("vai do dia 01 ao último dia do mesmo mês do ano anterior", async () => {
+    const { fullMonthLastYear } = await import("@/lib/sales-live/yoy");
+    expect(fullMonthLastYear("2026-12-01")).toEqual({ from: "2025-12-01", to: "2025-12-31" });
+    expect(fullMonthLastYear("2025-02-01")).toEqual({ from: "2024-02-01", to: "2024-02-29" });
+    expect(fullMonthLastYear("2026-11-01")).toEqual({ from: "2025-11-01", to: "2025-11-30" });
+  });
+
+  it("percentual atingido = atual ÷ mês cheio; sem base fica null", async () => {
+    const { monthReachPct } = await import("@/lib/sales-live/yoy");
+    expect(monthReachPct(250, 1000)).toBe(25);
+    expect(monthReachPct(1200, 1000)).toBe(120);
+    expect(monthReachPct(100, 0)).toBeNull();
+  });
+});
