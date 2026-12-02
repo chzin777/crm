@@ -452,6 +452,8 @@ export type WhatsAppTemplate = {
   headerText: string;
   examples: string[];
   rejectedReason?: string;
+  /** Categoria pedida na criação quando a Meta reclassificou o modelo (ex.: pedido Utilidade, aprovado como Marketing). */
+  previousCategory?: string;
 };
 
 type TemplateComponent = { type: string; format?: string; text?: string; buttons?: TemplateButton[]; example?: { header_handle?: string[]; body_text?: string[][] } };
@@ -465,8 +467,8 @@ function getAccountId() {
 export async function listTemplates(): Promise<WhatsAppTemplate[]> {
   const accountId = getAccountId();
   const data = await graph<{
-    data: { id: string; name: string; status: string; category: string; language: string; rejected_reason?: string; library_template_name?: string; components?: TemplateComponent[] }[];
-  }>(`/${accountId}/message_templates?limit=100&fields=name,status,category,language,components,rejected_reason,library_template_name`);
+    data: { id: string; name: string; status: string; category: string; previous_category?: string; language: string; rejected_reason?: string; library_template_name?: string; components?: TemplateComponent[] }[];
+  }>(`/${accountId}/message_templates?limit=100&fields=name,status,category,previous_category,language,components,rejected_reason,library_template_name`);
   // Amostras da Meta (hello_world, sample_*, biblioteca) nunca chegam às telas: só os modelos da empresa.
   return data.data.filter((item) => !isMetaSampleTemplate(item) && !["DELETED", "PENDING_DELETION"].includes(item.status)).map((item) => ({
     id: item.id,
@@ -482,6 +484,7 @@ export async function listTemplates(): Promise<WhatsAppTemplate[]> {
     headerText: item.components?.find((component) => component.type === "HEADER")?.text ?? "",
     examples: item.components?.find((component) => component.type === "BODY")?.example?.body_text?.[0] ?? [],
     rejectedReason: item.rejected_reason && item.rejected_reason !== "NONE" ? item.rejected_reason : undefined,
+    previousCategory: item.previous_category && item.previous_category !== item.category ? item.previous_category : undefined,
   }));
 }
 
@@ -554,9 +557,13 @@ export async function createTemplate(input: TemplateContent & { name: string; la
   });
 }
 
-/** Nome, idioma e categoria continuam os mesmos; a Meta revisa o conteúdo novo. */
-export async function editTemplate(id: string, input: TemplateContent) {
-  return graph<{ success: boolean }>(`/${id}`, { method: "POST", body: JSON.stringify({ components: await buildTemplateComponents(input) }) });
+/**
+ * Nome e idioma continuam os mesmos; a Meta revisa o conteúdo novo. A categoria só muda em modelo não aprovado
+ * (rejeitado ou pausado): a Meta não aceita trocar a categoria de um modelo aprovado.
+ */
+export async function editTemplate(id: string, input: TemplateContent & { category?: "UTILITY" | "MARKETING" }) {
+  const components = await buildTemplateComponents(input);
+  return graph<{ success: boolean; category?: string }>(`/${id}`, { method: "POST", body: JSON.stringify(input.category ? { category: input.category, components } : { components }) });
 }
 
 /** Consulta direta por nome: a listagem geral para em 100 modelos. */

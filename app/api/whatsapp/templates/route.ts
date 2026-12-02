@@ -146,7 +146,8 @@ export async function POST(request: Request) {
     if (!content) return NextResponse.json({ error }, { status: 400 });
 
     const created = await createTemplate({ ...content, name, language, category });
-    return NextResponse.json({ ok: true, id: created.id, status: created.status });
+    // A Meta pode reclassificar na criação (ex.: Utilidade com texto promocional vira Marketing): devolve as duas.
+    return NextResponse.json({ ok: true, id: created.id, status: created.status, requestedCategory: category, category: created.category ?? category });
   } catch (error) {
     console.error("[whatsapp/templates] falha ao criar:", error);
     return NextResponse.json({ error: error instanceof Error ? error.message : "Falha ao criar modelo." }, { status: 422 });
@@ -175,14 +176,25 @@ export async function PUT(request: Request) {
     const { content, error } = await readTemplateContent(form);
     if (!content) return NextResponse.json({ error }, { status: 400 });
 
+    // Troca de categoria: só em modelo rejeitado ou pausado (a Meta recusa em modelo aprovado).
+    const rawCategory = form.get("category");
+    const category = rawCategory === "MARKETING" || rawCategory === "UTILITY" ? rawCategory : undefined;
+    const categoryChange = category && category !== current.category ? category : undefined;
+    if (categoryChange && current.status === "APPROVED") {
+      return NextResponse.json({ error: "A Meta não permite trocar a categoria de um modelo aprovado. Crie um novo modelo com a categoria desejada." }, { status: 409 });
+    }
+
     const keepImage = form.get("keepHeaderImage") === "1" && current.headerFormat === "IMAGE" && current.headerImageUrl;
     await editTemplate(id, {
       ...content,
       headerImage: content.headerImage ?? (keepImage ? await downloadTemplateImage(current.headerImageUrl as string) : undefined),
       headerText: current.headerFormat === "TEXT" ? current.headerText : undefined,
+      category: categoryChange,
     });
-    await addAudit({ userId: guard.user.id, action: "template.edit", targetId: id, before: { name: current.name, status: current.status, body: current.body, footer: current.footer, buttons: current.buttons }, after: { body: content.body, footer: content.footer, buttons: content.buttons } });
-    return NextResponse.json({ ok: true });
+    await addAudit({ userId: guard.user.id, action: "template.edit", targetId: id, before: { name: current.name, status: current.status, category: current.category, body: current.body, footer: current.footer, buttons: current.buttons }, after: { category: categoryChange ?? current.category, body: content.body, footer: content.footer, buttons: content.buttons } });
+    // Categoria real conforme a Meta depois da edição (ela pode reclassificar de novo).
+    const updated = (await listTemplates().catch(() => [])).find((template) => template.id === id);
+    return NextResponse.json({ ok: true, requestedCategory: category ?? current.category, category: updated?.category ?? categoryChange ?? current.category });
   } catch (error) {
     console.error("[whatsapp/templates] falha ao editar:", error);
     return NextResponse.json({ error: error instanceof Error ? error.message : "Falha ao editar modelo." }, { status: 422 });

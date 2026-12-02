@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Bell, CheckCircle2, Clock3, FileText, Image as ImageIcon, Pencil, Plus, RefreshCw, Search, Send, Star, Trash2, X, XCircle } from "lucide-react";
+import { AlertTriangle, Bell, CheckCircle2, Clock3, FileText, Image as ImageIcon, Pencil, Plus, RefreshCw, Search, Send, Star, Trash2, X, XCircle } from "lucide-react";
 import { ownTemplates } from "@/lib/meta-sample-templates";
 import { NPS_SURVEY_LABELS, NPS_SURVEY_TYPES, NPS_TEMPLATE, NPS_TEMPLATES, npsTemplatePreset, type NpsSurveyType } from "@/lib/nps-scale";
 import { useCrmTheme } from "@/hooks/useCrmTheme";
@@ -29,6 +29,8 @@ type Template = {
   examples: string[];
   editUsage: TemplateEditUsage;
   rejectedReason?: string;
+  /** Categoria pedida quando a Meta reclassificou o modelo. */
+  previousCategory?: string;
 };
 
 const EDIT_LIMIT_NOTICE = `Limite da Meta para modelos aprovados: ${TEMPLATE_EDIT_LIMITS.perDay} edição a cada 24 horas e ${TEMPLATE_EDIT_LIMITS.perMonth} em 30 dias. Rejeitados e pausados não têm limite. A contagem considera as edições feitas pelo CRM.`;
@@ -318,10 +320,15 @@ export default function ModelosPage() {
         if (keepImage) form.set("keepHeaderImage", "1");
       }
       const response = await fetch("/api/whatsapp/templates", { method: editTarget ? "PUT" : "POST", body: form });
-      const result = (await response.json().catch(() => ({}))) as { error?: string; availableAt?: string };
+      const result = (await response.json().catch(() => ({}))) as { error?: string; availableAt?: string; requestedCategory?: string; category?: string };
       if (result.availableAt) throw new Error(`${result.error} Libera em ${formatDateTime(result.availableAt)}.`);
       if (!response.ok) throw new Error(result.error ?? (editTarget ? "Não foi possível editar o modelo." : "Não foi possível criar o modelo."));
-      toast.success(editTarget ? "Alteração enviada à Meta" : "Modelo enviado para análise", "A Meta avalia o modelo antes de liberar o uso.");
+      // A Meta decide a categoria final: se reclassificou, avisa com clareza (o pedido do usuário foi enviado como escolhido).
+      if (result.category && result.requestedCategory && result.category !== result.requestedCategory) {
+        toast.error("A Meta reclassificou a categoria", `Enviado como ${CATEGORY_LABEL[result.requestedCategory] ?? result.requestedCategory}, a Meta registrou como ${CATEGORY_LABEL[result.category] ?? result.category}. O custo segue a categoria da Meta.`, { duration: 12_000 });
+      } else {
+        toast.success(editTarget ? "Alteração enviada à Meta" : "Modelo enviado para análise", `Categoria ${CATEGORY_LABEL[result.category ?? category] ?? category}. A Meta avalia o modelo antes de liberar o uso.`);
+      }
       setIsCreateOpen(false);
       await load();
     } catch (err) {
@@ -468,6 +475,12 @@ export default function ModelosPage() {
                     <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${STATUS_STYLE[template.status] ?? "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300"}`}>{STATUS_LABEL[template.status] ?? template.status}</span>
                   </div>
                   <WhatsAppBubble image={template.headerFormat === "IMAGE" ? template.headerImageUrl || "" : null} body={template.body} footer={template.footer} buttons={template.buttons} />
+                  {template.previousCategory && (
+                    <p role="note" className="flex items-start gap-1.5 rounded-lg bg-[#F7915E]/10 px-2 py-1.5 text-[10px] text-[#9a3d12] dark:text-[#F7915E]">
+                      <AlertTriangle className="mt-px h-3 w-3 shrink-0" />
+                      <span className="min-w-0 break-words">Criado como {CATEGORY_LABEL[template.previousCategory] ?? template.previousCategory}, reclassificado pela Meta como {CATEGORY_LABEL[template.category] ?? template.category}. O custo segue a categoria da Meta.</span>
+                    </p>
+                  )}
                   {template.rejectedReason && <p className="text-[10px] text-[#9a3d12] dark:text-[#F7915E]">Motivo: {template.rejectedReason}</p>}
                   {["APPROVED", "REJECTED", "PAUSED"].includes(template.status) && (
                     <p className={`text-[10px] ${template.editUsage.availableAt ? "font-semibold text-[#9a3d12] dark:text-[#F7915E]" : "text-slate-400"}`}>{template.editUsage.availableAt ? `Edição liberada em ${formatDateTime(template.editUsage.availableAt)}` : editUsageLabel(template.editUsage)}</p>
@@ -527,10 +540,12 @@ export default function ModelosPage() {
               <div className="grid grid-cols-2 gap-3">
                 <label className={labelClass}>
                   Categoria
-                  <select value={category} disabled={Boolean(editTarget)} onChange={(event) => setCategory(event.target.value as "UTILITY" | "MARKETING")} className={`${inputClass} cursor-pointer disabled:cursor-not-allowed disabled:opacity-70`}>
+                  <select value={category} disabled={editTarget?.status === "APPROVED"} onChange={(event) => setCategory(event.target.value as "UTILITY" | "MARKETING")} className={`${inputClass} cursor-pointer disabled:cursor-not-allowed disabled:opacity-70`}>
                     <option value="UTILITY">Utilidade</option>
                     <option value="MARKETING">Marketing</option>
                   </select>
+                  {editTarget?.status === "APPROVED" && <span className="block text-[10px] font-normal text-slate-500 dark:text-slate-400">A Meta não permite trocar a categoria de modelo aprovado.</span>}
+                  {editTarget?.previousCategory && <span className="block text-[10px] font-normal text-[#9a3d12] dark:text-[#F7915E]">Criado como {CATEGORY_LABEL[editTarget.previousCategory] ?? editTarget.previousCategory}; a Meta reclassificou.</span>}
                 </label>
                 <label className={labelClass}>
                   Idioma
