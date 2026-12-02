@@ -1,12 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { KeyRound, Loader2, Lock, MessageSquare, Pencil, Plus, Save, Search, ShieldCheck, Smartphone, Trash2, Users, X, type LucideIcon } from "lucide-react";
+import { Eye, KeyRound, Loader2, Lock, MessageSquare, Pencil, Plus, Save, Search, ShieldCheck, Smartphone, Trash2, UserRound, Users, X, type LucideIcon } from "lucide-react";
 import { EntityDialog } from "@/components/EntityDialog";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { LoadingSpinner } from "@/components/LoadingSpinner";
 import { useToast } from "@/components/ToastProvider";
-import { ACTION_PERMISSIONS, APP_VIEW_CAPABILITIES, CHAT_CAPABILITIES, MODULES, PERMISSION_KEYS, normalizePermissions } from "@/lib/permissions";
+import { ACTION_PERMISSIONS, APP_VIEW_CAPABILITIES, CHAT_CAPABILITIES, MODULES, PERMISSION_KEYS, SCOPE_VIEWS, normalizePermissions } from "@/lib/permissions";
 
 interface RoleRecord {
   id: string;
@@ -24,16 +24,46 @@ const toModuleMap = (permissions: Record<string, boolean>): Record<string, boole
 
 const groups = [...new Set(MODULES.map((module) => module.group))];
 
-/** Tudo que "Marcar todas" liga (a visão do app fica de fora: são restrições, não acessos). */
-const GRANT_KEYS = [...MODULES, ...CHAT_CAPABILITIES, ...ACTION_PERMISSIONS].map((item) => item.key as string);
+/** Tudo que "Marcar todas" liga, inclusive a Visão Admin das telas (a visão do app fica de fora: são restrições, não acessos). */
+const GRANT_KEYS = [...MODULES, ...CHAT_CAPABILITIES, ...ACTION_PERMISSIONS, ...SCOPE_VIEWS].map((item) => item.key as string);
 
-type CardItem = { key: string; label: string; description: string };
+type CardItem = { key: string; label: string; description: string; admin?: string; attendant?: string };
+
+/** Escolha da visão da tela: ligada = Visão Admin (vê tudo), desligada = Visão Atendente (só o próprio recorte). */
+function ViewSwitch({ item, admin, onSet }: { item: CardItem; admin: boolean; onSet: (key: string, value: boolean) => void }) {
+  const option = (value: boolean, Icon: LucideIcon, label: string) => {
+    const selected = admin === value;
+    return (
+      <button
+        type="button"
+        role="radio"
+        aria-checked={selected}
+        onClick={() => onSet(item.key, value)}
+        className={`inline-flex min-w-0 cursor-pointer items-center justify-center gap-1.5 rounded-md px-2 py-1.5 text-[11px] font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#002187] dark:focus-visible:ring-[#C4D600] ${
+          selected ? "bg-[#051647] text-white shadow-sm dark:bg-[#C4D600] dark:text-[#051647]" : "text-slate-500 hover:bg-white hover:text-slate-800 dark:text-slate-400 dark:hover:bg-white/10 dark:hover:text-white"
+        }`}
+      >
+        <Icon className="h-3.5 w-3.5 shrink-0" /><span className="min-w-0 break-words text-center leading-tight">{label}</span>
+      </button>
+    );
+  };
+  return (
+    <li className="min-w-0 space-y-2 rounded-lg border border-slate-100 bg-slate-50/50 px-3 py-2.5 dark:border-slate-800/50 dark:bg-white/[0.03]">
+      <p className="break-words text-sm font-medium text-slate-900 dark:text-white">{item.label}</p>
+      <div role="radiogroup" aria-label={item.label} className="grid grid-cols-2 gap-1 rounded-lg bg-slate-100 p-1 dark:bg-slate-800/60">
+        {option(true, Eye, "Visão Admin (vê tudo)")}
+        {option(false, UserRound, "Visão Atendente")}
+      </div>
+      <p className="break-words text-[11px] text-slate-500 dark:text-slate-400">{admin ? item.admin : item.attendant}</p>
+    </li>
+  );
+}
 
 /**
  * Card de grupo de permissões: altura cheia da linha da grade (h-full + flex-col), lista flexível (flex-1)
- * e rodapé com o total sempre alinhado na base (mt-auto).
+ * e rodapé com o total sempre alinhado na base (mt-auto). Com `onSetView`, cada item vira a escolha de visão.
  */
-function PermissionCard({ icon: Icon, title, hint, items, draft, onToggle, onSetAll }: {
+function PermissionCard({ icon: Icon, title, hint, items, draft, onToggle, onSetAll, onSetView }: {
   icon: LucideIcon;
   title: string;
   hint?: string;
@@ -41,6 +71,7 @@ function PermissionCard({ icon: Icon, title, hint, items, draft, onToggle, onSet
   draft: Record<string, boolean>;
   onToggle: (key: string) => void;
   onSetAll?: (keys: string[], value: boolean) => void;
+  onSetView?: (key: string, value: boolean) => void;
 }) {
   const keys = items.map((item) => item.key);
   const active = keys.filter((key) => draft[key] === true).length;
@@ -66,6 +97,7 @@ function PermissionCard({ icon: Icon, title, hint, items, draft, onToggle, onSet
       <ul className="flex-1 space-y-3">
         {items.map((item) => {
           const checked = draft[item.key] === true;
+          if (onSetView) return <ViewSwitch key={item.key} item={item} admin={checked} onSet={onSetView} />;
           return (
             <li key={item.key} className="flex min-w-0 items-center justify-between gap-3 rounded-lg border border-slate-100 bg-slate-50/50 px-3 py-2.5 transition-colors dark:border-slate-800/50 dark:bg-white/[0.03]">
               <div className="min-w-0 flex-1">
@@ -77,7 +109,9 @@ function PermissionCard({ icon: Icon, title, hint, items, draft, onToggle, onSet
           );
         })}
       </ul>
-      <p className="mt-auto pt-4 text-[11px] font-medium tabular-nums text-slate-500 dark:text-slate-400">{active} de {keys.length} ativas</p>
+      <p className="mt-auto pt-4 text-[11px] font-medium tabular-nums text-slate-500 dark:text-slate-400">
+        {onSetView ? `${active} de ${keys.length} na Visão Admin` : `${active} de ${keys.length} ativas`}
+      </p>
     </section>
   );
 }
@@ -306,6 +340,9 @@ export default function PermissoesPage() {
   const actionItems = ACTION_PERMISSIONS.filter((item) => matches(item) || moduleLabel(item.module).toLowerCase().includes(term))
     .map((item) => ({ key: item.key, label: item.label, description: `${moduleLabel(item.module)} · ${item.description}` }));
   const appItems = APP_VIEW_CAPABILITIES.filter(matches);
+  const viewItems = SCOPE_VIEWS.filter((item) => matches({ label: item.label, description: `${item.admin} ${item.attendant}` }) || moduleLabel(item.module).toLowerCase().includes(term))
+    .map((item) => ({ key: item.key, label: item.label, description: item.admin, admin: item.admin, attendant: item.attendant }));
+  const setView = (key: string, value: boolean) => setKeys([key], value);
 
   const activePermissionCount = (roleId: string) => {
     const d = draft[roleId];
@@ -500,6 +537,9 @@ export default function PermissoesPage() {
             )}
             {showExtras && actionItems.length > 0 && (
               <PermissionCard icon={KeyRound} title="Ações nas telas" hint="Ver a tela é do módulo; estas liberam o que altera dados." items={actionItems} draft={selectedDraft} onToggle={toggle} onSetAll={setKeys} />
+            )}
+            {showExtras && viewItems.length > 0 && (
+              <PermissionCard icon={Eye} title="Visão nas telas" hint="Visão Admin vê a equipe toda; Visão Atendente vê só o próprio recorte (vale também nos dados enviados pelo servidor)." items={viewItems} draft={selectedDraft} onToggle={toggle} onSetView={setView} />
             )}
             {showExtras && appItems.length > 0 && (
               <PermissionCard icon={Smartphone} title="Visão no App" hint="Sem nenhuma marcada, o app abre na visão de vendedor: só as próprias vendas e a própria meta." items={appItems.map((item) => ({ ...item }))} draft={selectedDraft} onToggle={toggle} />

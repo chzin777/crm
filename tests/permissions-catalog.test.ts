@@ -11,7 +11,7 @@ vi.mock("@/lib/prisma", () => ({
 }));
 
 import {
-  ACTION_PERMISSIONS, APP_VIEW_CAPABILITIES, CHAT_CAPABILITIES, LEGACY_PERMISSION_KEYS, MODULES, PERMISSION_KEYS,
+  ACTION_PERMISSIONS, APP_VIEW_CAPABILITIES, CHAT_CAPABILITIES, LEGACY_PERMISSION_KEYS, MODULES, PERMISSION_KEYS, SCOPE_VIEWS,
   canAccessModule, normalizePermissions, resolveAccess, resolvePermissions,
 } from "@/lib/permissions";
 import { requireModule, requirePermission } from "@/lib/api-auth";
@@ -60,6 +60,26 @@ describe("catálogo de permissões", () => {
     // canAccessModule só olha a chave da tela.
     expect(canAccessModule("vendas", { painel: true })).toBe(false);
     expect(canAccessModule(null, {})).toBe(true);
+  });
+
+  it("visão por tela: padrão mantém o recorte de antes; gravada, Visão Atendente prende auditar/configurar", async () => {
+    for (const view of SCOPE_VIEWS) {
+      expect(view.key).toMatch(/^[a-z_]+\.visaoGeral$/);
+      expect(PERMISSION_KEYS).toContain(view.key);
+      expect(MODULES.some((module) => module.key === view.module)).toBe(true);
+    }
+    expect(resolvePermissions("user", { "chat.viewAll": true })["atendentes.visaoGeral"]).toBe(true);
+    expect(resolvePermissions("user", { atendentes: true })["atendentes.visaoGeral"]).toBe(false);
+    expect(resolvePermissions("user", { metricas: true })["metricas.visaoGeral"]).toBe(true);
+    expect(resolvePermissions("user", { metricas: true, "metricas.visaoGeral": false })["metricas.visaoGeral"]).toBe(false);
+    expect(resolvePermissions("admin", {})["atendentes.visaoGeral"]).toBe(true);
+
+    const { attendanceAccess } = await import("@/lib/attendants/access");
+    state.role = "user";
+    state.permissions = { atendentes: true, "atendentes.auditar": true, "atendentes.configurar": true, "atendentes.visaoGeral": false };
+    expect(await attendanceAccess("u1")).toEqual({ viewAll: false, audit: false, configure: false });
+    state.permissions = { atendentes: true, "atendentes.auditar": true, "atendentes.visaoGeral": true };
+    expect(await attendanceAccess("u1")).toEqual({ viewAll: true, audit: true, configure: false });
   });
 
   it("admin pode tudo, menos ficar restrito aos próprios clientes", () => {
@@ -149,8 +169,10 @@ describe("layout de /permissoes", () => {
     expect(page).toContain("line-clamp-1 min-w-0 text-base font-bold");
   });
 
-  it("um único componente de card para telas, atendimento, ações e app; tela mostra o efetivo", () => {
-    expect(page.match(/<PermissionCard\b/g)?.length).toBe(4);
+  it("um único componente de card para telas, atendimento, ações, visões e app; tela mostra o efetivo", () => {
+    expect(page.match(/<PermissionCard\b/g)?.length).toBe(5);
+    expect(page).toContain("Visão Admin (vê tudo)");
+    expect(page).toContain("Visão Atendente");
     expect(page).toContain("normalizePermissions(permissions)");
     expect(page).toMatch(/title="Ações nas telas"/);
   });

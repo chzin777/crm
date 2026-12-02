@@ -74,13 +74,33 @@ export const APP_VIEW_CAPABILITIES = [
   { key: "app.somenteMeusClientes", label: "Só os próprios clientes", description: "Funil e contatos (app e site) mostram só quem comprou com ele no VMSet ou foi atendido por ele" },
 ] as const;
 
+/**
+ * Visão por tela (recorte gerencial x operacional): ligada = Visão Admin (vê tudo); desligada = Visão Atendente
+ * (só o próprio recorte). Vale também nas APIs: a consulta é presa ao usuário, não só a interface.
+ */
+export const SCOPE_VIEWS = [
+  {
+    key: "atendentes.visaoGeral", module: "atendentes", label: "Visão de Desempenho de Atendentes",
+    admin: "Equipe toda: comparativo, filtro por atendente, metas e auditoria",
+    attendant: "Só o próprio desempenho, meta e atendimentos (auditar e configurar ficam sem efeito)",
+  },
+  {
+    key: "metricas.visaoGeral", module: "metricas", label: "Visão de Métricas de Atendimento",
+    admin: "Todas as filas e atendentes, ranking da equipe e conversão",
+    attendant: "Só os próprios atendimentos (filtro de atendente travado nele)",
+  },
+] as const;
+
+export type ScopeView = (typeof SCOPE_VIEWS)[number]["key"];
+
 export const PERMISSION_KEYS: readonly string[] = [
   ...MODULES.map((item) => item.key),
   ...CHAT_CAPABILITIES.map((item) => item.key),
   ...ACTION_PERMISSIONS.map((item) => item.key),
+  ...SCOPE_VIEWS.map((item) => item.key),
   ...APP_VIEW_CAPABILITIES.map((item) => item.key),
 ];
-export type PermissionKey = ModuleKey | ChatCapability | ActionPermission | (typeof APP_VIEW_CAPABILITIES)[number]["key"];
+export type PermissionKey = ModuleKey | ChatCapability | ActionPermission | ScopeView | (typeof APP_VIEW_CAPABILITIES)[number]["key"];
 
 /** Chaves antigas → atual (cargos virou /permissoes; "Disparos pelo pipeline" é a tela /campanhas). */
 export const LEGACY_PERMISSION_KEYS: Record<string, PermissionKey> = { cargos: "permissoes", disparos: "campanhas" };
@@ -109,6 +129,9 @@ const DEFAULTS: Partial<Record<PermissionKey, (raw: Raw) => boolean>> = {
   "metas.geral": (raw) => on(raw, "metas", "vendas.metaEditar"),
   "atendentes.auditar": (raw) => on(raw, "chat.viewAll"),
   "atendentes.configurar": (raw) => on(raw, "chat.viewAll"),
+  // Visões: o mesmo recorte de antes (equipe toda para quem auditava/configurava/supervisionava; métricas sempre gerais).
+  "atendentes.visaoGeral": (raw) => on(raw, "atendentes.auditar", "atendentes.configurar", "chat.viewAll"),
+  "metricas.visaoGeral": (raw) => on(raw, "metricas"),
   "brasil_points.regras": (raw) => on(raw, "brasil_points", "metas", "usuarios"),
   "brasil_points.lancar": (raw) => on(raw, "brasil_points", "metas", "usuarios"),
   "brasil_points.resgates": (raw) => on(raw, "brasil_points", "metas", "usuarios"),

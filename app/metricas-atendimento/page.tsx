@@ -85,6 +85,8 @@ export default function ServiceMetricsPage() {
   const [filters, setFilters] = useState<Filters>(() => ({ preset: "7d", start: todayBrt(), end: todayBrt(), queueId: "", assigneeId: "" }));
   const [reloadToken, setReloadToken] = useState(0);
   const [result, setResult] = useState<{ key: string; data?: ServiceMetrics; options?: Options; error?: string } | null>(null);
+  // Visão do cargo (/permissoes): "attendant" = só os próprios atendimentos, sem filtro de equipe nem conversão geral.
+  const [view, setView] = useState<"manager" | "attendant" | null>(null);
   const [sort, setSort] = useState<{ key: SortKey; dir: "asc" | "desc" }>({ key: "closed", dir: "desc" });
 
   const query = useMemo(() => {
@@ -100,9 +102,10 @@ export default function ServiceMetricsPage() {
     const controller = new AbortController();
     fetch(`/api/metrics/service?${query}`, { signal: controller.signal, cache: reloadToken ? "no-store" : "default" })
       .then(async (response) => {
-        const body = await response.json().catch(() => null) as { data?: ServiceMetrics; options?: Options; error?: string } | null;
+        const body = await response.json().catch(() => null) as { data?: ServiceMetrics; options?: Options; view?: "manager" | "attendant"; error?: string } | null;
         if (!response.ok || !body?.data) throw new Error(body?.error ?? "Não foi possível carregar as métricas.");
         setResult({ key: requestKey, data: body.data, options: body.options });
+        setView(body.view ?? "manager");
       })
       .catch((error: unknown) => {
         if (controller.signal.aborted) return;
@@ -166,7 +169,13 @@ export default function ServiceMetricsPage() {
             <DateRange start={filters.start} end={filters.end} max={todayBrt()} onChange={(range) => setFilters((current) => ({ ...current, ...range }))} />
           )}
           <FilterSelect icon={ListFilter} label="Fila" allLabel="Todas as filas" value={filters.queueId} options={(options?.queues ?? []).map((queue) => ({ value: queue.id, label: queue.name }))} onChange={(queueId) => setFilters((current) => ({ ...current, queueId }))} />
-          <FilterSelect icon={UserRound} label="Atendente" allLabel="Todos os atendentes" value={filters.assigneeId} options={(options?.operators ?? []).map((operator) => ({ value: operator.id, label: operator.name }))} onChange={(assigneeId) => setFilters((current) => ({ ...current, assigneeId }))} />
+          {view === "attendant" ? (
+            <span className="inline-flex h-9 max-w-full min-w-0 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-xs font-medium text-slate-600 dark:border-white/10 dark:bg-white/[0.03] dark:text-slate-300" title="Visão Atendente: só os seus atendimentos">
+              <UserRound className="h-3.5 w-3.5 shrink-0" /><span className="truncate">Seus atendimentos</span>
+            </span>
+          ) : (
+            <FilterSelect icon={UserRound} label="Atendente" allLabel="Todos os atendentes" value={filters.assigneeId} options={(options?.operators ?? []).map((operator) => ({ value: operator.id, label: operator.name }))} onChange={(assigneeId) => setFilters((current) => ({ ...current, assigneeId }))} />
+          )}
           <RefreshButton loading={loading} onClick={() => setReloadToken((token) => token + 1)} />
         </div>
       </header>
@@ -349,7 +358,7 @@ export default function ServiceMetricsPage() {
         </div>
       )}
 
-      {data && <ConversionInsights start={data.period.startDay} end={data.period.endDay} isDark={isDark} reloadToken={reloadToken} />}
+      {data && view === "manager" && <ConversionInsights start={data.period.startDay} end={data.period.endDay} isDark={isDark} reloadToken={reloadToken} />}
     </main>
   );
 }
