@@ -6,6 +6,7 @@ import { matchesBirthday, parseBirthDate, type BirthParts } from "@/lib/birthday
 import { blockedDigitVariants } from "@/lib/chat/blocked";
 import { bulkCampaignId, getBulkJob, listBulkJobs, toView, type BulkJob } from "@/lib/bulk-dispatch";
 import { getMetaPricing, priceFor } from "@/lib/meta-pricing";
+import { listTemplates } from "@/lib/meta-whatsapp";
 import { BIRTHDAY_COOLDOWN_DAYS, BIRTHDAY_DISPATCH_PREFIX, periodMatcher, toBirthdayRow, type BirthdayContact, type BirthdayPeriod, type BirthdayRow } from "@/lib/birthdays";
 
 const isoDay = (parts: BirthParts) => `${parts.year}-${parts.month}-${parts.day}`;
@@ -161,104 +162,31 @@ function summarize(job: BulkJob, metric: Funnel | undefined, pricing: Awaited<Re
   };
 }
 
-/** Situação de cada pessoa no disparo (a mais avançada que a Meta informou). */
-export type BirthdayRecipientStatus = "pending" | "sent" | "delivered" | "read" | "replied" | "failed" | "cancelled";
-
-export type BirthdayRecipient = {
-  contactId: string;
-  name: string;
-  phone: string;
-  status: BirthdayRecipientStatus;
-  error: string | null;
-  sentAt: string | null;
-  deliveredAt: string | null;
-  readAt: string | null;
-  repliedAt: string | null;
-  /** Primeira mensagem do cliente depois do envio (texto ou indicação de mídia). */
-  reply: string | null;
-  conversationId: string | null;
-};
-
-const REPLY_WINDOW_MS = 7 * 86_400_000;
-const lastDigits = (phone: string) => phone.replace(/\D/g, "").slice(-8);
-
-/** Um disparo de aniversário com o resumo e a lista de pessoas (status individual, falha e resposta). */
-export async function birthdayDispatchDetail(jobId: string): Promise<{ dispatch: BirthdayDispatch; recipients: BirthdayRecipient[] } | null> {
+/**
+ * Um disparo de aniversário para o modal de detalhes (o mesmo de /campanhas): resumo/funil, custo e conteúdo enviado.
+ * Os destinatários vêm de /api/campaigns/bulk:<id>/recipients, a mesma lista das campanhas.
+ */
+export async function birthdayDispatchDetail(jobId: string): Promise<{ dispatch: BirthdayDispatch; content: BirthdayDispatchContent } | null> {
   // A aba Disparos lista os envios de aniversário de toda a equipe: o detalhe segue a mesma regra (só lotes "Aniversariantes…").
   const job = await getBulkJob(jobId, "", true);
   if (!job || !job.stageName.startsWith(BIRTHDAY_DISPATCH_PREFIX)) return null;
   const campaignId = bulkCampaignId(job.id);
-  const [pricing, grouped, messages] = await Promise.all([
+  const [pricing, grouped] = await Promise.all([
     getMetaPricing(),
     prisma.campaignMessage.groupBy({ by: ["campaignId", "status"], where: { campaignId }, _count: { _all: true } }),
-    prisma.campaignMessage.findMany({
-      where: { campaignId },
-      select: { contactId: true, phone: true, status: true, sentAt: true, deliveredAt: true, readAt: true, repliedAt: true, failureReason: true, createdAt: true },
-      orderBy: { createdAt: "asc" },
-    }),
   ]);
-  const byContact = new Map<string, (typeof messages)[number]>();
-  const byPhone = new Map<string, (typeof messages)[number]>();
-  for (const message of messages) {
-    if (message.contactId) byContact.set(message.contactId, message);
-    byPhone.set(lastDigits(message.phone), message);
-  }
-
-  // Respostas: primeira mensagem do cliente depois do envio, em até 7 dias (uma consulta para o lote todo).
-  const repliedIds = messages.filter((message) => message.repliedAt && message.contactId).map((message) => message.contactId!);
-  const since = messages.reduce<Date | null>((min, message) => (message.sentAt && (!min || message.sentAt < min) ? message.sentAt : min), null);
-  const inbound = repliedIds.length && since
-    ? await prisma.chatMessage.findMany({
-      where: { author: "customer", deletedAt: null, createdAt: { gte: since }, conversation: { contactId: { in: repliedIds } } },
-      select: { text: true, transcription: true, attachment: true, metaMedia: true, createdAt: true, conversationId: true, conversation: { select: { contactId: true } } },
-      orderBy: { createdAt: "asc" },
-      take: 2000,
-    })
-    : [];
-  const conversations = job.items.length
-    ? await prisma.chatConversation.findMany({
-      where: { contactId: { in: job.items.map((item) => item.contactId).filter(Boolean) } },
-      select: { id: true, contactId: true, updatedAt: true },
-      orderBy: { updatedAt: "desc" },
-    })
-    : [];
-  const conversationOf = new Map<string, string>();
-  for (const row of conversations) if (!conversationOf.has(row.contactId)) conversationOf.set(row.contactId, row.id);
-
-  const replyOf = (contactId: string, sentAt: Date | null) => {
-    if (!sentAt) return null;
-    const limit = sentAt.getTime() + REPLY_WINDOW_MS;
-    const found = inbound.find((row) => row.conversation.contactId === contactId && row.createdAt >= sentAt && row.createdAt.getTime() <= limit);
-    if (!found) return null;
-    const text = (found.text || found.transcription || "").trim();
-    return { text: text || (found.attachment || found.metaMedia ? "[mídia enviada]" : "[mensagem sem texto]"), conversationId: found.conversationId };
+  // Conteúdo enviado: texto livre do lote ou o corpo do modelo aprovado na Meta (o lote guarda só nome e idioma).
+  const template = job.template
+    ? (await listTemplates().catch(() => [])).find((item) => item.name === job.template?.name && item.language === job.template?.language) ?? null
+    : null;
+  const content: BirthdayDispatchContent = {
+    text: job.text?.trim() || template?.body || "",
+    templateName: job.template?.name ?? null,
+    templateLanguage: job.template?.language ?? null,
+    headerImageUrl: template?.headerImageUrl ?? null,
+    attachments: job.attachments?.length ?? 0,
   };
-
-  const iso = (value: Date | null) => value?.toISOString() ?? null;
-  const recipients: BirthdayRecipient[] = job.items.map((item) => {
-    const message = (item.contactId ? byContact.get(item.contactId) : undefined) ?? byPhone.get(lastDigits(item.telefone));
-    let status: BirthdayRecipientStatus;
-    if (item.status === "PENDING" || item.status === "SENDING") status = "pending";
-    else if (item.status === "CANCELLED") status = "cancelled";
-    else if (item.status === "FAILED" || message?.status === "failed") status = "failed";
-    else if (message?.status === "replied" || message?.repliedAt) status = "replied";
-    else if (message?.status === "read" || message?.readAt) status = "read";
-    else if (message?.status === "delivered" || message?.deliveredAt) status = "delivered";
-    else status = "sent";
-    const reply = status === "replied" ? replyOf(item.contactId, message?.sentAt ?? null) : null;
-    return {
-      contactId: item.contactId,
-      name: item.nome || item.telefone,
-      phone: item.telefone,
-      status,
-      error: status === "failed" ? message?.failureReason ?? item.error ?? "Falha no envio" : null,
-      sentAt: iso(message?.sentAt ?? null),
-      deliveredAt: iso(message?.deliveredAt ?? null),
-      readAt: iso(message?.readAt ?? null),
-      repliedAt: iso(message?.repliedAt ?? null),
-      reply: reply?.text ?? null,
-      conversationId: reply?.conversationId ?? conversationOf.get(item.contactId) ?? null,
-    };
-  });
-  return { dispatch: summarize(job, tally(grouped).get(campaignId), pricing), recipients };
+  return { dispatch: summarize(job, tally(grouped).get(campaignId), pricing), content };
 }
+
+export type BirthdayDispatchContent = { text: string; templateName: string | null; templateLanguage: string | null; headerImageUrl: string | null; attachments: number };

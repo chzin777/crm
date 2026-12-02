@@ -52,6 +52,7 @@ import { FormMultiSelect } from "@/components/FormMultiSelect";
 import { useCrmData } from "@/hooks/useCrmData";
 import { useToast } from "@/components/ToastProvider";
 import { CampaignMetricsPanel } from "@/components/CampaignMetricsPanel";
+import { CampaignDetailsLayout, CampaignFunnelCards, CampaignProgressBar } from "@/components/campaign-details/CampaignDetailParts";
 import { CampaignRecipientsLog } from "@/components/CampaignRecipientsLog";
 import { BULK_STARTED_EVENT, BulkJobDetailsDialog, type BulkJobView } from "@/components/BulkDispatchTracker";
 import { AudienceOverlapNotice } from "@/components/AudienceOverlapNotice";
@@ -392,13 +393,7 @@ function sortIcon(sortConfig: { field: string; order: "asc" | "desc" }, field: s
   return <ChevronUp className={`h-3 w-3 transition-transform ${sortConfig.order === "desc" ? "rotate-180" : ""} text-[#002187] dark:text-[#C4D600]`} />;
 }
 
-function ProgressBar({ percent, tone = "default" }: { percent: number; tone?: "default" | "paused" }) {
-  return (
-    <div className="h-1.5 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700" role="progressbar" aria-valuenow={percent} aria-valuemin={0} aria-valuemax={100}>
-      <div className={`h-full rounded-full transition-all duration-500 ${tone === "paused" ? "bg-[#F7915E]" : "bg-[#002187] dark:bg-[#C4D600]"}`} style={{ width: `${percent}%` }} />
-    </div>
-  );
-}
+const ProgressBar = CampaignProgressBar;
 
 /** Listagem única de campanhas/disparos, criação com disparo direto e detalhes com acompanhamento ao vivo. */
 export function CampaignsView() {
@@ -2225,9 +2220,8 @@ export function CampaignsView() {
           size="2xl"
           onClose={() => { setSelectedCampaign(null); clearSelectedAttachments(); setUploadedAttachments([]); setFormError(""); }}
         >
-          <div className="flex h-full min-h-0 flex-col">
-            <div className="grid min-h-0 flex-1 gap-5 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
-              <div className="min-h-0 space-y-4 overflow-y-auto pr-1">
+          <CampaignDetailsLayout
+            main={<>
                 <section aria-label="Ações rápidas" className="flex flex-wrap gap-2">
                   <button type="button" onClick={() => duplicateCampaign(selectedCampaign)} className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-slate-200 px-3 text-xs font-semibold text-[#002187] hover:border-[#002187] hover:bg-[#002187]/5 dark:border-slate-700 dark:text-[#C4D600] dark:hover:border-[#C4D600] cursor-pointer"><Copy className="h-3.5 w-3.5" />Duplicar campanha</button>
                   {canResend(selectedCampaign) && (
@@ -2276,23 +2270,8 @@ export function CampaignsView() {
                   ) : (
                     <p className="mt-3 text-[11px] text-slate-500 dark:text-slate-400">{selectedLocked ? "Disparo registrado." : "Esta campanha ainda não foi disparada."}</p>
                   )}
-                  <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
-                    {[
-                      { label: "Enviados", value: selectedStats.sent, icon: Send, base: selectedStats.sent },
-                      { label: "Entregues", value: selectedStats.delivered, icon: CheckCheck, base: selectedStats.sent },
-                      { label: "Lidos", value: selectedStats.read, icon: Eye, base: selectedStats.delivered },
-                      { label: "Respostas", value: selectedStats.replied, icon: MessageCircleReply, base: selectedStats.delivered },
-                    ].map((step) => {
-                      const Icon = step.icon;
-                      return (
-                        <div key={step.label} className="rounded-lg bg-slate-50 p-2.5 dark:bg-slate-800/50">
-                          <p className="flex items-center gap-1 text-[10px] font-semibold text-slate-500 dark:text-slate-400"><Icon className="h-3 w-3" />{step.label}</p>
-                          <p className="mt-1 text-base font-bold tabular-nums text-slate-900 dark:text-white">{int(step.value)}</p>
-                          <p className="text-[10px] text-slate-400">{step.label !== "Enviados" && step.base > 0 ? `${Math.round((step.value / step.base) * 100)}%` : " "}</p>
-                        </div>
-                      );
-                    })}
-                  </div>
+                  <CampaignFunnelCards sent={selectedStats.sent} delivered={selectedStats.delivered} read={selectedStats.read} replied={selectedStats.replied} />
+                  {/* Funil compartilhado com o disparo de aniversário (CampaignFunnelCards).  */}
                 </section>
 
                 {selectedLocked || selectedMetaPending ? (
@@ -2365,14 +2344,9 @@ export function CampaignsView() {
                     <CampaignMetricsPanel type="campaign" id={selectedCampaign.id} />
                   </section>
                 )}
-              </div>
-
-              <div className="min-h-[360px] lg:min-h-0">
-                <CampaignRecipientsLog campaignId={selectedCampaign.id} live={selectedJob?.status === "running"} />
-              </div>
-            </div>
-
-            <footer className="mt-4 flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-4 dark:border-slate-800">
+            </>}
+            recipients={<CampaignRecipientsLog campaignId={selectedCampaign.id} live={selectedJob?.status === "running"} />}
+            footer={<>
               <div className="flex flex-wrap items-center gap-3">
                 <span className="flex items-center gap-1.5 text-[11px] text-slate-400"><Clock3 className="h-3.5 w-3.5" />Atualizada em {(() => { const time = new Date(selectedCampaign.dataAtualizacao).getTime(); return Number.isNaN(time) ? selectedCampaign.dataAtualizacao : formatDateTime(selectedCampaign.dataAtualizacao); })()}</span>
                 {!(selectedJob && (selectedJob.status === "running" || selectedJob.status === "paused")) && (
@@ -2385,8 +2359,8 @@ export function CampaignsView() {
                   {!isDispatchBlocked(selectedCampaign) && <button type="button" disabled={isDispatching} onClick={() => openDispatchConfirm([selectedCampaign.id], "single")} className={primaryButton}><Send className="h-3.5 w-3.5" />Disparar agora</button>}
                 </div>
               )}
-            </footer>
-          </div>
+            </>}
+          />
         </EntityDialog>
       )}
 
