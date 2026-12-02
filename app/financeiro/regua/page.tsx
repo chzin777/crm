@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ArrowRight, Check, Info, Loader2, MessageCircle, PhoneOff, Phone, Plus, RefreshCw, RotateCcw, Save, Search, Send,
-  ArrowDown, ArrowUp, Settings2, Trash2, TriangleAlert, Users, Zap, ZapOff,
+  ArrowDown, ArrowUp, ExternalLink, Settings2, Trash2, TriangleAlert, Users, Zap, ZapOff,
   Ban, ChevronUp, Flag, Minus, Pencil, Route, ShieldCheck,
 } from "lucide-react";
 import { useToast } from "@/components/ToastProvider";
@@ -25,12 +25,11 @@ type Stage = { callNumber: number; name: string; templateName: string | null; te
 type Template = { name: string; language: string; category: string; body: string; params: number };
 type Column = ConfiguredColumn;
 type PipelineData = { stages: Stage[]; columns: Column[]; unassigned: number; criticalDays: number; stores: { code: string; name: string }[] };
-type ReguaTab = "regua" | "chamadas" | "timeline";
+type ReguaTab = "regua" | "timeline";
 type Timeline = ReturnType<typeof buildTimeline<Stage>>;
 
 const REGUA_TABS: { id: ReguaTab; label: string; description: string }[] = [
-  { id: "regua", label: "Régua", description: "Etapas, gatilhos e regras" },
-  { id: "chamadas", label: "Chamadas", description: "Modelos e mensagens das etapas" },
+  { id: "regua", label: "Régua", description: "Etapas, gatilhos, regras e mensagens" },
   { id: "timeline", label: "Pipeline", description: "Andamento dos clientes por etapa" },
 ];
 
@@ -47,8 +46,6 @@ const sameStage = (left: Stage, right: Stage) =>
   left.minIntervalDays === right.minIntervalDays && left.templateName === right.templateName &&
   left.templateLanguage === right.templateLanguage && left.isActive === right.isActive &&
   left.variables.length === right.variables.length && left.variables.every((value, index) => value === right.variables[index]);
-const effectiveDayOf = (timeline: Timeline, callNumber: number, fallback: number) =>
-  timeline.find((mark) => mark.kind === "call" && mark.stage.callNumber === callNumber)?.day ?? fallback;
 
 export default function ReguaPage() {
   const toast = useToast();
@@ -69,7 +66,6 @@ export default function ReguaPage() {
   const [pipelineError, setPipelineError] = useState("");
   const [activeTab, setActiveTab] = useState<ReguaTab>("regua");
   const [expanded, setExpanded] = useState<number | null>(null);
-  const [selectedCall, setSelectedCall] = useState(1);
   const [editingPipeline, setEditingPipeline] = useState(false);
 
   const loadPipeline = useCallback(async (next: FilterState) => {
@@ -139,7 +135,32 @@ export default function ReguaPage() {
   function discard() {
     setStages(savedStages);
     setExpanded(null);
-    if (savedStages && !savedStages.some((stage) => stage.callNumber === selectedCall)) setSelectedCall(1);
+  }
+
+  /**
+   * Switch da etapa: ligado = Ativo, desligado = Inativo, gravado na hora (antes só valia depois de "Salvar",
+   * e ao sair da página a etapa voltava ao estado anterior). Etapa nova (não salva) muda só na tela.
+   */
+  async function toggleActive(stage: Stage, isActive: boolean) {
+    const saved = savedStages?.find((item) => item.callNumber === stage.callNumber);
+    if (!saved) return update(stage.callNumber, { isActive });
+    // Grava só a situação, sobre a versão salva: outras edições em andamento continuam pendentes.
+    // Exceção: ativar uma etapa cuja mensagem foi escolhida agora grava a etapa inteira (a Meta exige o modelo).
+    const whole = isActive && !saved.templateName && !!stage.templateName;
+    update(stage.callNumber, { isActive });
+    setSaving(true);
+    try {
+      const data = await readJson<{ stages: Stage[] }>(await fetch("/api/financeiro/regua", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...(whole ? stage : saved), isActive }) }));
+      const fresh = data.stages.find((item) => item.callNumber === stage.callNumber);
+      if (fresh) setSavedStages((current) => current?.map((item) => (item.callNumber === fresh.callNumber ? fresh : item)) ?? null);
+      if (fresh && whole) update(stage.callNumber, fresh);
+      toast.success(`${stage.name}: ${isActive ? "Ativo" : "Inativo"}`, isActive ? "Campanhas desta chamada podem ser enviadas." : "Nenhuma campanha desta chamada é enviada.");
+    } catch (error) {
+      update(stage.callNumber, { isActive: !isActive });
+      toast.error("Não foi possível mudar a situação", error instanceof Error ? error.message : undefined);
+    } finally {
+      setSaving(false);
+    }
   }
 
   function addStage() {
@@ -162,18 +183,24 @@ export default function ReguaPage() {
       setExpanded(null);
       return;
     }
-    if (!window.confirm(`Remover a etapa "${stage.name}" da régua? O histórico de envios é mantido.`)) return;
     setSaving(true);
     try {
+      // Antes de confirmar: envios na fila bloqueiam; envios já feitos ficam no histórico.
+      const impact = await readJson<{ pending: number; sent: number }>(await fetch(`/api/financeiro/regua?impact=${stage.callNumber}`, { cache: "no-store" }));
+      if (impact.pending > 0) {
+        toast.error("Não é possível excluir agora", `${int(impact.pending)} envio(s) da ${stage.name} estão na fila. Aguarde terminar ou cancele a campanha.`);
+        return;
+      }
+      const history = impact.sent > 0 ? `\n\n${int(impact.sent)} envio(s) já feitos por esta etapa continuam no histórico e nos relatórios.` : "";
+      if (!window.confirm(`Excluir a etapa "${stage.name}" da régua?\n\nEla deixa de existir no fluxo e nas campanhas de cobrança.${history}`)) return;
       const data = await readJson<{ stages: Stage[] }>(await fetch(`/api/financeiro/regua?callNumber=${stage.callNumber}`, { method: "DELETE" }));
       setSavedStages(data.stages);
       setStages((current) => current?.filter((item) => item.callNumber !== stage.callNumber) ?? null);
       setExpanded(null);
-      if (selectedCall === stage.callNumber) setSelectedCall(1);
-      toast.success(`${stage.name} removida`);
+      toast.success(`${stage.name} excluída`);
       void loadPipeline(applied);
     } catch (error) {
-      toast.error("Não foi possível remover a etapa", error instanceof Error ? error.message : undefined);
+      toast.error("Não foi possível excluir a etapa", error instanceof Error ? error.message : undefined);
     } finally {
       setSaving(false);
     }
@@ -189,7 +216,6 @@ export default function ReguaPage() {
     return query.toString();
   }, [applied]);
   const editable = canEdit && !saving;
-  const selected = stages?.find((stage) => stage.callNumber === selectedCall) ?? stages?.[0] ?? null;
 
   return (
     <main className="min-w-0 space-y-6 px-0 pb-6 pt-1 sm:p-8">
@@ -218,7 +244,7 @@ export default function ReguaPage() {
         )}
       </PageHeader>
 
-      <nav aria-label="Seções da régua de cobrança" className="grid min-w-0 grid-cols-3 gap-1 rounded-xl border border-slate-200 bg-slate-50 p-1 dark:border-slate-800 dark:bg-white/[0.03]" role="tablist">
+      <nav aria-label="Seções da régua de cobrança" className="grid min-w-0 grid-cols-2 gap-1 rounded-xl border border-slate-200 bg-slate-50 p-1 dark:border-slate-800 dark:bg-white/[0.03]" role="tablist">
         {REGUA_TABS.map((tab) => (
           <button
             key={tab.id}
@@ -246,10 +272,6 @@ export default function ReguaPage() {
         </section>
       )}
 
-      {activeTab === "chamadas" && warnings.map((warning) => (
-        <p key={warning} role="status" className="flex items-start gap-2 rounded-lg border border-[#F7915E]/40 bg-[#F7915E]/10 px-3 py-2 text-xs text-[#9a3d12] dark:text-[#F7915E]"><TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0" />{warning}</p>
-      ))}
-
       {activeTab === "regua" && (
         <section role="tabpanel" id="regua-panel-regua" aria-labelledby="regua-tab-regua" className="min-w-0 space-y-4">
           {!stages ? (
@@ -263,14 +285,15 @@ export default function ReguaPage() {
                 savedStages={savedStages ?? []}
                 templates={templates}
                 templatesLoaded={templatesLoaded}
+                templatesError={templatesError}
                 warnings={warnings}
                 editing={expanded}
                 canEdit={editable}
                 onEdit={setExpanded}
                 onChange={update}
+                onToggle={(stage, isActive) => void toggleActive(stage, isActive)}
                 onAdd={addStage}
                 onRemove={(stage) => void removeStage(stage)}
-                onOpenCall={(callNumber) => { setSelectedCall(callNumber); setActiveTab("chamadas"); }}
               />
               {canEdit && hasUnsavedChanges && (
                 <div role="status" className="sticky bottom-3 z-20 flex min-w-0 flex-col gap-2 rounded-2xl border border-[#F7915E]/40 bg-white p-3 shadow-lg sm:flex-row sm:items-center sm:justify-between dark:bg-[#0a1d52]">
@@ -282,29 +305,6 @@ export default function ReguaPage() {
                 </div>
               )}
             </>
-          )}
-        </section>
-      )}
-
-      {activeTab === "chamadas" && (
-        <section role="tabpanel" id="regua-panel-chamadas" aria-labelledby="regua-tab-chamadas" className="min-w-0">
-          {!stages || !selected ? (
-            <div className="flex justify-center py-16"><LoadingSpinner label="Carregando chamadas" /></div>
-          ) : (
-            <div className="grid min-w-0 gap-4 lg:grid-cols-[220px_minmax(0,1fr)]">
-              <CallPicker stages={stages} timeline={timeline} templates={templates} selected={selected.callNumber} onSelect={setSelectedCall} />
-              <CallEditor
-                key={selected.callNumber}
-                stage={selected}
-                effectiveDay={effectiveDayOf(timeline, selected.callNumber, selected.daysOverdue)}
-                templates={templates}
-                templatesError={templatesError}
-                templatesLoaded={templatesLoaded}
-                canEdit={editable}
-                campaignHref={canSend ? `/financeiro/campanhas?nova=1&call=${selected.callNumber}&${scope}` : null}
-                onChange={(patch) => update(selected.callNumber, patch)}
-              />
-            </div>
           )}
         </section>
       )}
@@ -415,8 +415,9 @@ function NumberStepper({ value, min, max, onChange, label, suffix, disabled }: {
 const fieldTitle = "text-xs font-semibold text-slate-700 dark:text-slate-200";
 const fieldHint = "mt-1 text-[11px] leading-snug text-slate-500 dark:text-slate-400";
 
-function StageEditor({ stage, canEdit, canRemove, onChange, onRemove, onDone, onOpenCall }: {
-  stage: Stage; canEdit: boolean; canRemove: boolean; onChange: (patch: Partial<Stage>) => void; onRemove: () => void; onDone: () => void; onOpenCall: () => void;
+function StageEditor({ stage, canEdit, templates, templatesLoaded, templatesError, onChange, onToggle, onDone }: {
+  stage: Stage; canEdit: boolean; templates: Template[]; templatesLoaded: boolean; templatesError: string;
+  onChange: (patch: Partial<Stage>) => void; onToggle: (isActive: boolean) => void; onDone: () => void;
 }) {
   const moment = momentOf(stage.daysOverdue);
   const days = Math.abs(stage.daysOverdue);
@@ -445,12 +446,12 @@ function StageEditor({ stage, canEdit, canRemove, onChange, onRemove, onDone, on
         <div className="min-w-0">
           <span className={fieldTitle}>Situação</span>
           <div className="mt-1.5 flex min-h-10 items-center">
-            <StatusSwitch checked={stage.isActive} disabled={!canEdit || !canActivate} label={`Situação da ${stage.name}`} onChange={(isActive) => onChange({ isActive })} />
+            <StatusSwitch checked={stage.isActive} disabled={!canEdit || !canActivate} label={`Situação da ${stage.name}`} onChange={onToggle} />
           </div>
           <p className={fieldHint}>
             {!canActivate
-              ? <>Para ativar, escolha a mensagem aprovada. <button type="button" onClick={onOpenCall} className="cursor-pointer font-semibold text-[#002187] underline-offset-2 hover:underline dark:text-[#C4D600]">Escolher mensagem</button></>
-              : stage.isActive ? "Ativa: campanhas desta chamada podem ser enviadas." : "Inativa: fica guardada, mas nenhuma campanha desta chamada é enviada."}
+              ? "Para ativar, escolha a mensagem aprovada logo abaixo."
+              : stage.isActive ? "Ligado = Ativo: campanhas desta chamada podem ser enviadas." : "Desligado = Inativo: fica guardada, mas nenhuma campanha desta chamada é enviada."}
           </p>
         </div>
         <div className="min-w-0">
@@ -485,6 +486,8 @@ function StageEditor({ stage, canEdit, canRemove, onChange, onRemove, onDone, on
         )}
       </div>
 
+      <StageMessage stage={stage} templates={templates} templatesLoaded={templatesLoaded} templatesError={templatesError} onChange={onChange} />
+
       <div className="min-w-0 rounded-xl bg-slate-50 p-3 dark:bg-white/[0.04]">
         <p className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 dark:text-slate-200"><ShieldCheck className="h-3.5 w-3.5 text-[#002187] dark:text-[#C4D600]" />Regras que sempre valem para esta etapa</p>
         <ul className="mt-2 grid gap-1.5 sm:grid-cols-2">
@@ -494,19 +497,16 @@ function StageEditor({ stage, canEdit, canRemove, onChange, onRemove, onDone, on
         </ul>
       </div>
 
-      <div className="flex min-w-0 flex-col-reverse gap-2 sm:flex-row sm:items-center sm:justify-between">
-        {canRemove ? (
-          <button type="button" onClick={onRemove} className="inline-flex h-9 cursor-pointer items-center justify-center gap-1.5 rounded-lg px-3 text-xs font-semibold text-red-600 hover:bg-red-50 dark:text-red-300 dark:hover:bg-red-500/10"><Trash2 className="h-3.5 w-3.5" />Remover etapa</button>
-        ) : <span className="hidden text-[11px] text-slate-400 sm:block">{stage.callNumber <= FIXED_STAGES ? "A 1ª e a 2ª etapa não podem ser removidas; desative-as se não usar." : "Remova primeiro as etapas seguintes."}</span>}
-        <button type="button" onClick={onDone} className={primaryButton}><Check className="h-3.5 w-3.5" />Concluir edição</button>
+      <div className="flex min-w-0 justify-end">
+        <button type="button" onClick={onDone} className={`${primaryButton} w-full sm:w-auto`}><Check className="h-3.5 w-3.5" />Concluir edição</button>
       </div>
     </fieldset>
   );
 }
 
-function ReguaFlow({ timeline, stages, savedStages, templates, templatesLoaded, warnings, editing, canEdit, onEdit, onChange, onAdd, onRemove, onOpenCall }: {
-  timeline: Timeline; stages: Stage[]; savedStages: Stage[]; templates: Template[]; templatesLoaded: boolean; warnings: string[]; editing: number | null; canEdit: boolean;
-  onEdit: (callNumber: number | null) => void; onChange: (callNumber: number, patch: Partial<Stage>) => void; onAdd: () => void; onRemove: (stage: Stage) => void; onOpenCall: (callNumber: number) => void;
+function ReguaFlow({ timeline, stages, savedStages, templates, templatesLoaded, templatesError, warnings, editing, canEdit, onEdit, onChange, onToggle, onAdd, onRemove }: {
+  timeline: Timeline; stages: Stage[]; savedStages: Stage[]; templates: Template[]; templatesLoaded: boolean; templatesError: string; warnings: string[]; editing: number | null; canEdit: boolean;
+  onEdit: (callNumber: number | null) => void; onChange: (callNumber: number, patch: Partial<Stage>) => void; onToggle: (stage: Stage, isActive: boolean) => void; onAdd: () => void; onRemove: (stage: Stage) => void;
 }) {
   const lastCall = stages[stages.length - 1]?.callNumber;
   const canAdd = canEdit && stages.length < MAX_CALLS;
@@ -567,27 +567,38 @@ function ReguaFlow({ timeline, stages, savedStages, templates, templatesLoaded, 
                     <p className="mt-1.5 flex min-w-0 flex-wrap items-center gap-x-1.5 text-[11px]">
                       <MessageCircle className="h-3 w-3 shrink-0 text-slate-400" />
                       {template || (stage.templateName && !templatesLoaded) ? <span className="min-w-0 truncate text-slate-500 dark:text-slate-400">Mensagem: {stage.templateName}</span>
-                        : <button type="button" onClick={() => onOpenCall(stage.callNumber)} className="cursor-pointer font-semibold text-[#b4521f] hover:underline dark:text-[#F7915E]">{stage.templateName ? "Mensagem indisponível · trocar" : "Sem mensagem · escolher"}</button>}
+                        : <button type="button" disabled={!canEdit} onClick={() => onEdit(stage.callNumber)} className="cursor-pointer font-semibold text-[#b4521f] hover:underline disabled:cursor-default disabled:no-underline dark:text-[#F7915E]">{stage.templateName ? "Mensagem indisponível · trocar" : "Sem mensagem · escolher"}</button>}
                     </p>
                   </div>
                   <div className="flex shrink-0 items-center gap-1">
-                    <StatusSwitch checked={stage.isActive} disabled={!canEdit || (!stage.isActive && !stage.templateName)} title={!stage.isActive && !stage.templateName ? "Escolha a mensagem antes de ativar" : undefined} label={`Situação da ${stage.name}`} onChange={(isActive) => onChange(stage.callNumber, { isActive })} />
+                    <StatusSwitch checked={stage.isActive} disabled={!canEdit || (!stage.isActive && !stage.templateName)} title={!stage.isActive && !stage.templateName ? "Escolha a mensagem antes de ativar" : undefined} label={`Situação da ${stage.name}`} onChange={(isActive) => onToggle(stage, isActive)} />
                     {canEdit && (
                       <button type="button" aria-expanded={open} onClick={() => onEdit(open ? null : stage.callNumber)} className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold text-[#002187] hover:bg-[#002187]/5 dark:text-[#C4D600] dark:hover:bg-white/5">
-                        {open ? <ChevronUp className="h-3.5 w-3.5" /> : <Pencil className="h-3.5 w-3.5" />}{open ? "Fechar" : "Editar"}
+                        {open ? <ChevronUp className="h-3.5 w-3.5" /> : <Pencil className="h-3.5 w-3.5" />}<span className="hidden sm:inline">{open ? "Fechar" : "Editar"}</span>
                       </button>
                     )}
+                    {canEdit && (() => {
+                      // Só a última etapa extra sai: cada chamada depende da anterior e o histórico fica pelo número da chamada.
+                      const removable = stage.callNumber > FIXED_STAGES && stage.callNumber === lastCall;
+                      const reason = stage.callNumber <= FIXED_STAGES ? "A 1ª e a 2ª etapa não podem ser excluídas; desligue para inativar." : "Exclua primeiro as etapas seguintes.";
+                      return (
+                        <button type="button" aria-label={`Excluir ${stage.name}`} title={removable ? `Excluir ${stage.name}` : reason} disabled={!removable} onClick={() => onRemove(stage)} className="grid h-9 w-9 cursor-pointer place-items-center rounded-lg text-red-600 hover:bg-red-50 disabled:cursor-not-allowed disabled:text-slate-300 disabled:hover:bg-transparent dark:text-red-300 dark:hover:bg-red-500/10 dark:disabled:text-slate-600">
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      );
+                    })()}
                   </div>
                 </div>
                 {open && (
                   <StageEditor
                     stage={stage}
                     canEdit={canEdit}
-                    canRemove={stage.callNumber > FIXED_STAGES && stage.callNumber === lastCall}
+                    templates={templates}
+                    templatesLoaded={templatesLoaded}
+                    templatesError={templatesError}
                     onChange={(patch) => onChange(stage.callNumber, patch)}
-                    onRemove={() => onRemove(stage)}
+                    onToggle={(isActive) => onToggle(stage, isActive)}
                     onDone={() => onEdit(null)}
-                    onOpenCall={() => onOpenCall(stage.callNumber)}
                   />
                 )}
               </article>
@@ -623,46 +634,21 @@ function StatusSwitch({ checked, disabled, title, label, onChange }: { checked: 
       <span className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${checked ? "bg-[#002187] dark:bg-[#C4D600]" : "bg-slate-300 dark:bg-slate-600"}`}>
         <span className={`h-4 w-4 rounded-full bg-white shadow transition-transform ${checked ? "translate-x-[18px]" : "translate-x-0.5"}`} />
       </span>
-      <span className={`w-11 text-left text-[11px] font-semibold ${checked ? "text-[#002187] dark:text-[#C4D600]" : "text-slate-500 dark:text-slate-400"}`}>{checked ? "Ativa" : "Inativa"}</span>
+      <span className={`w-12 text-left text-[11px] font-semibold ${checked ? "text-[#002187] dark:text-[#C4D600]" : "text-slate-500 dark:text-slate-400"}`}>{checked ? "Ativo" : "Inativo"}</span>
     </button>
   );
 }
 
 /* ------------------------------------------------------------------ */
-/* Aba Chamadas                                                        */
+/* Mensagem da etapa                                                   */
 /* ------------------------------------------------------------------ */
 
-function CallPicker({ stages, timeline, templates, selected, onSelect }: {
-  stages: Stage[]; timeline: Timeline; templates: Template[]; selected: number; onSelect: (callNumber: number) => void;
-}) {
-  return (
-    <nav aria-label="Chamadas da régua" className="flex min-w-0 gap-2 overflow-x-auto pb-1 lg:flex-col lg:overflow-visible lg:pb-0 [scrollbar-width:thin]">
-      {stages.map((stage) => {
-        const active = stage.callNumber === selected;
-        const approved = templates.some((item) => item.name === stage.templateName && item.language === stage.templateLanguage);
-        return (
-          <button
-            key={stage.callNumber}
-            type="button"
-            aria-current={active}
-            onClick={() => onSelect(stage.callNumber)}
-            className={`flex min-w-[168px] cursor-pointer items-center gap-2.5 rounded-xl border p-2.5 text-left transition-colors lg:min-w-0 ${active ? "border-[#002187] bg-[#002187]/5 ring-1 ring-[#002187]/30 dark:border-[#C4D600] dark:bg-[#C4D600]/10" : "border-slate-200 bg-white hover:border-slate-300 dark:border-slate-700 dark:bg-[#07194f]"}`}
-          >
-            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#051647] text-xs font-bold text-[#C4D600]">{stage.callNumber}ª</span>
-            <span className="min-w-0 flex-1">
-              <span className="block truncate text-xs font-bold text-slate-900 dark:text-white">{stage.name}</span>
-              <span className="block truncate text-[10px] text-slate-500 dark:text-slate-400">{dayLabel(effectiveDayOf(timeline, stage.callNumber, stage.daysOverdue))} · {approved ? "modelo aprovado" : stage.templateName ? "modelo indisponível" : "sem modelo"}</span>
-            </span>
-            <span aria-hidden className={`h-2 w-2 shrink-0 rounded-full ${stage.isActive ? "bg-[#C4D600]" : "bg-slate-300 dark:bg-slate-600"}`} />
-          </button>
-        );
-      })}
-    </nav>
-  );
-}
-
-function CallEditor({ stage, effectiveDay, templates, templatesError, templatesLoaded, canEdit, campaignHref, onChange }: {
-  stage: Stage; effectiveDay: number; templates: Template[]; templatesError: string; templatesLoaded: boolean; canEdit: boolean; campaignHref: string | null;
+/**
+ * Só vincula um modelo já aprovado pela Meta e mapeia as variáveis: criar e editar modelos fica em /modelos.
+ * (Substitui a antiga aba Chamadas.)
+ */
+function StageMessage({ stage, templates, templatesError, templatesLoaded, onChange }: {
+  stage: Stage; templates: Template[]; templatesError: string; templatesLoaded: boolean;
   onChange: (patch: Partial<Stage>) => void;
 }) {
   const template = templates.find((item) => item.name === stage.templateName && item.language === stage.templateLanguage) ?? null;
@@ -676,36 +662,22 @@ function CallEditor({ stage, effectiveDay, templates, templatesError, templatesL
   }
   const status = template ? "approved" : stage.templateName && !templatesLoaded ? "checking" : stage.templateName ? "missing" : "none";
   return (
-    <section className={`${cardClass} min-w-0 space-y-4`} aria-label={`Mensagem da ${stage.name}`}>
-      <header className="flex min-w-0 flex-wrap items-start justify-between gap-3">
+    <section className="min-w-0 space-y-3 rounded-xl border border-slate-200 p-3 sm:p-4 dark:border-slate-700" aria-label={`Mensagem da ${stage.name}`}>
+      <header className="flex min-w-0 flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
-          <h2 className="break-words text-base font-bold text-slate-900 dark:text-white">{stage.name}</h2>
-          <p className="text-[11px] text-slate-500 dark:text-slate-400">Mensagem Meta para envio fora da janela de 24 horas</p>
+          <h4 className={`${fieldTitle} flex items-center gap-1.5`}><MessageCircle className="h-3.5 w-3.5 text-[#002187] dark:text-[#C4D600]" />Mensagem da etapa</h4>
+          <p className={fieldHint}>Escolha um modelo já aprovado pela Meta (envio fora da janela de 24 h).</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <span className={`inline-flex items-center gap-1 rounded-full px-2 py-1 text-[10px] font-bold ${status === "approved" ? "bg-[#C4D600]/20 text-[#051647] dark:text-[#C4D600]" : status === "missing" ? "bg-[#F7915E]/15 text-[#9a3d12] dark:text-[#F7915E]" : "bg-slate-100 text-slate-600 dark:bg-white/10 dark:text-slate-300"}`}>
             {status === "approved" ? <><Check className="h-3 w-3" />Aprovado</> : status === "checking" ? "Verificando" : status === "missing" ? "Indisponível" : "Sem modelo"}
           </span>
-          {campaignHref && <Link href={campaignHref} className={ghostButton}><Send className="h-3.5 w-3.5" />Abrir campanha</Link>}
+          <Link href="/modelos" className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#002187] underline-offset-2 hover:underline dark:text-[#C4D600]">Criar ou editar modelos<ExternalLink className="h-3 w-3" /></Link>
         </div>
       </header>
 
-      <dl className="grid min-w-0 grid-cols-2 gap-2 sm:grid-cols-4">
-        {[
-          ["Gatilho", triggerLabel(stage.daysOverdue)],
-          ["Dia efetivo", dayLabel(effectiveDay)],
-          ["Intervalo", stage.callNumber === 1 ? "Não se aplica" : `${stage.minIntervalDays} dia(s) após a ${stage.callNumber - 1}ª`],
-          ["Status", stage.isActive ? "Ativa" : "Inativa"],
-        ].map(([label, value]) => (
-          <div key={label} className="min-w-0 rounded-lg bg-slate-50 px-2.5 py-2 dark:bg-white/5">
-            <dt className="text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">{label}</dt>
-            <dd className="truncate text-xs font-semibold text-slate-800 dark:text-slate-100">{value}</dd>
-          </div>
-        ))}
-      </dl>
-
       <div className="grid min-w-0 items-stretch gap-4 xl:grid-cols-2">
-        <fieldset disabled={!canEdit} className="flex min-w-0 flex-col gap-3">
+        <div className="flex min-w-0 flex-col gap-3">
           <label className={labelClass}>Modelo aprovado pela Meta
             <select className={`${inputClass} mt-1 cursor-pointer normal-case tracking-normal`} value={stage.templateName ? `${stage.templateName}|${stage.templateLanguage}` : ""} onChange={(event) => pickTemplate(event.target.value)}>
               <option value="">Selecione um modelo aprovado</option>
@@ -713,6 +685,7 @@ function CallEditor({ stage, effectiveDay, templates, templatesError, templatesL
               {templates.map((item) => <option key={`${item.name}|${item.language}`} value={`${item.name}|${item.language}`}>{item.name} · {item.language}</option>)}
             </select>
             {template && <span className="mt-1 block text-[10px] font-medium normal-case tracking-normal text-slate-500 dark:text-slate-400">Aprovado · idioma {template.language} · {template.category} · {template.params} variável(is)</span>}
+            {templatesLoaded && !templatesError && templates.length === 0 && <span className="mt-1 block text-[10px] font-medium normal-case tracking-normal text-[#9a3d12] dark:text-[#F7915E]">Nenhum modelo aprovado. Crie um em Modelos e aguarde a aprovação da Meta.</span>}
             {templatesError && <span className="mt-1 block normal-case tracking-normal text-red-600">{templatesError}</span>}
           </label>
           <div className="min-w-0 flex-1 rounded-xl border border-slate-200 p-3 dark:border-slate-700">
@@ -733,7 +706,7 @@ function CallEditor({ stage, effectiveDay, templates, templatesError, templatesL
               <p className="mt-2 text-[11px] text-slate-500 dark:text-slate-400">{template ? "Este modelo não usa variáveis." : "Escolha um modelo para mapear as variáveis {{1}}, {{2}}... aos dados do título."}</p>
             )}
           </div>
-        </fieldset>
+        </div>
 
         <section aria-label={`Pré-visualização do WhatsApp para ${stage.name}`} className="flex min-w-0 flex-col overflow-hidden rounded-xl border border-slate-200 bg-slate-50 dark:border-slate-700 dark:bg-[#051647]">
           <header className="flex items-center gap-2 border-b border-slate-200 bg-white px-3 py-2.5 dark:border-slate-700 dark:bg-[#07194f]">

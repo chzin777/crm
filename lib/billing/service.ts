@@ -143,12 +143,28 @@ export async function getStages(): Promise<StageView[]> {
   return stages;
 }
 
-/** Remove a última etapa extra (3ª em diante). O histórico de envios dessa chamada é preservado. */
+/** O que já existe ligado à chamada: envios na fila (bloqueiam a exclusão) e envios já feitos (histórico preservado). */
+export async function stageImpact(input: unknown) {
+  const callNumber = parseCallNumber(input);
+  if (!callNumber) throw new BillingError("Chamada inválida.");
+  const [pending, sent] = await Promise.all([
+    prisma.billingDispatch.count({ where: { callNumber, status: { in: ["pending", "sending"] } } }),
+    prisma.billingDispatch.count({ where: { callNumber, status: { in: [...DELIVERED_LIKE] } } }),
+  ]);
+  return { callNumber, pending, sent };
+}
+
+/**
+ * Remove a última etapa extra (3ª em diante). As do meio não saem porque cada chamada depende da anterior e o
+ * histórico de envios fica gravado pelo número da chamada. Com envio na fila, a exclusão é recusada.
+ */
 export async function deleteStage(input: unknown) {
   const callNumber = parseCallNumber(input);
   const stages = await getStages();
-  if (!callNumber || callNumber <= DEFAULT_STAGES.length) throw new BillingError("A 1ª e a 2ª chamada não podem ser removidas; desative-as.");
-  if (stages[stages.length - 1]?.callNumber !== callNumber) throw new BillingError("Remova primeiro a última etapa da régua.");
+  if (!callNumber || callNumber <= DEFAULT_STAGES.length) throw new BillingError("A 1ª e a 2ª chamada não podem ser excluídas; desative-as.");
+  if (stages[stages.length - 1]?.callNumber !== callNumber) throw new BillingError("Exclua primeiro a última etapa da régua.");
+  const impact = await stageImpact(callNumber);
+  if (impact.pending > 0) throw new BillingError(`Há ${impact.pending} envio(s) desta chamada na fila. Aguarde terminar ou cancele a campanha antes de excluir.`);
   await prisma.billingStage.delete({ where: { callNumber } });
   return getStages();
 }

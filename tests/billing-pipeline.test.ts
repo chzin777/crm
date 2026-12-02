@@ -23,14 +23,25 @@ const lookup = (records: Record<string, CallRecord> = {}): CallLookup => (titleI
 const sent = (days: number): CallRecord => ({ status: "delivered", sentAt: new Date(NOW.getTime() - days * 86_400_000).toISOString() });
 
 describe("separação da página da régua", () => {
-  it("exibe abas dedicadas e mantém cada responsabilidade em painel próprio", () => {
+  it("exibe abas dedicadas e mantém cada responsabilidade em painel próprio (sem a antiga aba Chamadas)", () => {
     const page = readFileSync("app/financeiro/regua/page.tsx", "utf8");
     expect(page).toContain('id: "regua"');
-    expect(page).toContain('id: "chamadas"');
+    expect(page).not.toContain('id: "chamadas"');
     expect(page).toContain('id: "timeline"');
     expect(page).toContain('role="tabpanel" id="regua-panel-regua"');
-    expect(page).toContain('role="tabpanel" id="regua-panel-chamadas"');
+    expect(page).not.toContain('id="regua-panel-chamadas"');
     expect(page).toContain('role="tabpanel" id="regua-panel-timeline"');
+    // Modelos são criados/editados em /modelos; a etapa só vincula um aprovado.
+    expect(page).toContain("function StageMessage(");
+    expect(page).toContain('href="/modelos"');
+  });
+
+  it("switch da etapa: ligado = Ativo, desligado = Inativo, gravado na hora; excluir em cada etapa", () => {
+    const page = readFileSync("app/financeiro/regua/page.tsx", "utf8");
+    expect(page).toContain('{checked ? "Ativo" : "Inativo"}');
+    expect(page).toContain("async function toggleActive(");
+    expect(page).toContain("aria-label={`Excluir ${stage.name}`}");
+    expect(page).toContain("/api/financeiro/regua?impact=");
   });
 
   it("a alternância usa estado comum, preservando o stage carregado em todos os blocos", () => {

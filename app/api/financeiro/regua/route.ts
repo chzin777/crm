@@ -1,11 +1,14 @@
 import { requireModule, requirePermission } from "@/lib/api-auth";
 import { billingErrorResponse } from "@/lib/billing/api";
-import { deleteStage, getStages, saveStage } from "@/lib/billing/service";
+import { deleteStage, getStages, saveStage, stageImpact } from "@/lib/billing/service";
 
-export async function GET() {
+/** ?impact=3: envios na fila e já feitos da chamada (confirmação antes de excluir a etapa). */
+export async function GET(request: Request) {
   const guard = await requireModule("financeiro");
   if (guard.response) return guard.response;
   try {
+    const impact = new URL(request.url).searchParams.get("impact");
+    if (impact) return Response.json(await stageImpact(impact));
     return Response.json({ stages: await getStages() });
   } catch (error) {
     return billingErrorResponse(error, "regua");
