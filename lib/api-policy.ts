@@ -23,7 +23,7 @@ export const API_POLICY = {
   "contacts/[id]/purchases": { GET: READ_CONTACT },
   "contacts/[id]/lenses": { GET: READ_CONTACT },
   dashboard: { GET: ["painel", "metricas"] },
-  "metrics/campaign": { GET: [...CAMPAIGN, "metricas", "painel"] },
+  "metrics/campaign": { GET: [...CAMPAIGN, "metricas", "painel", "aniversariantes"] },
   nps: { GET: ["nps"], POST: ["nps"] },
   "nps/whatsapp": { GET: ["nps"] },
   "pipeline/sync": { POST: ["pipelines"] },

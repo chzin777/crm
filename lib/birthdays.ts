@@ -2,11 +2,50 @@
  * Página /aniversariantes (puro: servidor, tela e testes): recortes do dia, da semana e do mês, situação de envio
  * de cada contato e os KPIs. As datas usam as mesmas regras de lib/birthday.ts (segmentos e automações).
  */
-import { ageOn, matchesBirthday, parseBirthDate, type BirthParts } from "@/lib/birthday";
+import { ageOn, birthdayKey, matchesBirthday, parseBirthDate, type BirthParts } from "@/lib/birthday";
 
-export const BIRTHDAY_RANGES = ["dia", "semana", "mes"] as const;
+/** "periodo": data específica (início = fim) ou período personalizado escolhido na tela. */
+export const BIRTHDAY_RANGES = ["dia", "semana", "mes", "periodo"] as const;
 export type BirthdayRange = (typeof BIRTHDAY_RANGES)[number];
-export const BIRTHDAY_RANGE_LABEL: Record<BirthdayRange, string> = { dia: "do dia", semana: "da semana", mes: "do mês" };
+export const BIRTHDAY_RANGE_LABEL: Record<BirthdayRange, string> = { dia: "do dia", semana: "da semana", mes: "do mês", periodo: "do período" };
+
+/** Período de busca: até 1 ano (um aniversário por pessoa). */
+export const BIRTHDAY_PERIOD_MAX_DAYS = 366;
+export type BirthdayPeriod = { from: BirthParts; to: BirthParts };
+
+/** "2026-12-05" → partes; null se a data não existe. */
+export function parseIsoDay(value: string | null | undefined): BirthParts | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec((value ?? "").trim());
+  if (!match) return null;
+  const [year, month, day] = [Number(match[1]), Number(match[2]), Number(match[3])];
+  const date = new Date(Date.UTC(year, month - 1, day));
+  if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return null;
+  return { year, month, day };
+}
+
+const utc = (parts: BirthParts) => Date.UTC(parts.year, parts.month - 1, parts.day);
+
+/** Valida início/fim (fim ≥ início, até 366 dias). */
+export function parseBirthdayPeriod(from: string | null | undefined, to: string | null | undefined): BirthdayPeriod | null {
+  const start = parseIsoDay(from);
+  const end = parseIsoDay(to || from);
+  if (!start || !end) return null;
+  const days = (utc(end) - utc(start)) / 86_400_000 + 1;
+  if (days < 1 || days > BIRTHDAY_PERIOD_MAX_DAYS) return null;
+  return { from: start, to: end };
+}
+
+/** Dias (MMDD) cobertos pelo período, já com a regra de 29/02 em ano não bissexto (via birthdayKey). */
+export function periodMatcher(period: BirthdayPeriod) {
+  const keys = new Set<number>();
+  const years = new Set<number>();
+  for (let time = utc(period.from); time <= utc(period.to); time += 86_400_000) {
+    const date = new Date(time);
+    keys.add((date.getUTCMonth() + 1) * 100 + date.getUTCDate());
+    years.add(date.getUTCFullYear());
+  }
+  return (birth: BirthParts) => [...years].some((year) => keys.has(birthdayKey(birth, year)));
+}
 
 /** Situação para o disparo: só "apto" entra na seleção. */
 export const BIRTHDAY_STATUSES = ["apto", "enviado", "bloqueado", "descadastrado", "sem_whatsapp", "sem_telefone"] as const;
@@ -73,16 +112,17 @@ export function birthdayStatus(input: { phone: string | null; marketingOptOut: b
   return "apto";
 }
 
-/** Linha da lista, ou null quando o contato não faz aniversário na semana nem no mês de `today`. */
-export function toBirthdayRow(contact: BirthdayContact, today: BirthParts, extra: { blocked: boolean; sentAt: string | null }): BirthdayRow | null {
+/** Linha da lista, ou null quando o contato não faz aniversário na semana, no mês de `today` nem no período escolhido. */
+export function toBirthdayRow(contact: BirthdayContact, today: BirthParts, extra: { blocked: boolean; sentAt: string | null }, inPeriod?: (birth: BirthParts) => boolean): BirthdayRow | null {
   const birth = parseBirthDate(contact.birthDate);
   if (!birth) return null;
   const ranges = {
     dia: matchesBirthday(contact.birthDate, "today", today),
     semana: matchesBirthday(contact.birthDate, "this_week", today),
     mes: matchesBirthday(contact.birthDate, "this_month", today),
+    periodo: inPeriod ? birth.year <= today.year && inPeriod(birth) : false,
   };
-  if (!ranges.semana && !ranges.mes) return null;
+  if (!ranges.semana && !ranges.mes && !ranges.periodo) return null;
   // Idade que completa no aniversário deste ano (mesmo que já tenha passado).
   const age = ageOn(birth, { year: today.year, month: 12, day: 31 });
   return {
@@ -104,7 +144,7 @@ export function birthdayKpis(rows: BirthdayRow[]): Record<BirthdayRange, Birthda
     const list = rows.filter((row) => row.ranges[range]);
     return { total: list.length, aptos: list.filter((row) => row.status === "apto").length, enviados: list.filter((row) => row.status === "enviado").length };
   };
-  return { dia: kpi("dia"), semana: kpi("semana"), mes: kpi("mes") };
+  return { dia: kpi("dia"), semana: kpi("semana"), mes: kpi("mes"), periodo: kpi("periodo") };
 }
 
 const plain = (value: string) => value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
@@ -126,6 +166,12 @@ export function filterBirthdays(rows: BirthdayRow[], input: { range: BirthdayRan
     .sort((a, b) => a.order - b.order || a.nome.localeCompare(b.nome, "pt-BR"));
 }
 
-/** Nome do envio em /campanhas: "Aniversariantes do dia · 01/12". */
-export const birthdayDispatchName = (range: BirthdayRange, today: BirthParts) => `Aniversariantes ${BIRTHDAY_RANGE_LABEL[range]} · ${pad(today.day)}/${pad(today.month)}`;
+const dayMonth = (parts: BirthParts) => `${pad(parts.day)}/${pad(parts.month)}`;
+
+/** Texto do período: "05/12" (data específica) ou "05/12 a 10/12". */
+export const birthdayPeriodLabel = (period: BirthdayPeriod) => (utc(period.from) === utc(period.to) ? dayMonth(period.from) : `${dayMonth(period.from)} a ${dayMonth(period.to)}`);
+
+/** Nome do envio em /campanhas: "Aniversariantes do dia · 01/12" ou "Aniversariantes · 05/12 a 10/12" (período). */
+export const birthdayDispatchName = (range: BirthdayRange, today: BirthParts, period?: BirthdayPeriod | null) =>
+  range === "periodo" && period ? `Aniversariantes · ${birthdayPeriodLabel(period)}` : `Aniversariantes ${BIRTHDAY_RANGE_LABEL[range === "periodo" ? "dia" : range]} · ${dayMonth(today)}`;
 export const BIRTHDAY_DISPATCH_PREFIX = "Aniversariantes";

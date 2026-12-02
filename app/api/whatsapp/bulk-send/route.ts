@@ -83,6 +83,10 @@ export async function POST(request: Request) {
 
   // Aniversariantes: número bloqueado no atendimento ou já parabenizado nos últimos 30 dias fica de fora (trava no servidor).
   if (stageName.startsWith(BIRTHDAY_DISPATCH_PREFIX)) {
+    // Quase todos estão fora da janela de 24 h do WhatsApp: só modelo aprovado pela Meta, sem texto livre nem anexo.
+    if (!templateName || files.length > 0) return Response.json({ error: "O envio de parabéns aceita apenas modelos aprovados pela Meta." }, { status: 400 });
+    const approved = (await listTemplates().catch(() => [])).some((item) => item.name === templateName && item.language === templateLanguage && item.status === "APPROVED");
+    if (!approved) return Response.json({ error: "Este modelo não está aprovado pela Meta. Escolha um modelo aprovado." }, { status: 400 });
     contactIds = await birthdayEligibleIds(contactIds.filter((id): id is string => typeof id === "string"));
     if (contactIds.length === 0) return Response.json({ error: "Nenhum contato disponível: os selecionados estão bloqueados ou já foram parabenizados nos últimos 30 dias." }, { status: 400 });
   }

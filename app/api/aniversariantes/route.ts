@@ -1,13 +1,14 @@
 import { requireModule } from "@/lib/api-auth";
 import { birthdayRows, brTodayParts } from "@/lib/birthdays-db";
-import { BIRTHDAY_RANGES, BIRTHDAY_STATUS_FILTERS, birthdayKpis, filterBirthdays, type BirthdayRange, type BirthdayStatusFilter } from "@/lib/birthdays";
+import { BIRTHDAY_RANGES, BIRTHDAY_STATUS_FILTERS, birthdayKpis, filterBirthdays, parseBirthdayPeriod, type BirthdayRange, type BirthdayStatusFilter } from "@/lib/birthdays";
 
 const PAGE_SIZES = [20, 50, 100];
 /** Teto da seleção "todos do recorte" (um envio em massa por vez). */
 const MAX_SELECT = 2000;
 
 /**
- * /aniversariantes: KPIs (dia, semana, mês), lista do recorte com busca, loja e situação, paginada.
+ * /aniversariantes: KPIs (dia, semana, mês e período escolhido), lista do recorte com busca, loja e situação, paginada.
+ * `range=periodo&from=AAAA-MM-DD&to=AAAA-MM-DD`: data específica (from = to) ou período de até 366 dias.
  * `ids=1`: só os aptos do recorte filtrado (seleção em lote), até 2.000.
  */
 export async function GET(request: Request) {
@@ -18,9 +19,11 @@ export async function GET(request: Request) {
   const status: BirthdayStatusFilter = BIRTHDAY_STATUS_FILTERS.find((item) => item === params.get("status")) ?? "todos";
   const search = (params.get("search") ?? "").slice(0, 80);
   const store = params.get("store") ?? "";
+  const period = params.has("from") ? parseBirthdayPeriod(params.get("from"), params.get("to")) : null;
+  if (range === "periodo" && !period) return Response.json({ error: "Período inválido: escolha datas válidas (fim depois do início, até 366 dias)." }, { status: 400 });
   try {
     const today = brTodayParts();
-    const rows = await birthdayRows(today);
+    const rows = await birthdayRows(today, period);
     const filtered = filterBirthdays(rows, { range, search, store, status });
     if (params.get("ids") === "1") {
       const aptos = filtered.filter((row) => row.status === "apto");
