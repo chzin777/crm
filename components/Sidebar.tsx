@@ -87,7 +87,7 @@ export function Sidebar({ collapsed, mobile = false }: { collapsed?: boolean; mo
     <aside
       className={mobile
         ? "flex h-full w-full flex-col overflow-hidden bg-white dark:bg-[#051647]"
-        : `sticky top-4 relative z-30 hidden h-[calc(100vh-2rem)] compact:top-2 compact:h-[calc(100vh-1rem)] shrink-0 flex-col overflow-visible rounded-2xl border border-[#e2e6ee] bg-white shadow-sm transition-[width] duration-200 ease-out lg:flex dark:border-slate-800 dark:bg-[#051647] ${isCollapsed ? "w-20" : "w-56 xl:w-64"}`}
+        : `sticky top-4 relative z-30 hidden h-[calc(100vh-2rem)] compact:top-2 compact:h-[calc(100vh-1rem)] shrink-0 flex-col overflow-visible rounded-2xl border border-[#e2e6ee] bg-white shadow-sm transition-[width] duration-200 ease-out lg:flex dark:border-slate-800 dark:bg-[#051647] ${isCollapsed ? "w-20" : "w-52 2xl:w-64 laptop:w-52"}`}
     >
       <div className="flex h-full flex-col text-[#47536a] dark:text-slate-300">
         {/* Header da logo — igual ao ecommerce */}

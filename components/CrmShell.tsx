@@ -28,7 +28,7 @@ export function CrmShell({ children }: { children: React.ReactNode }) {
     <div className="flex h-dvh flex-col overflow-x-hidden bg-[#f5f7fb] dark:bg-[#030d29]">
       <MobileHeader onMenu={openMenu} />
       <MobileDrawer open={menuOpen} onClose={closeMenu} />
-      <div className="mx-auto flex min-h-0 w-full max-w-[1920px] flex-1 items-start gap-0 overflow-hidden px-0 py-0 lg:py-4 lg:pl-6 lg:pr-4 xl:pl-8 xl:pr-6 lg:compact:py-2">
+      <div className="mx-auto flex min-h-0 w-full max-w-[1920px] flex-1 items-start gap-0 overflow-hidden px-0 py-0 lg:py-4 lg:pl-6 lg:pr-4 2xl:pl-8 2xl:pr-6 lg:compact:py-2 laptop:pl-4 laptop:pr-3">
         {/* Sidebar — componente único com toggle integrado (só no desktop) */}
         {desktop && (
           <div className="relative hidden lg:block">
@@ -48,11 +48,11 @@ export function CrmShell({ children }: { children: React.ReactNode }) {
         {/* Main content area with tab strip */}
         <main className={`h-full min-w-0 flex-1 overflow-x-hidden ${isChat ? "overflow-hidden" : "overflow-y-auto [scrollbar-gutter:stable]"}`}>
           {/* Tab strip sticky — igual ao ecommerce admin: h-[92px], rounded-t-2xl, backdrop-blur (no celular o cabeçalho substitui) */}
-          <div className="sticky top-0 z-20 hidden h-[92px] items-end gap-2 rounded-t-2xl border-b border-[#dfe3ea] bg-[#f1f3f7]/95 px-3 pt-4 backdrop-blur compact:h-14 compact:pt-2 dark:border-slate-800 dark:bg-[#0a1a3e]/95 sm:px-6 lg:flex">
+          <div className="sticky top-0 z-20 hidden h-[92px] items-end gap-2 rounded-t-2xl border-b border-[#dfe3ea] bg-[#f1f3f7]/95 px-3 pt-4 backdrop-blur compact:h-14 compact:pt-2 laptop:h-14 laptop:pt-2 dark:border-slate-800 dark:bg-[#0a1a3e]/95 sm:px-6 lg:flex">
             <TabSystem />
           </div>
           {/* Page content */}
-          <div className={`mx-auto w-full max-w-[1680px] ${isChat ? "h-full overflow-hidden p-0 lg:h-[calc(100%-92px)] lg:compact:h-[calc(100%-3.5rem)]" : "px-3 py-4 md:px-4 lg:px-5 lg:py-6 xl:px-10 xl:py-8 compact:py-3"}`}>
+          <div className={`mx-auto w-full max-w-[1680px] ${isChat ? "h-full overflow-hidden p-0 lg:h-[calc(100%-92px)] lg:compact:h-[calc(100%-3.5rem)] laptop:h-[calc(100%-3.5rem)]" : "px-3 py-4 md:px-4 lg:px-5 lg:py-6 2xl:px-10 2xl:py-8 compact:py-3 laptop:px-4"}`}>
             {isLoading && moduleKey !== null ? (
               <div className="flex h-64 items-center justify-center"><LoadingSpinner label="Verificando permissões..." /></div>
             ) : allowed ? (

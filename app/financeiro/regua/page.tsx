@@ -218,7 +218,7 @@ export default function ReguaPage() {
   const editable = canEdit && !saving;
 
   return (
-    <main className="min-w-0 space-y-6 px-0 pb-6 pt-1 sm:p-8">
+    <main className="min-w-0 space-y-6 px-0 pb-6 pt-1 sm:p-8 laptop:space-y-4 laptop:px-0 laptop:pt-1">
       <PageHeader title="Régua de Cobrança" description="Configure as etapas e regras, prepare mensagens aprovadas e acompanhe cada título no pipeline.">
         {canEdit && stages && (
           <span role="status" className={`inline-flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-[11px] font-semibold ${hasUnsavedChanges ? "bg-[#F7915E]/15 text-[#9a3d12] dark:text-[#F7915E]" : "bg-[#C4D600]/20 text-[#051647] dark:text-[#C4D600]"}`}>

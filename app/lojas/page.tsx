@@ -390,7 +390,7 @@ export default function LojasPage() {
     <div>
       <div>
 
-        <main className="min-w-0 space-y-6 px-0 pb-8 pt-1 sm:p-8">
+        <main className="min-w-0 space-y-6 px-0 pb-8 pt-1 sm:p-8 laptop:space-y-4 laptop:px-0 laptop:pt-1">
           <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
             <div>
               <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Lojas</h1>

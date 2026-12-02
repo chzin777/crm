@@ -51,7 +51,7 @@ export default function LogsCobrancaPage() {
   const totalAll = data ? Object.values(data.counts).reduce((total, value) => total + value, 0) : 0;
 
   return (
-    <main className="min-w-0 space-y-5 px-0 pb-6 pt-1 sm:p-8">
+    <main className="min-w-0 space-y-5 px-0 pb-6 pt-1 sm:p-8 laptop:space-y-4 laptop:px-0 laptop:pt-1">
       <PageHeader title="Logs de Cobrança" description="Auditoria de cada envio: pendente, enviado, entregue, lido, falha e bloqueios por número inválido ou duplicidade.">
         <button type="button" className={ghostButton} disabled={loading} onClick={() => void load()}><RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />Atualizar</button>
       </PageHeader>

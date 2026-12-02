@@ -80,7 +80,7 @@ export default function InadimplentesPage() {
   const rangeTo = result ? Math.min(result.totalCount, result.page * result.pageSize) : 0;
 
   return (
-    <main className="min-w-0 space-y-5 px-0 pb-6 pt-1 sm:p-8">
+    <main className="min-w-0 space-y-5 px-0 pb-6 pt-1 sm:p-8 laptop:space-y-4 laptop:px-0 laptop:pt-1">
       <PageHeader title="Inadimplentes" description="Títulos em aberto do VMSet por cliente: atrasados e a vencer, etapa da régua e telefone apto ao WhatsApp.">
         <FilterToggle open={showFilters} onClick={() => setShowFilters((open) => !open)} />
         <button type="button" className={ghostButton} disabled={loading} onClick={() => void load(applied, page, pageSize, true)}>

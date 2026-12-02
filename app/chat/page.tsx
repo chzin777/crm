@@ -625,7 +625,7 @@ function ChatWorkspace() {
   return (
     <div className="flex h-full w-full flex-col overflow-hidden">
       <div className="relative flex min-h-0 w-full flex-1 overflow-hidden border-t border-slate-200/80 bg-white dark:border-slate-800 dark:bg-[#07194f]">
-        <div className={`flex min-h-0 flex-col border-r border-slate-200/80 dark:border-slate-800 ${selectedId ? "hidden md:flex" : "flex"} w-full md:w-[320px] md:shrink-0 lg:w-[340px] 2xl:w-[360px]`}>
+        <div className={`flex min-h-0 flex-col border-r border-slate-200/80 dark:border-slate-800 ${selectedId ? "hidden md:flex" : "flex"} w-full md:w-[320px] md:shrink-0 lg:w-[340px] 2xl:w-[360px] laptop:w-[300px]`}>
           <ConversationList
             items={hiddenIds.size ? items.filter((item) => !hiddenIds.has(item.id)) : items}
             counts={counts}

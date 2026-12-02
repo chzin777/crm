@@ -96,7 +96,7 @@ export default function CampanhasCobrancaPage() {
   }
 
   return (
-    <main className="min-w-0 space-y-5 px-0 pb-6 pt-1 sm:p-8">
+    <main className="min-w-0 space-y-5 px-0 pb-6 pt-1 sm:p-8 laptop:space-y-4 laptop:px-0 laptop:pt-1">
       <PageHeader title="Campanhas de Cobrança" description="Envio em lote da 1ª ou 2ª chamada com modelo aprovado, prévia antes do disparo e acompanhamento da entrega.">
         <button type="button" className={ghostButton} onClick={() => void load()}><RefreshCw className="h-3.5 w-3.5" />Atualizar</button>
         {canSend && <button type="button" className={primaryButton} onClick={() => setCreating(true)}><Plus className="h-3.5 w-3.5" />Nova campanha</button>}

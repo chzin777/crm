@@ -227,7 +227,7 @@ export default function NpsPage() {
     <div>
       <div>
 
-        <main className="min-w-0 space-y-6 px-0 pb-6 pt-1 sm:p-8">
+        <main className="min-w-0 space-y-6 px-0 pb-6 pt-1 sm:p-8 laptop:space-y-4 laptop:px-0 laptop:pt-1">
           {(configError || responsesError) && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{configError || responsesError}</p>}
           <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
             <div>

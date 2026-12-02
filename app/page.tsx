@@ -769,7 +769,7 @@ export default function Home() {
         </div>
 
         {/* Etapas do funil */}
-        <main className="min-w-0 flex-1 px-6 sm:px-8 pb-10">
+        <main className="min-w-0 flex-1 px-6 sm:px-8 pb-10 laptop:px-0">
           {cardsError && <p role="alert" className="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{cardsError}</p>}
           {cardsSaving && <LoadingSpinner label="Salvando alterações no banco..." size={32} className="mb-4" />}
           {contactsError && <p role="alert" className="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{contactsError}</p>}

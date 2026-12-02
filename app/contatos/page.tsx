@@ -323,7 +323,7 @@ export default function ContatosPage() {
       <div className="flex-1 flex flex-col min-w-0">
 
         {/* Conteúdo */}
-        <main className="min-w-0 space-y-6 px-0 pb-10 pt-1 sm:px-8 sm:pt-8">
+        <main className="min-w-0 space-y-6 px-0 pb-10 pt-1 sm:px-8 sm:pt-8 laptop:space-y-4 laptop:px-0 laptop:pt-1">
           {dataError && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{dataError}</p>}
           <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
             <div>

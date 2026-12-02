@@ -99,7 +99,7 @@ export function CustomerPanel({ conversationId, canWrite, refreshKey, onNewFollo
   const done = followUps?.filter((item) => item.status !== "PENDING") ?? [];
 
   return (
-    <aside aria-label="Contexto do cliente" className="absolute inset-y-0 right-0 z-30 flex w-full max-w-full flex-col border-l border-slate-200/80 bg-white shadow-xl sm:w-[340px] lg:static lg:shrink-0 lg:shadow-none dark:border-slate-800 dark:bg-[#07194f]">
+    <aside aria-label="Contexto do cliente" className="absolute inset-y-0 right-0 z-30 flex w-full max-w-full flex-col border-l border-slate-200/80 bg-white shadow-xl sm:w-[340px] lg:shrink-0 2xl:static 2xl:shadow-none laptop:w-[320px] dark:border-slate-800 dark:bg-[#07194f]">
       <div className="flex h-14 shrink-0 items-center gap-2 border-b border-slate-200/80 px-3 dark:border-slate-800">
         <div role="tablist" aria-label="Painel do cliente" className="flex min-w-0 flex-1 items-center gap-0.5 rounded-lg bg-slate-100 p-0.5 dark:bg-white/[0.04]">
           {([

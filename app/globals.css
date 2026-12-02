@@ -3,6 +3,15 @@
 @custom-variant dark (&:where(.dark, .dark *));
 /* Notebooks (1366x768, 1536x864, 1080p com escala 125%+): pouca altura útil, layout mais denso. */
 @custom-variant compact (@media (max-height: 850px));
+/* Monitor pequeno de 14" (1280x720, 1366x768 e afins): desktop, mas estreito. Celular e telas 2xl não entram. */
+@custom-variant laptop {
+  @media (min-width: 1024px) and (max-width: 1535px) {
+    @slot;
+  }
+  @media (min-width: 1024px) and (max-width: 1600px) and (max-height: 850px) {
+    @slot;
+  }
+}
 
 @theme {
   --color-otb-blue-deep: #051647;
@@ -16,6 +25,22 @@
 /* Inter Typography System */
 html {
   font-size: 17px;
+}
+
+/*
+ * Monitor pequeno de notebook (14"): tudo que é medido em rem (texto, paddings, cards, cabeçalhos) fica ~6% a 12%
+ * menor, o que devolve área útil sem mexer no layout do celular (< 1024 px) nem no de telas amplas (2xl).
+ */
+@media (min-width: 1024px) and (max-width: 1535px) {
+  html {
+    font-size: 16px;
+  }
+}
+/* 1280x720, 1366x768 e 1080p com escala 125% (1536x~730): o mais apertado. */
+@media (min-width: 1024px) and (max-width: 1440px), (min-width: 1024px) and (max-width: 1600px) and (max-height: 850px) {
+  html {
+    font-size: 15px;
+  }
 }
 
 body {
