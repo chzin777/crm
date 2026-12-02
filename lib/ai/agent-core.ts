@@ -98,7 +98,7 @@ export function formatContext(input: { contactName: string | null; queueName: st
     "",
     ...(input.previous
       ? [
-          "Atendimento anterior com este cliente (já encerrado, mais antigas primeiro). Use para entender retomadas curtas como \"Achou?\", \"Tem?\", \"E aquele outro?\" ou \"Ficou quanto?\": elas falam do último assunto daqui, nunca de um nome de pessoa.",
+          "Atendimento anterior com este cliente (já encerrado, mais antigas primeiro). Use para entender retomadas curtas como \"Achou?\", \"Tem?\", \"E aquele outro?\" ou \"Ficou quanto?\": elas falam do último assunto daqui, nunca de um nome de pessoa. Cortesia depois do encerramento ou da pesquisa (\"Disponha\", \"Disponham!\", \"De nada\", \"Valeu\", \"Obrigado\", \"Tmj\", \"Até mais\") é só agradecimento: nunca é nome de pessoa, atendente ou pedido novo; não pergunte com quem o cliente quer falar. Responda no máximo com uma despedida curta ou use no_reply.",
           wrapUntrusted(input.previous, "atendimento anterior"),
           "",
         ]

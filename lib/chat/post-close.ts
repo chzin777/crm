@@ -12,11 +12,15 @@ import { isPostCloseCourtesy } from "@/lib/ai/ai-close";
 export async function absorbPostCloseCourtesy(reply: { externalId: string; phone: string; text: string; isText: boolean; receivedAt: Date }) {
   if (!reply.isText || !isCourtesyClosing(reply.text)) return false;
   const phones = phoneVariants(reply.phone);
-  const [open, last] = await Promise.all([
+  const [open, last, survey] = await Promise.all([
     prisma.chatConversation.findFirst({ where: { phone: { in: phones }, closedAt: null }, select: { id: true } }),
     prisma.chatConversation.findFirst({ where: { phone: { in: phones }, closedAt: { not: null } }, orderBy: { closedAt: "desc" }, select: { id: true, closedAt: true } }),
+    // Nota/comentário da pesquisa respondidos depois do encerramento: o "Disponham!" ao agradecimento também é cortesia.
+    prisma.npsFeedback.findFirst({ where: { phone: { in: phones }, answeredAt: { not: null } }, orderBy: { answeredAt: "desc" }, select: { answeredAt: true } }),
   ]);
-  if (!last || !isPostCloseCourtesy({ text: reply.text, isText: reply.isText, lastClosedAt: last.closedAt, receivedAt: reply.receivedAt, hasOpen: !!open })) return false;
+  if (!last?.closedAt) return false;
+  const surveyAt = survey?.answeredAt && survey.answeredAt > last.closedAt ? survey.answeredAt : null;
+  if (!isPostCloseCourtesy({ text: reply.text, isText: reply.isText, lastClosedAt: surveyAt ?? last.closedAt, receivedAt: reply.receivedAt, hasOpen: !!open })) return false;
   try {
     await prisma.chatMessage.create({ data: { conversationId: last.id, author: "customer", text: reply.text, externalId: reply.externalId, createdAt: reply.receivedAt } });
   } catch (error) {
