@@ -379,7 +379,7 @@ function MixBars({ slices, colorOf }: { slices: { key: string; label: string; am
   );
 }
 
-/** /vendas/ao-vivo: War Room da Black Friday (vendas faturadas no VMSet entrando em tempo real). */
+/** /vendas/ao-vivo: WAR MAP (vendas faturadas no VMSet entrando em tempo real). */
 export default function LiveSalesPage() {
   const { isDark } = useCrmTheme();
   const [orders, setOrders] = useState<LiveOrder[]>([]);
@@ -831,7 +831,7 @@ export default function LiveSalesPage() {
       <header className="sticky top-0 z-30 -mx-3 space-y-2.5 border-b border-slate-200/60 bg-white/85 px-3 pb-2.5 pt-3 backdrop-blur-xl dark:border-white/5 dark:bg-[#051647]/85 md:static md:mx-0 md:border-0 md:bg-transparent md:px-0 md:pt-5 md:backdrop-blur-none md:dark:bg-transparent">
         <div className="flex items-center justify-between gap-2">
           <div className="min-w-0">
-            <p className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.14em] text-[#F7915E]">Black Friday · War Room</p>
+            <p className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.14em] text-[#F7915E]">WAR MAP</p>
             <h1 className="flex items-center gap-2 text-xl font-bold tracking-tight text-[#051647] dark:text-white md:text-2xl">Vendas ao vivo</h1>
           </div>
           <div className="flex items-center gap-1.5">
