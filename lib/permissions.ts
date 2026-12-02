@@ -18,6 +18,7 @@ export const MODULES = [
   { key: "nps", label: "Pesquisas NPS", href: "/nps", group: "Marketing" },
   { key: "automacoes", label: "Automações", href: "/automacoes", group: "Marketing" },
   { key: "pontuacao", label: "Clientes VIP & Pontuação", href: "/clientes-vip", group: "Marketing" },
+  { key: "indicacoes", label: "Indicação Premiada", href: "/indicacoes", group: "Marketing" },
   { key: "lojas", label: "Lojas", href: "/lojas", group: "Gestão" },
   { key: "metas", label: "Metas de vendedores", href: "/vendas/metas", group: "Gestão" },
   { key: "premiacoes", label: "Campanhas e premiações", href: "/vendas/campanhas", group: "Gestão" },
@@ -59,6 +60,8 @@ export const ACTION_PERMISSIONS = [
   { key: "brasil_points.regras", module: "brasil_points", label: "Gerenciar regras e prêmios", description: "Regras de pontos, catálogo de prêmios e recálculo" },
   { key: "brasil_points.lancar", module: "brasil_points", label: "Lançar pontos manualmente", description: "Crédito ou débito manual no extrato" },
   { key: "brasil_points.resgates", module: "brasil_points", label: "Aprovar/recusar resgates", description: "Decide os pedidos de resgate de prêmios" },
+  { key: "indicacoes.regras", module: "indicacoes", label: "Gerenciar regras de indicação", description: "Criar, editar e desligar campanhas/regras e prêmios da Indicação Premiada" },
+  { key: "indicacoes.resgates", module: "indicacoes", label: "Dar baixa em prêmios de indicação", description: "Registrar a entrega/uso do prêmio, liberar ou cancelar indicações" },
   { key: "presenca.configurar", module: "configuracoes", label: "Configurar presença", description: "Tempo de inatividade até ficar Offline" },
   { key: "usuarios.vmset", module: "usuarios", label: "Vínculos do VMSet", description: "Lojas e CPF (vendedor VMSet) vinculados ao usuário" },
   { key: "financeiro.regua", module: "financeiro", label: "Configurar régua de cobrança", description: "Modelos, atraso mínimo e intervalo da 1ª e 2ª chamada" },
@@ -135,6 +138,10 @@ const DEFAULTS: Partial<Record<PermissionKey, (raw: Raw) => boolean>> = {
   "brasil_points.regras": (raw) => on(raw, "brasil_points", "metas", "usuarios"),
   "brasil_points.lancar": (raw) => on(raw, "brasil_points", "metas", "usuarios"),
   "brasil_points.resgates": (raw) => on(raw, "brasil_points", "metas", "usuarios"),
+  // Indicação Premiada: quem já cuidava de campanhas ou da pontuação de clientes.
+  indicacoes: (raw) => on(raw, "campanhas", "pontuacao"),
+  "indicacoes.regras": (raw) => on(raw, "indicacoes", "campanhas", "pontuacao"),
+  "indicacoes.resgates": (raw) => on(raw, "indicacoes", "campanhas", "pontuacao"),
   "presenca.configurar": (raw) => on(raw, "configuracoes"),
   "usuarios.vmset": (raw) => on(raw, "usuarios"),
 };

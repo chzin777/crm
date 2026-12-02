@@ -2,10 +2,31 @@ import { getSessionCookie } from "better-auth/cookies";
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 
-const PUBLIC_PATHS = ["/login", "/api/health", "/recuperar-senha", "/redefinir-senha", "/api/auth", "/api/whatsapp/webhook", "/api/chat/clock", "/api/automations/webhook/", "/api/webhooks/automacoes/","/api/contacts/sync", "/api/stores/sync", "/api/vendas/metas/sync", "/exclusao-de-dados", "/politica-de-privacidade", "/termos-de-servico", "/r/", "/_next", "/favicon.ico", "/icon.png", "/logos", "/images/brasil-point-transparent.png", "/w/"];
+const PUBLIC_PATHS = ["/login", "/api/health", "/recuperar-senha", "/redefinir-senha", "/api/auth", "/api/whatsapp/webhook", "/api/chat/clock", "/api/automations/webhook/", "/api/webhooks/automacoes/","/api/contacts/sync", "/api/stores/sync", "/api/vendas/metas/sync", "/exclusao-de-dados", "/politica-de-privacidade", "/termos-de-servico", "/r/", "/i/", "/_next", "/favicon.ico", "/icon.png", "/logos", "/images/brasil-point-transparent.png", "/w/"];
+
+/** Host do subdomínio da Indicação Premiada (REFERRAL_BASE_URL, ex.: https://indique.oticasbrasil.com.br), se for um host próprio. */
+function referralHost() {
+  try {
+    const base = process.env.REFERRAL_BASE_URL;
+    if (!base) return null;
+    const url = new URL(base);
+    return url.pathname.replace(/\/+$/, "") === "" ? url.host.toLowerCase() : null;
+  } catch {
+    return null;
+  }
+}
 
 export function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
+
+  // Subdomínio dedicado da indicação: /<código> vira /i/<código>; nada além do link fica exposto nesse host.
+  const indiqueHost = referralHost();
+  const host = (request.headers.get("x-forwarded-host") ?? request.headers.get("host") ?? "").toLowerCase();
+  if (indiqueHost && host === indiqueHost && !pathname.startsWith("/_next")) {
+    const code = pathname.replace(/^\/+(i\/)?/, "").split("/")[0] ?? "";
+    if (/^[A-Za-z0-9]{6,12}$/.test(code)) return NextResponse.rewrite(new URL(`/i/${code}`, request.url));
+    return new NextResponse("Link não encontrado.", { status: 404, headers: { "Content-Type": "text/plain; charset=utf-8" } });
+  }
 
   // Allow public paths without auth check
   if (PUBLIC_PATHS.some((p) => pathname.startsWith(p))) {

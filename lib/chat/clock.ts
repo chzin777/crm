@@ -31,6 +31,7 @@ import { attributeSales } from "@/lib/automations/attribution";
 import { scheduleDailyRfvp } from "@/lib/rfvp-db";
 import { runBudgetRecovery, runRecurrenceReminders, runWeeklyObjections } from "@/lib/commercial/jobs-db";
 import { scheduleBrasilPoints } from "@/lib/brasil-points/engine";
+import { scheduleReferralSync } from "@/lib/referrals/server";
 import { scheduleCatalogSync } from "@/lib/catalog/vmset-catalog";
 import { runAttendanceAttributionClock } from "@/lib/attendants/service";
 
@@ -359,6 +360,9 @@ export async function runClock() {
   // Brasil Points: vendas faturadas, devoluções/cancelamentos e NPS viram pontos (a cada 10 min, em segundo plano,
   // idempotente: re-sync nunca duplica nem estorna duas vezes).
   void scheduleBrasilPoints(now)?.catch((error: unknown) => void reportError("cron.brasil-points", error));
+
+  // Indicação Premiada: expira prazos, marca leads atendidos e valida compras no VMSet (a cada 10 min, em segundo plano).
+  void scheduleReferralSync(now)?.catch((error: unknown) => void reportError("cron.indicacoes", error));
 
   // Catálogo do VMSET (/produtos): sincronização incremental em segundo plano (produtos 15 min, saldo 5 min).
   void scheduleCatalogSync(now).catch((error: unknown) => void reportError("cron.catálogo", error));

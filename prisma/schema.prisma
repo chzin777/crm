@@ -1667,3 +1667,123 @@ model NetworkGoal {
   @@index([startDate, endDate])
   @@map("network_goals")
 }
+
+/// Indicação Premiada (prisma/referral-program.sql): regra/campanha com escopo, prêmios dos dois lados e antifraude.
+model ReferralCampaign {
+  id                         String    @id @default(cuid())
+  name                       String
+  description                String    @default("")
+  isActive                   Boolean   @default(false) @map("is_active")
+  startsAt                   DateTime? @map("starts_at") @db.Date
+  endsAt                     DateTime? @map("ends_at") @db.Date
+  /// "geral" | "produtos"
+  scopeType                  String    @default("geral") @map("scope_type")
+  scopeCategories            String[]  @default([]) @map("scope_categories")
+  scopeBrands                String[]  @default([]) @map("scope_brands")
+  scopeProductCodes          String[]  @default([]) @map("scope_product_codes")
+  /// PERCENTUAL_DESCONTO | VALOR_FIXO | BRINDE_PRODUTO | CREDITO_LOJA
+  referrerBenefitType        String    @map("referrer_benefit_type")
+  referrerBenefitValue       Decimal?  @map("referrer_benefit_value") @db.Decimal(14, 2)
+  referrerBenefitDescription String    @default("") @map("referrer_benefit_description")
+  referrerBenefitRules       String    @default("") @map("referrer_benefit_rules")
+  /// BRINDE_OCULOS | PERCENTUAL_DESCONTO | VALOR_FIXO | VOUCHER
+  referredBenefitType        String    @map("referred_benefit_type")
+  referredBenefitValue       Decimal?  @map("referred_benefit_value") @db.Decimal(14, 2)
+  referredBenefitDescription String    @default("") @map("referred_benefit_description")
+  referredEligibleItems      String    @default("") @map("referred_eligible_items")
+  minPurchaseAmount          Decimal   @default(0) @map("min_purchase_amount") @db.Decimal(14, 2)
+  /// "faturado" | "pedido"
+  requiredOrderStatus        String    @default("faturado") @map("required_order_status")
+  validityDays               Int       @default(30) @map("validity_days")
+  maxRewardsPerReferrer      Int?      @map("max_rewards_per_referrer")
+  blockSelfReferral          Boolean   @default(true) @map("block_self_referral")
+  autoRelease                Boolean   @default(true) @map("auto_release")
+  /// "whatsapp" | "formulario"
+  captureMode                String    @default("whatsapp") @map("capture_mode")
+  welcomeMessage             String    @default("") @map("welcome_message")
+  notifyTemplateName         String?   @map("notify_template_name")
+  notifyTemplateLanguage     String?   @map("notify_template_language")
+  createdBy                  String?   @map("created_by")
+  createdAt                  DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                  DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  codes                      ReferralCode[]
+  referrals                  Referral[]
+
+  @@map("referral_campaigns")
+}
+
+/// Link/código de indicação de um cliente numa campanha (único por cliente + campanha).
+model ReferralCode {
+  id                String           @id @default(cuid())
+  code              String           @unique
+  campaignId        String           @map("campaign_id")
+  campaign          ReferralCampaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  referrerContactId String           @map("referrer_contact_id")
+  clicks            Int              @default(0)
+  lastClickAt       DateTime?        @map("last_click_at") @db.Timestamptz(6)
+  createdBy         String?          @map("created_by")
+  createdAt         DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  clickLog          ReferralClick[]
+  referrals         Referral[]
+
+  @@unique([campaignId, referrerContactId])
+  @@index([referrerContactId])
+  @@map("referral_codes")
+}
+
+model ReferralClick {
+  id         String       @id @default(cuid())
+  codeId     String       @map("code_id")
+  code       ReferralCode @relation(fields: [codeId], references: [id], onDelete: Cascade)
+  campaignId String       @map("campaign_id")
+  source     String       @default("")
+  userAgent  String       @default("") @map("user_agent")
+  referer    String       @default("")
+  host       String       @default("")
+  createdAt  DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([codeId, createdAt(sort: Desc)])
+  @@index([campaignId, createdAt(sort: Desc)])
+  @@map("referral_clicks")
+}
+
+/// Indicação: CLICADO → LEAD_ATENDIDO → AGUARDANDO_COMPRA → CONVERTIDO_VALIDADO → PREMIO_LIBERADO → PREMIO_RESGATADO (ou EXPIRADO/CANCELADO).
+model Referral {
+  id                 String           @id @default(cuid())
+  codeId             String           @map("code_id")
+  code               ReferralCode     @relation(fields: [codeId], references: [id], onDelete: Cascade)
+  campaignId         String           @map("campaign_id")
+  campaign           ReferralCampaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  referrerContactId  String           @map("referrer_contact_id")
+  referredContactId  String?          @map("referred_contact_id")
+  referredName       String           @default("") @map("referred_name")
+  referredPhone      String           @default("") @map("referred_phone")
+  conversationId     String?          @map("conversation_id")
+  status             String           @default("CLICADO")
+  statusReason       String?          @map("status_reason")
+  leadAt             DateTime?        @map("lead_at") @db.Timestamptz(6)
+  expiresAt          DateTime?        @map("expires_at") @db.Timestamptz(6)
+  convertedAt        DateTime?        @map("converted_at") @db.Timestamptz(6)
+  orderReference     String?          @map("order_reference")
+  orderStore         String?          @map("order_store")
+  orderAmount        Decimal?         @map("order_amount") @db.Decimal(14, 2)
+  releasedAt         DateTime?        @map("released_at") @db.Timestamptz(6)
+  referrerRewardCode String?          @unique @map("referrer_reward_code")
+  referrerRewardNote String?          @map("referrer_reward_note")
+  referredRewardCode String?          @unique @map("referred_reward_code")
+  referrerRedeemedAt DateTime?        @map("referrer_redeemed_at") @db.Timestamptz(6)
+  referrerRedeemedBy String?          @map("referrer_redeemed_by")
+  referredRedeemedAt DateTime?        @map("referred_redeemed_at") @db.Timestamptz(6)
+  referredRedeemedBy String?          @map("referred_redeemed_by")
+  notifyStatus       String?          @map("notify_status")
+  notifyError        String?          @map("notify_error")
+  notifiedAt         DateTime?        @map("notified_at") @db.Timestamptz(6)
+  createdAt          DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime         @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@index([status, createdAt(sort: Desc)])
+  @@index([referrerContactId])
+  @@index([referredContactId])
+  @@index([referredPhone])
+  @@map("referrals")
+}

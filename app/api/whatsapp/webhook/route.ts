@@ -18,6 +18,7 @@ import { withMetaCode } from "@/lib/chat/meta-failure";
 import { confirmPhoneFallback, tryPhoneFallback, withLateMessage } from "@/lib/chat/phone-fallback";
 import { applyNpsDispatchStatus } from "@/lib/nps-dispatch";
 import { applyBillingDispatchStatus } from "@/lib/billing/service";
+import { attachReferralFromMessage } from "@/lib/referrals/server";
 
 /** Descadastro/reativação de campanhas pedido pelo próprio cliente. */
 async function handleOptOutCommand(conversationId: string, phone: string, command: OptOutCommand, text: string) {
@@ -266,6 +267,8 @@ export async function POST(request: Request) {
                 .catch((failure) => { void reportError("whatsapp.opt-out", failure, { phone: msg.from }); return false; });
               if (handled) { notifyChatChange(); continue; }
             }
+            // Indicação Premiada: [REF:CÓDIGO] na mensagem vincula o lead ao cliente que indicou (selo no /chat).
+            if (!recorded.autoReply) await attachReferralFromMessage(recorded.conversationId, recorded.text).catch((failure) => void reportError("whatsapp.indicacao", failure, { conversationId: recorded.conversationId }));
             // Automações (/automacoes) com gatilho "Mensagem recebida": rodam em segundo plano, sem atrasar o atendimento.
             if (!recorded.autoReply) void emitInboundMessageById(recorded.conversationId, recorded.text).catch((failure) => console.error("[whatsapp/webhook] automações:", failure));
             await runAutomation(recorded).catch((failure) => {

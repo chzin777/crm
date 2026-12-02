@@ -24,6 +24,7 @@ import { MessageList, type MessageListHandle } from "@/components/chat/MessageLi
 import { NewConversationDialog } from "@/components/chat/NewConversationDialog";
 import { PriorityPill } from "@/components/chat/PriorityPill";
 import { ChatTierBadge } from "@/components/TierBadge";
+import { ReferralBadge } from "@/components/chat/ReferralBadge";
 import type { TemplateChoice } from "@/components/chat/TemplatePicker";
 import { TransferDialog } from "@/components/chat/TransferDialog";
 import { alertsEnabled, disableAlerts, enableAlerts } from "@/lib/chat/alerts";
@@ -698,6 +699,7 @@ function ChatWorkspace() {
                   <div className="flex min-w-0 items-center gap-2">
                     <h3 title={open.name} className="truncate text-sm font-semibold text-slate-900 dark:text-white">{displayName(open.name)}</h3>
                     <ChatTierBadge tier={open.tier ?? null} />
+                    <ReferralBadge key={`${open.contactId}-ref`} contactId={open.contactId} />
                     <PriorityPill key={`${open.id}-priority`} priority={open.priority} onChange={canWrite && !open.closedAt ? (value) => void updateConversation({ priority: value }) : undefined} />
                   </div>
                   <p title={headerInfo} className="min-w-0 truncate text-xs text-slate-500 dark:text-slate-400">{headerInfo}</p>
