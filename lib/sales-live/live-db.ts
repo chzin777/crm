@@ -41,14 +41,14 @@ const state: State = (globalState.__salesLive ??= { snapshot: null, items: [], c
 state.crmConversations ??= new Map();
 state.campaigns ??= new Map();
 
-type StoreRow = { number: number; name: string; neighborhoods: string[]; city: string | null; address: string | null };
+type StoreRow = { number: number; name: string; neighborhoods: string[]; city: string | null; address: string | null; state: string | null };
 const STORE_TTL_MS = 10 * 60_000;
 const storeCache = ((globalState as { __salesLiveStores?: { at: number; rows: StoreRow[] } }).__salesLiveStores ??= { at: 0, rows: [] });
 
 /** Cadastro de lojas (nome, bairro e cidade) para o rótulo da unidade; relido a cada 10 min. */
 async function storeRows(): Promise<StoreRow[]> {
   if (storeCache.rows.length && Date.now() - storeCache.at < STORE_TTL_MS) return storeCache.rows;
-  const rows = await prisma.store.findMany({ select: { number: true, name: true, neighborhoods: true, city: true, address: true } }).catch((error) => {
+  const rows = await prisma.store.findMany({ select: { number: true, name: true, neighborhoods: true, city: true, address: true, state: true } }).catch((error) => {
     console.error("[vendas-ao-vivo] cadastro de lojas:", error);
     return null;
   });
@@ -186,8 +186,15 @@ async function matchCrmOrders(items: SaleItem[], pending: Set<string>) {
   return result;
 }
 
+/** UF do cadastro da loja (código do VMSet com ou sem zeros à esquerda); sem cadastro, sem UF. */
+const storeState = (rows: StoreRow[], store: string) => {
+  const code = store.replace(/^0+(?=\d)/, "");
+  const state = rows.find((item) => storeErpCode(item.name) === code)?.state?.trim().toUpperCase();
+  return state && /^[A-Z]{2}$/.test(state) ? state : undefined;
+};
+
 const storesOf = (orders: LiveSnapshot["orders"], rows: StoreRow[]) =>
-  [...new Map(orders.map((order) => [order.store, { store: order.store, storeLabel: order.storeLabel, search: storeSearchText(rows, order.store) }])).values()].sort((a, b) => a.storeLabel.localeCompare(b.storeLabel, "pt-BR", { numeric: true }));
+  [...new Map(orders.map((order) => [order.store, { store: order.store, storeLabel: order.storeLabel, search: storeSearchText(rows, order.store), state: storeState(rows, order.store) }])).values()].sort((a, b) => a.storeLabel.localeCompare(b.storeLabel, "pt-BR", { numeric: true }));
 
 /**
  * Vendas faturadas de um período (Esta semana, Este mês, Personalizado): mesma fonte e mesma regra do ao vivo

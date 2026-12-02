@@ -5,18 +5,18 @@ import Link from "next/link";
 import { Bar, CartesianGrid, Cell, ComposedChart, Area, AreaChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import {
   Activity, BadgeCheck, BadgeDollarSign, Bell, BellOff, CalendarDays, Check, ChevronLeft, ChevronRight, CreditCard, Expand, Eye, Glasses, Hash, LayoutList, Loader2, MessageCircle, Minimize, Package, Pencil,
-  Megaphone, Receipt, RefreshCw, Search, ShoppingBag, Store, Sun, Tags, Target, TrendingUp, Trophy, UserRound, Users, WifiOff, X, Zap, ArrowDownRight, ArrowUpRight, History,
+  MapPin, Megaphone, Receipt, RefreshCw, Search, ShoppingBag, Store, Sun, Tags, Target, TrendingUp, Trophy, UserRound, Users, WifiOff, X, Zap, ArrowDownRight, ArrowUpRight, History,
 } from "lucide-react";
 import { clockOf, cutoffGap, formatPct, fullMonthLastYear, monthReachPct, ordersUntil, weekdayOf, yoyChange, yoyLabel, yoyPairsDetail, yoyRange } from "@/lib/sales-live/yoy";
 import { goalTitle } from "@/lib/sales-goals/network";
 import { EntityDialog } from "@/components/EntityDialog";
 import { useToast } from "@/components/ToastProvider";
-import { ChartTooltip, FadeGradient, SegmentedControl, cardClass, chartTheme } from "@/components/dashboard/DashboardKit";
+import { ChartTooltip, FadeGradient, FilterSelect, SegmentedControl, cardClass, chartTheme } from "@/components/dashboard/DashboardKit";
 import { useCrmTheme } from "@/hooks/useCrmTheme";
 import { StoreMultiSelect } from "@/components/sales-live/StoreMultiSelect";
 import { ItemMultiSelect } from "@/components/sales-live/ItemMultiSelect";
 import { EMPTY_ITEM_FILTER, filterOrdersByItems, filterReturnsByItems, hasItemFilter, itemFilterOptions, itemTotals, type ItemFilter } from "@/lib/sales-live/item-filter";
-import { ordersInStores, searchOrders, storeSelectionLabel } from "@/lib/sales-live/filters";
+import { ordersInStores, placeLabel, placeOptions, scopeStores, searchOrders, storeInPlace, storeSelectionLabel } from "@/lib/sales-live/filters";
 import { LeaderboardCard } from "@/components/sales-live/LeaderboardCard";
 import { sellerKey, sellerLeaders, storeLeaders } from "@/lib/sales-live/leaderboard";
 import {
@@ -428,6 +428,8 @@ export default function LiveSalesPage() {
   const [status, setStatus] = useState<Status>("connecting");
   const [error, setError] = useState("");
   const [selectedStores, setSelectedStores] = useState<string[]>([]);
+  // Estado/Região ("uf:GO", "reg:Norte"; "" = todos): recorta as lojas pela UF do cadastro.
+  const [place, setPlace] = useState("");
   // Vendedor escolhido no ranking (loja|nome): filtra o feed; clicar de novo limpa.
   const [seller, setSeller] = useState<string | null>(null);
   const [itemFilter, setItemFilter] = useState<ItemFilter>(EMPTY_ITEM_FILTER);
@@ -674,7 +676,7 @@ export default function LiveSalesPage() {
   // "Este mês": busca o mês cheio do ano passado de uma vez (o YoY parcial usa só os dias pareados dele).
   const lastYearMonth = useMemo(() => (lastYear && period === "month" ? fullMonthLastYear(range.from) : null), [lastYear, period, range.from]);
   const lastYearKey = lastYear ? `${lastYear.from}|${lastYearMonth && lastYearMonth.to > lastYear.to ? lastYearMonth.to : lastYear.to}` : "";
-  const [lastYearData, setLastYearData] = useState<{ key: string; orders: LiveOrder[]; returns: StoreReturn[] } | null>(null);
+  const [lastYearData, setLastYearData] = useState<{ key: string; orders: LiveOrder[]; returns: StoreReturn[]; stores: LiveSnapshot["stores"] } | null>(null);
   const [lastYearError, setLastYearError] = useState("");
   useEffect(() => {
     if (!lastYearKey) return;
@@ -685,7 +687,7 @@ export default function LiveSalesPage() {
       .then(async (response) => {
         const body = (await response.json().catch(() => ({}))) as { data?: LiveSnapshot; error?: string };
         if (!response.ok || !body.data) throw new Error(body.error ?? "Comparativo indisponível.");
-        setLastYearData({ key: lastYearKey, orders: body.data.orders, returns: body.data.returns ?? [] });
+        setLastYearData({ key: lastYearKey, orders: body.data.orders, returns: body.data.returns ?? [], stores: body.data.stores ?? [] });
       })
       .catch((cause) => {
         if (!controller.signal.aborted) setLastYearError(cause instanceof Error ? cause.message : "Comparativo indisponível.");
@@ -716,7 +718,10 @@ export default function LiveSalesPage() {
   // Recorte de Produto/Marca/Categoria: cada pedido fica só com os itens filtrados (valor e unidades desses itens).
   const itemFiltered = hasItemFilter(itemFilter);
   // Período ou lojas mudaram: a meta do card é a desse recorte (Meta Geral da rede ou soma das lojas filtradas).
-  const goalQueryKey = rangeValid ? `${period}|${range.from}|${range.to}|${selectedStores.join(",")}` : "";
+  // Lojas conhecidas (deste período e do ano passado, com a UF) e o recorte final: lojas escolhidas dentro do Estado/Região.
+  const storeUniverse = useMemo(() => [...new Map([...(lastYearData?.stores ?? []), ...stores].map((item) => [item.store, item])).values()], [stores, lastYearData]);
+  const scopeCodes = useMemo(() => scopeStores(selectedStores, place, storeUniverse), [selectedStores, place, storeUniverse]);
+  const goalQueryKey = rangeValid ? `${period}|${range.from}|${range.to}|${scopeCodes.join(",")}` : "";
   useEffect(() => {
     if (!goalQueryKey) {
       goalQueryRef.current = null;
@@ -728,10 +733,10 @@ export default function LiveSalesPage() {
   }, [goalQueryKey]);
   const itemOrders = useMemo(() => filterOrdersByItems(orders, itemFilter), [orders, itemFilter]);
   const itemReturns = useMemo(() => filterReturnsByItems(returns, itemFilter), [returns, itemFilter]);
-  const storeOrders = useMemo(() => ordersInStores(orders, selectedStores), [orders, selectedStores]);
-  const scoped = useMemo(() => ordersInStores(itemOrders, selectedStores), [itemOrders, selectedStores]);
-  const store = selectedStores.length > 0;
-  const scopedReturns = useMemo(() => (selectedStores.length ? itemReturns.filter((item) => selectedStores.includes(item.store)) : itemReturns), [itemReturns, selectedStores]);
+  const storeOrders = useMemo(() => ordersInStores(orders, scopeCodes), [orders, scopeCodes]);
+  const scoped = useMemo(() => ordersInStores(itemOrders, scopeCodes), [itemOrders, scopeCodes]);
+  const store = scopeCodes.length > 0;
+  const scopedReturns = useMemo(() => (scopeCodes.length ? itemReturns.filter((item) => scopeCodes.includes(item.store)) : itemReturns), [itemReturns, scopeCodes]);
   const kpis = useMemo(() => dayKpis(scoped, scopedReturns), [scoped, scopedReturns]);
   const allKpis = useMemo(() => dayKpis(itemOrders, itemReturns), [itemOrders, itemReturns]);
   const itemTotal = useMemo(() => itemTotals(scoped, scopedReturns), [scoped, scopedReturns]);
@@ -749,8 +754,9 @@ export default function LiveSalesPage() {
       const entry = byStore.get(storeKey);
       if (entry) entry.amount -= amount;
     }
-    return stores.map((item) => ({ ...item, ...(byStore.get(item.store) ?? { amount: 0, orders: 0 }) })).sort((a, b) => b.amount - a.amount || b.orders - a.orders);
-  }, [itemOrders, itemReturns, stores]);
+    return stores.filter((item) => storeInPlace(item.state, place)).map((item) => ({ ...item, ...(byStore.get(item.store) ?? { amount: 0, orders: 0 }) })).sort((a, b) => b.amount - a.amount || b.orders - a.orders);
+  }, [itemOrders, itemReturns, stores, place]);
+  const places = useMemo(() => placeOptions(storeUniverse), [storeUniverse]);
   const crm = useMemo(() => crmShare(scoped), [scoped]);
   // Período que termina hoje: o último dia do ano passado só conta até a mesma hora de agora.
   const yoyCutoff = rangeValid && range.to === today ? clockOf(now.toISOString()) : null;
@@ -758,10 +764,10 @@ export default function LiveSalesPage() {
   const lastYearScoped = useMemo(() => {
     if (!lastYear || !lastYearData || lastYearData.key !== lastYearKey) return null;
     const days = new Set(lastYear.days);
-    const orders = ordersInStores(filterOrdersByItems(lastYearData.orders, itemFilter), selectedStores).filter((order) => days.has(order.day ?? dayOfInstant(order.at)));
-    const returns = filterReturnsByItems(lastYearData.returns, itemFilter).filter((item) => (!selectedStores.length || selectedStores.includes(item.store)) && days.has(item.day));
+    const orders = ordersInStores(filterOrdersByItems(lastYearData.orders, itemFilter), scopeCodes).filter((order) => days.has(order.day ?? dayOfInstant(order.at)));
+    const returns = filterReturnsByItems(lastYearData.returns, itemFilter).filter((item) => (!scopeCodes.length || scopeCodes.includes(item.store)) && days.has(item.day));
     return { orders, returns };
-  }, [lastYear, lastYearData, lastYearKey, itemFilter, selectedStores]);
+  }, [lastYear, lastYearData, lastYearKey, itemFilter, scopeCodes]);
   const lastYearKpis = useMemo(() => {
     if (!lastYear || !lastYearScoped) return null;
     const kpisUntil = dayKpis(ordersUntil(lastYearScoped.orders, lastYear.lastOfTo, yoyCutoff), lastYearScoped.returns);
@@ -773,10 +779,10 @@ export default function LiveSalesPage() {
   const lastYearMonthRevenue = useMemo(() => {
     if (!lastYearMonth || !lastYearData || lastYearData.key !== lastYearKey) return null;
     const inMonth = (day: string) => day >= lastYearMonth.from && day <= lastYearMonth.to;
-    const orders = ordersInStores(filterOrdersByItems(lastYearData.orders, itemFilter), selectedStores).filter((order) => inMonth(order.day ?? dayOfInstant(order.at)));
-    const returns = filterReturnsByItems(lastYearData.returns, itemFilter).filter((item) => (!selectedStores.length || selectedStores.includes(item.store)) && inMonth(item.day));
+    const orders = ordersInStores(filterOrdersByItems(lastYearData.orders, itemFilter), scopeCodes).filter((order) => inMonth(order.day ?? dayOfInstant(order.at)));
+    const returns = filterReturnsByItems(lastYearData.returns, itemFilter).filter((item) => (!scopeCodes.length || scopeCodes.includes(item.store)) && inMonth(item.day));
     return dayKpis(orders, returns).revenue;
-  }, [lastYearMonth, lastYearData, lastYearKey, itemFilter, selectedStores]);
+  }, [lastYearMonth, lastYearData, lastYearKey, itemFilter, scopeCodes]);
   // Hoje: hora a hora; períodos: dia a dia (destaque no dia de hoje, se estiver no intervalo).
   // Série "Ano passado": cada barra recebe o dia pareado (mesmo pareamento do card; nunca mistura outro mês).
   const hourly = useMemo<ChartPoint[]>(() => {
@@ -817,7 +823,7 @@ export default function LiveSalesPage() {
   const rangeLabel = range.from === range.to ? shortDate(range.from) : `${shortDate(range.from)} a ${shortDate(range.to)}`;
   const rangeDays = rangeValid ? Math.round((new Date(`${range.to}T12:00:00Z`).getTime() - new Date(`${range.from}T12:00:00Z`).getTime()) / 86_400_000) + 1 : 0;
   const selectedOrder = selected ? orders.find((order) => order.key === selected) ?? null : null;
-  const storeLabel = store ? storeSelectionLabel(stores, selectedStores) : "";
+  const storeLabel = !store ? "" : selectedStores.length ? storeSelectionLabel(stores, selectedStores) : placeLabel(place);
   const newCount = scoped.filter((order) => isNewSale(order, now, arrived[order.key])).length;
 
   const pickStores = (next: string[]) => {
@@ -828,12 +834,20 @@ export default function LiveSalesPage() {
     setItemFilter((current) => ({ ...current, [key]: next }));
     setPage(1);
   };
+  // Estado/Região novo: lojas escolhidas fora dele saem da seleção.
+  const pickPlace = (next: string) => {
+    setPlace(next);
+    if (next) setSelectedStores((current) => current.filter((code) => storeInPlace(storeUniverse.find((item) => item.store === code)?.state, next)));
+    setPage(1);
+  };
   const clearFilters = () => {
     setSelectedStores([]);
+    setPlace("");
     setItemFilter(EMPTY_ITEM_FILTER);
     setPage(1);
   };
   const activeChips: { key: string; label: string; remove: () => void }[] = [
+    ...(place ? [{ key: "place", label: placeLabel(place), remove: () => pickPlace("") }] : []),
     ...selectedStores.map((code) => ({ key: `s-${code}`, label: stores.find((item) => item.store === code)?.storeLabel ?? `Loja ${code}`, remove: () => pickStores(selectedStores.filter((item) => item !== code)) })),
     ...(["categories", "brands", "products"] as const).flatMap((key) => itemFilter[key].map((value) => ({ key: `${key}-${value}`, label: value, remove: () => pickItems(key, itemFilter[key].filter((item) => item !== value)) }))),
   ];
@@ -920,7 +934,12 @@ export default function LiveSalesPage() {
             </label>
           </div>
         </div>
-        <div className="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-3">
+        <div className="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-4">
+          {places.length > 0 && (
+            <div className="min-w-0 [&>button]:w-full [&>button]:max-w-none">
+              <FilterSelect icon={MapPin} label="Estado ou região" allLabel="Todos os estados" value={place} options={places} onChange={pickPlace} />
+            </div>
+          )}
           <ItemMultiSelect icon={Tags} noun="categoria" plural="categorias" options={itemOptions.categories} selected={itemFilter.categories} onChange={(next) => pickItems("categories", next)} />
           <ItemMultiSelect icon={BadgeCheck} noun="marca" plural="marcas" options={itemOptions.brands} selected={itemFilter.brands} onChange={(next) => pickItems("brands", next)} />
           <ItemMultiSelect icon={Package} noun="produto, modelo ou referência" plural="produtos" allLabel="Todos os produtos" options={itemOptions.products} selected={itemFilter.products} onChange={(next) => pickItems("products", next)} />
