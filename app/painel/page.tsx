@@ -4,9 +4,10 @@ import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { motion } from "motion/react";
 import { Bar, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { AlertTriangle, CalendarClock, Check, HeartPulse, Inbox, Moon, Receipt, RotateCcw, ShieldAlert, Smile, Sparkles, Store, TrendingUp, UserRound, UserRoundX, Users } from "lucide-react";
+import { AlertTriangle, CalendarClock, Check, HeartPulse, Inbox, Moon, Receipt, RotateCcw, ShieldAlert, ShoppingBag, Smile, Sparkles, Store, TrendingUp, UserRound, UserRoundX, Users } from "lucide-react";
 import { useCrmTheme } from "@/hooks/useCrmTheme";
 import { NewConversationDialog } from "@/components/chat/NewConversationDialog";
+import { ContactDetailModal, type ContactTab } from "@/components/contacts/ContactDetailModal";
 import { WhatsAppIcon } from "@/components/WhatsAppIcon";
 import { Avatar, ChartTooltip, CompareBars, DateRange, DeltaPill, EmptyState, FadeGradient, FilterSelect, KpiCard, KpiSkeleton, Legend, LoadingBar, Pagination, PanelHeader, RefreshButton, SegmentedControl, Skel, Sparkline, TONES, cardClass, chartTheme, type Tone } from "@/components/dashboard/DashboardKit";
 import type { CompareMode, CustomerDashboard, CustomerPeriodPreset, HealthSegment } from "@/lib/customer-dashboard";
@@ -131,6 +132,8 @@ export default function PainelPage() {
   const [riskFilter, setRiskFilter] = useState<"all" | "risco" | "critico">("all");
   const [riskPageState, setRiskPageState] = useState<{ key: string; page: number; dir: number }>({ key: "", page: 0, dir: 1 });
   const [conversation, setConversation] = useState<string | null>(null);
+  /** Ficha do cliente aberta da lista de risco: linha = Dados; "Ver compras" = Histórico de compras. */
+  const [openContact, setOpenContact] = useState<{ id: string; tab: ContactTab } | null>(null);
   const [pipelineState, setPipelineState] = useState<Record<string, "saving" | "added" | "exists" | "error">>({});
 
   const query = useMemo(() => {
@@ -351,8 +354,8 @@ export default function PainelPage() {
             </PanelHeader>
             {riskRows.length === 0 ? <EmptyState icon={Check} title="Nenhum cliente nesta faixa" text="Não há clientes em risco ou insatisfeitos para os filtros escolhidos." /> : (
               <div className="custom-scrollbar -mx-2 overflow-x-auto">
-                <div className="min-w-[920px] px-2">
-                  <div className="grid grid-cols-[minmax(0,1.6fr)_8rem_9rem_5rem_7.5rem_4rem_16rem] items-center gap-3 px-4 pb-3 text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+                <div className="min-w-[1060px] px-2">
+                  <div className="grid grid-cols-[minmax(0,1.6fr)_8rem_9rem_5rem_7.5rem_4rem_24rem] items-center gap-3 px-4 pb-3 text-[11px] font-semibold uppercase tracking-wider text-slate-400 dark:text-slate-500">
                     <span>Cliente</span><span>Situação</span><span>Última compra</span><span className="text-right">Pedidos</span><span className="text-right">LTV</span><span className="text-right">Nota</span><span className="text-right">Ações</span>
                   </div>
                   <motion.ul key={riskPage} initial={{ opacity: 0, x: riskPageState.dir * 14 }} animate={{ opacity: 1, x: 0 }} transition={{ duration: 0.22, ease: "easeOut" }} className="space-y-2" style={riskPageCount > 1 ? { minHeight: RISK_PAGE_SIZE * 78 - 8 } : undefined}>
@@ -360,7 +363,18 @@ export default function PainelPage() {
                       const meta = SEGMENTS[row.segment];
                       const state = pipelineState[row.id];
                       return (
-                        <li key={row.id} className="grid grid-cols-[minmax(0,1.6fr)_8rem_9rem_5rem_7.5rem_4rem_16rem] items-center gap-3 rounded-2xl border border-slate-200/60 bg-white/60 px-4 py-3.5 text-sm transition-all hover:-translate-y-px hover:border-slate-300/80 hover:shadow-[0_8px_24px_-12px_rgba(15,23,42,0.15)] dark:border-white/[0.05] dark:bg-white/[0.02] dark:hover:border-white/10">
+                        <li
+                          key={row.id}
+                          role="button"
+                          tabIndex={0}
+                          title="Abrir a ficha do cliente"
+                          onClick={() => setOpenContact({ id: row.id, tab: "dados" })}
+                          onKeyDown={(event) => {
+                            if (event.target !== event.currentTarget || (event.key !== "Enter" && event.key !== " ")) return;
+                            event.preventDefault();
+                            setOpenContact({ id: row.id, tab: "dados" });
+                          }}
+                          className="grid cursor-pointer grid-cols-[minmax(0,1.6fr)_8rem_9rem_5rem_7.5rem_4rem_24rem] items-center gap-3 rounded-2xl outline-none focus-visible:ring-2 focus-visible:ring-[#002187]/40 border border-slate-200/60 bg-white/60 px-4 py-3.5 text-sm transition-all hover:-translate-y-px hover:border-slate-300/80 hover:shadow-[0_8px_24px_-12px_rgba(15,23,42,0.15)] dark:border-white/[0.05] dark:bg-white/[0.02] dark:hover:border-white/10">
                           <div className="flex min-w-0 items-center gap-3">
                             <Avatar name={row.name} tone={meta.tone} />
                             <span className="min-w-0">
@@ -376,7 +390,10 @@ export default function PainelPage() {
                           <span className="text-right tabular-nums text-slate-700 dark:text-slate-200">{row.orders}</span>
                           <span className="text-right font-semibold tabular-nums text-slate-900 dark:text-white">{formatMoney(row.ltv)}</span>
                           <span className="text-right">{row.score === null ? <span className="text-slate-400">—</span> : <span className={`inline-grid h-7 w-7 place-items-center rounded-lg text-xs font-bold tabular-nums ${row.score <= 3 ? "bg-rose-500/10 text-rose-600 dark:text-rose-300" : "bg-emerald-500/10 text-emerald-600 dark:text-emerald-300"}`}>{row.score}</span>}</span>
-                          <span className="flex justify-end gap-2">
+                          <span className="flex justify-end gap-2" onClick={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}>
+                            <button type="button" onClick={() => setOpenContact({ id: row.id, tab: "historico" })} title="Ver as compras do cliente" className={`${actionButton} border border-[#002187]/20 bg-[#002187]/5 text-[#002187] hover:border-[#002187]/40 hover:bg-[#002187]/10 dark:border-white/10 dark:bg-white/[0.03] dark:text-[#C4D600] dark:hover:bg-white/[0.06]`}>
+                              <ShoppingBag className="h-3.5 w-3.5" />Ver compras
+                            </button>
                             <button type="button" disabled={!row.phone} onClick={() => setConversation((row.phone ?? "").replace(/\D/g, "").replace(/^55(?=\d{10,11}$)/, ""))} className={`${actionButton} bg-gradient-to-b from-emerald-500 to-emerald-600 text-white shadow-sm shadow-emerald-600/20 hover:from-emerald-400 hover:to-emerald-600 hover:shadow-md hover:shadow-emerald-600/25`}>
                               <WhatsAppIcon className="h-4 w-4" />WhatsApp
                             </button>
@@ -400,6 +417,8 @@ export default function PainelPage() {
           <p className="text-[11px] text-slate-400 dark:text-slate-500">Vendas do ERP sincronizadas a cada minuto (itens de serviço não entram no faturamento); indicadores recalculados a cada minuto. Insatisfação usa a pesquisa de 1 a 5 enviada no WhatsApp ao fim do atendimento e não filtra por vendedor.</p>
         </div>
       )}
+
+      {openContact && <ContactDetailModal key={`${openContact.id}:${openContact.tab}`} contactId={openContact.id} initialTab={openContact.tab} onClose={() => setOpenContact(null)} />}
 
       {conversation !== null && (
         <NewConversationDialog initialSearch={conversation} onClose={() => setConversation(null)} onOpened={(id) => { setConversation(null); router.push(`/chat?c=${id}`); }} />
