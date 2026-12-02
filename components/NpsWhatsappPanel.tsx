@@ -2,17 +2,18 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { AlertTriangle, ArrowUpRight, Award, Bot, CheckCheck, Clock, Eye, Headphones, LayoutGrid, MessageCircleHeart, MessageSquareText, Search, Send, ShoppingBag, Star, Store, UserRound, Users, type LucideIcon } from "lucide-react";
+import { AlertTriangle, ArrowUpRight, Award, Bot, CheckCheck, Clock, Eye, Headphones, LayoutGrid, MessageCircleHeart, MessageSquareText, PhoneOff, Search, Send, ShoppingBag, Star, Store, UserRound, Users, type LucideIcon } from "lucide-react";
 import { LoadingSpinner } from "@/components/LoadingSpinner";
 import { NPS_BANDS, NPS_BAND_BADGE, npsBand, type NpsBand, type NpsMetrics } from "@/lib/nps-scale";
-import { type FunnelCounts, type ScoreView } from "@/lib/nps-funnel";
+import { type FailureReason, type FunnelCounts, type ScoreView } from "@/lib/nps-funnel";
+import { NpsFailuresDialog } from "@/components/nps/NpsFailuresDialog";
 import { NPS_SEGMENTS, type NpsSegmentId } from "@/lib/nps-segments";
 import { formatPhone } from "@/lib/chat/phone";
 
 type Period = "today" | "7d" | "30d" | "90d";
 type Tab = "geral" | NpsSegmentId;
 type Ranked = NpsMetrics & { name: string };
-type SegmentFunnel = FunnelCounts & { segment: NpsSegmentId; failures: { reason: string; count: number }[] };
+type SegmentFunnel = FunnelCounts & { segment: NpsSegmentId; failures: FailureReason[] };
 type Answer = {
   id: string; score: number; comment: string | null; answeredAt: string; surveyType: string; source: string; orderKey: string | null; store: string | null; seller: string | null;
   contact: { name: string }; attendant: { name: string; isAi: boolean } | null; queue: { name: string } | null;
@@ -24,7 +25,7 @@ type Report = {
   segment: NpsSegmentId | null;
   summary: { sent: number; answered: number; customers: number; responseRate: number; average: number | null; sum: number; nps: number | null; promoters: number; neutral: number; detractors: number; promotersCount: number; neutralCount: number; detractorsCount: number; withComment: number };
   bySegment: (NpsMetrics & { segment: NpsSegmentId; sent: number; answered: number; responseRate: number })[];
-  funnel: { total: FunnelCounts; bySegment: SegmentFunnel[]; failures: { reason: string; count: number }[] };
+  funnel: { total: FunnelCounts; bySegment: SegmentFunnel[]; failures: FailureReason[] };
   distribution: { score: number; count: number }[];
   latest: Answer[];
   stores: Ranked[];
@@ -248,6 +249,8 @@ export function NpsWhatsappPanel() {
   const [attendantId, setAttendantId] = useState("");
   const [store, setStore] = useState("");
   const [loaded, setLoaded] = useState<{ query: string; report: Report | null; error: string } | null>(null);
+  // Modal de números com falha: key vazia = todos os motivos.
+  const [failureGroup, setFailureGroup] = useState<{ key: string; title: string; hint?: string } | null>(null);
   const segment = tab === "geral" ? null : tab;
   // Pesquisa de atendimento não tem loja (vem do chat): o filtro de loja não se aplica.
   const storeFilter = segment === "atendimento" ? "" : store;
@@ -377,10 +380,28 @@ export function NpsWhatsappPanel() {
               </div>
             )}
             {(segmentFunnel ?? report.funnel.total).failed > 0 && (
-              <details className="rounded-lg border border-red-100 bg-red-50/60 px-3 py-2 text-[11px] text-red-700 dark:border-red-500/20 dark:bg-red-500/10 dark:text-red-300">
-                <summary className="cursor-pointer font-semibold">Motivos das falhas ({(segmentFunnel ?? report.funnel.total).failed})</summary>
-                <ul className="mt-2 space-y-1">{(segmentFunnel?.failures ?? report.funnel.failures).map((item) => <li key={item.reason} className="break-words"><span className="font-bold tabular-nums">{item.count}×</span> {item.reason}</li>)}</ul>
-              </details>
+              <section aria-label="Motivos das falhas" className="rounded-xl border border-red-100 bg-red-50/50 p-3 dark:border-red-500/20 dark:bg-red-500/[0.06]">
+                <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                  <h4 className="flex items-center gap-1.5 text-xs font-bold text-red-700 dark:text-red-300"><AlertTriangle className="h-3.5 w-3.5 shrink-0" />Motivos das falhas ({(segmentFunnel ?? report.funnel.total).failed})</h4>
+                  <button type="button" onClick={() => setFailureGroup({ key: "", title: "" })} className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-lg border border-red-200 bg-white px-2.5 text-[11px] font-semibold text-red-700 hover:bg-red-50 dark:border-red-500/30 dark:bg-transparent dark:text-red-300 dark:hover:bg-red-500/10"><PhoneOff className="h-3.5 w-3.5" />Ver todos os números</button>
+                </div>
+                <ul className="space-y-1.5">
+                  {(segmentFunnel?.failures ?? report.funnel.failures).map((item) => (
+                    <li key={item.key}>
+                      <button type="button" onClick={() => setFailureGroup({ key: item.key, title: item.reason, hint: item.hint })} className="flex w-full min-w-0 cursor-pointer items-start justify-between gap-3 rounded-lg bg-white px-3 py-2 text-left transition-colors hover:bg-red-50 dark:bg-white/[0.04] dark:hover:bg-red-500/10">
+                        <span className="min-w-0">
+                          <span className="block break-words text-xs font-semibold text-slate-900 dark:text-white">{item.reason}</span>
+                          <span className="block break-words text-[10px] text-slate-500 dark:text-slate-400">{item.hint}{item.bothVariants > 0 ? ` · ${item.bothVariants} testado(s) com e sem o 9º dígito` : ""}{item.code ? ` · erro ${item.code}` : ""}</span>
+                        </span>
+                        <span className="flex shrink-0 flex-col items-end gap-0.5">
+                          <span className="rounded-full bg-red-100 px-2 py-0.5 text-[11px] font-bold tabular-nums text-red-700 dark:bg-red-500/20 dark:text-red-300">{item.count}</span>
+                          <span className="text-[10px] font-semibold text-[#002187] dark:text-[#C4D600]">Ver números</span>
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </section>
             )}
           </div>
 
@@ -441,6 +462,9 @@ export function NpsWhatsappPanel() {
         </div>
       )}
       <p className="flex items-center gap-1.5 text-[10px] text-slate-400"><Send className="h-3 w-3" />Avaliações antigas de 1 a 5 não entram nestes números.</p>
+      {failureGroup && (
+        <NpsFailuresDialog period={period} segment={segment} group={failureGroup.key ? failureGroup : null} onClose={() => setFailureGroup(null)} />
+      )}
     </section>
   );
 }

@@ -23,8 +23,8 @@ describe("funil de envio do NPS por pesquisa", () => {
   });
 
   it("agrupa os motivos de falha por pesquisa", () => {
-    expect(funnel.byType[1].failures).toEqual([{ reason: "131026: número sem WhatsApp", count: 2 }]);
-    expect(funnel.failures[0]).toEqual({ reason: "131026: número sem WhatsApp", count: 2 });
+    expect(funnel.byType[1].failures).toEqual([expect.objectContaining({ key: "meta-131026", reason: "Não foi possível entregar no WhatsApp", code: 131026, count: 2 })]);
+    expect(funnel.failures[0]).toMatchObject({ key: "meta-131026", reason: "Não foi possível entregar no WhatsApp", count: 2 });
   });
 
   it("status do webhook nunca retrocede e falha não apaga leitura", () => {

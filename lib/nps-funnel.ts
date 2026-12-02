@@ -4,6 +4,7 @@
  * Testado em tests/nps-two-scores.test.ts.
  */
 import { NPS_SURVEY_TYPES, isNpsSurveyType, type NpsSurveyType } from "@/lib/nps-scale";
+import { groupFailures } from "@/lib/nps-failures";
 
 export type DispatchStatus = "sending" | "sent" | "delivered" | "read" | "failed";
 const RANK: Record<DispatchStatus, number> = { sending: 0, sent: 1, delivered: 2, read: 3, failed: -1 };
@@ -36,14 +37,12 @@ function counts(rows: FunnelRow[]): FunnelCounts {
 }
 
 /** Funil por pesquisa (30 min e 30 dias) e total, com os motivos de falha mais frequentes. */
+// Motivos em português, agrupados pelo código da Meta (lib/nps-failures): `reason` é o título amigável e `key` abre o detalhe.
 function failureReasons(rows: FunnelRow[]) {
-  const reasons = new Map<string, number>();
-  for (const row of rows) if (row.status === "failed") {
-    const reason = (row.failureReason ?? "Sem motivo informado").trim() || "Sem motivo informado";
-    reasons.set(reason, (reasons.get(reason) ?? 0) + 1);
-  }
-  return [...reasons].map(([reason, count]) => ({ reason, count })).sort((a, b) => b.count - a.count).slice(0, 8);
+  return groupFailures(rows).map(({ key, title, hint, code, count, bothVariants }) => ({ key, reason: title, hint, code, count, bothVariants }));
 }
+
+export type FailureReason = ReturnType<typeof failureReasons>[number];
 
 export function npsFunnel(rows: FunnelRow[]) {
   return {
