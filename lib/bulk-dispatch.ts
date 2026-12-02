@@ -240,7 +240,56 @@ function applyCancel(job: BulkJob) {
   job.finishedAt = new Date().toISOString();
 }
 
+export type MetaFailure = { campaignId: string; contactId: string | null; phone: string; failureReason: string | null };
+
+/** Falhas que a Meta informou depois (webhook → CampaignMessage) por lote. */
+async function metaFailures(jobIds: string[]) {
+  const byJob = new Map<string, MetaFailure[]>();
+  if (!jobIds.length) return byJob;
+  const rows = await prisma.campaignMessage.findMany({
+    where: { campaignId: { in: jobIds.map(bulkCampaignId) }, status: "failed" },
+    select: { campaignId: true, contactId: true, phone: true, failureReason: true },
+  });
+  for (const row of rows) {
+    const id = row.campaignId.slice("bulk:".length);
+    byJob.set(id, [...(byJob.get(id) ?? []), row]);
+  }
+  return byJob;
+}
+
+/**
+ * A Meta aceita o envio (devolve o id) e só depois avisa a falha pelo webhook (ex.: 131047, fora da janela de 24 h).
+ * Aplica essas falhas aos itens ainda "enviados" do lote; true se mudou algo.
+ */
+export function applyMetaFailures(job: BulkJob, failures: MetaFailure[] = []) {
+  let changed = false;
+  for (const failure of failures) {
+    const digits = failure.phone.replace(/\D/g, "");
+    const item = job.items.find((entry) => entry.status === "SENT" && ((failure.contactId && entry.contactId === failure.contactId) || entry.telefone.replace(/\D/g, "") === digits));
+    if (!item) continue;
+    item.status = "FAILED";
+    item.error = failure.failureReason || "Falha informada pela Meta";
+    job.sent = Math.max(0, job.sent - 1);
+    job.failed += 1;
+    changed = true;
+  }
+  return changed;
+}
+
+/**
+ * O laço de envio grava o lote a cada contato com o estado em memória: sem isto, a falha que o webhook grava
+ * no meio do envio era sobrescrita e o contato ficava como "enviado" (falso positivo).
+ */
+async function syncMetaFailures(job: BulkJob) {
+  try {
+    applyMetaFailures(job, (await metaFailures([job.id])).get(job.id));
+  } catch (error) {
+    console.error(`[bulk-dispatch] conciliar falhas da Meta do lote ${job.id}:`, error);
+  }
+}
+
 async function finish(job: BulkJob) {
+  await syncMetaFailures(job);
   job.status = "completed";
   job.finishedAt = new Date().toISOString();
   await writeJob(job);
@@ -336,6 +385,7 @@ async function runJob(id: string) {
       job.failed += 1;
       await recordMessage(job, item, { failure: item.error });
     }
+    await syncMetaFailures(job);
     await writeJob(job);
   }
 
@@ -395,7 +445,13 @@ export async function startBulkJob(input: {
 /** Lote visível para o usuário: o próprio, ou qualquer um quando administrador. */
 export async function getBulkJob(id: string, userId: string, isAdmin = false) {
   const job = await readJob(id);
-  return job && (isAdmin || job.userId === userId) ? job : null;
+  if (!job || !(isAdmin || job.userId === userId)) return null;
+  // Lote encerrado com falha da Meta ainda não refletida (envios antigos): corrige e grava.
+  if (job.status !== "running" && job.sent > 0) {
+    const failures = await metaFailures([job.id]).catch(() => new Map<string, MetaFailure[]>());
+    if (applyMetaFailures(job, failures.get(job.id))) await writeJob(job);
+  }
+  return job;
 }
 
 /**
@@ -414,6 +470,15 @@ export async function listBulkJobs(options: { userId: string; all?: boolean; fil
     if (!owner) continue;
     if (options.recent && job.finishedAt && now - Date.parse(job.finishedAt) > RECENT_MS) continue;
     jobs.push(job);
+  }
+  // Lotes encerrados que ainda mostram como enviado o que a Meta recusou depois: corrige e grava (uma consulta só).
+  const settled = jobs.filter((job) => job.status !== "running" && job.sent > 0);
+  const failures = await metaFailures(settled.map((job) => job.id)).catch((error) => {
+    console.error("[bulk-dispatch] conciliar falhas da Meta:", error);
+    return new Map<string, MetaFailure[]>();
+  });
+  for (const job of settled) {
+    if (applyMetaFailures(job, failures.get(job.id))) await writeJob(job);
   }
   return jobs.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 }

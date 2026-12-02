@@ -51,6 +51,11 @@ export async function recentBirthdaySends(contactIds?: string[]): Promise<Map<st
       AND job.value->>'stageName' LIKE ${`${BIRTHDAY_DISPATCH_PREFIX}%`}
       AND job.value->>'createdAt' >= ${since}
       AND item->>'status' IN ('PENDING', 'SENDING', 'SENT')
+      -- Recusado pela Meta depois de aceito (ex.: 131047 fora da janela de 24 h): não conta como parabenizado.
+      AND NOT EXISTS (
+        SELECT 1 FROM "CampaignMessage" cm
+        WHERE cm."campaignId" = 'bulk:' || substr(job.key, 10) AND cm.status = 'failed' AND cm."contactId" = item->>'contactId'
+      )
     GROUP BY 1`;
   const wanted = contactIds ? new Set(contactIds) : null;
   return new Map(rows.filter((row) => row.contactId && (!wanted || wanted.has(row.contactId))).map((row) => [row.contactId, row.at]));
