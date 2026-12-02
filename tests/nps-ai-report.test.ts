@@ -13,6 +13,7 @@ vi.mock("@/lib/prisma", () => ({
         rows.filter((row) => where.responderType ? row.responderType === where.responderType : where.OR ? row.responderType === "human" : where.attendantId ? row.attendantId === where.attendantId : true).length,
       findMany: async ({ where }: { where: { responderType?: string; OR?: unknown[]; attendantId?: string; status?: string } }) =>
         rows.filter((row) => (!where.status || row.status === where.status) && (where.responderType ? row.responderType === where.responderType : where.OR ? row.responderType === "human" : where.attendantId ? row.attendantId === where.attendantId : true)),
+      groupBy: async () => [{ surveyType: "ATENDIMENTO", source: "chat", _count: { _all: rows.length } }],
     },
     npsDispatch: { findMany: async () => [] },
     user: { findMany: async () => [{ id: "u1", name: "Humano" }] },
@@ -27,6 +28,15 @@ describe("relatório NPS da IA", () => {
     expect(report.summary).toMatchObject({ sent: 1, answered: 1, responseRate: 100, nps: 100, average: 10, promoters: 100, neutral: 0, detractors: 0 });
     expect(report.latest).toHaveLength(1);
     expect(report.latest[0]).toMatchObject({ comment: "Ótimo", attendant: { name: "Assistente IA", isAi: true } });
+  });
+
+  it("recorte de atendimento: resposta com contexto e comparativo por tipo de pesquisa", async () => {
+    const report = await (await GET(new Request("http://localhost/api/nps/whatsapp?segment=atendimento"))).json();
+    expect(report.segment).toBe("atendimento");
+    expect(report.customers).toEqual([]);
+    expect(report.latest[0]).toMatchObject({ segment: "atendimento", customerKind: "lead" });
+    expect(report.bySegment.map((item: { segment: string }) => item.segment)).toEqual(["atendimento", "pedido", "adaptacao"]);
+    expect(report.bySegment[0]).toMatchObject({ sent: 2, answered: 2 });
   });
 
   it("separa humanos e respeita filtro por atendente", async () => {

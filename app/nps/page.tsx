@@ -31,8 +31,9 @@ interface Feedback {
 }
 
 const surveys: SurveyDefinition[] = [
-  { key: "atendimento", title: "Atendimento", timing: "20 minutos após a compra", color: "#002187", description: "Pesquisa enviada após o atendimento na loja." },
-  { key: "produto", title: "Produto & lentes", timing: "30 dias após a compra", color: "#C4D600", description: "Acompanhamento da adaptação ao produto." },
+  // Lançamentos manuais da equipe (as pesquisas automáticas, separadas por gatilho, ficam no painel acima).
+  { key: "atendimento", title: "Atendimento", timing: "Registro manual · avaliação do atendimento", color: "#002187", description: "Avaliação de atendimento lançada pela equipe." },
+  { key: "produto", title: "Produto & lentes", timing: "Registro manual · produto e adaptação", color: "#C4D600", description: "Acompanhamento da adaptação ao produto lançado pela equipe." },
 ];
 
 const initialMessages: Record<SurveyKey, string> = {
@@ -366,7 +367,7 @@ export default function NpsPage() {
         <EntityDialog
           titleId="nps-message-title"
           title={`Mensagem NPS · ${editedSurvey.title}`}
-          description={`Edite o texto enviado ${editedSurvey.timing.toLocaleLowerCase("pt-BR")}.`}
+          description={`Edite o texto da pesquisa de ${editedSurvey.title.toLocaleLowerCase("pt-BR")}.`}
           onClose={() => setEditingSurvey(null)}
         >
           <div className="flex h-full min-h-0 flex-col">

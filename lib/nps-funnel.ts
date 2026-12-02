@@ -56,6 +56,11 @@ export function npsFunnel(rows: FunnelRow[]) {
   };
 }
 
+/** Funil de um conjunto de envios (um recorte de /nps) com os motivos de falha mais frequentes. */
+export function funnelOf(rows: FunnelRow[]) {
+  return { ...counts(rows), failures: failureReasons(rows) };
+}
+
 /* ------------------------------------------------------------------ */
 /* Duas notas por cliente                                              */
 /* ------------------------------------------------------------------ */

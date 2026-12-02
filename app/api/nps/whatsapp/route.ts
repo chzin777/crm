@@ -3,7 +3,8 @@ import { requireApiSession } from "@/lib/api-auth";
 import { startOfBrazilDay } from "@/lib/chat/format";
 import { forbidUnless } from "@/lib/api-auth";
 import { NPS_SCALE, NPS_SURVEY_TYPES } from "@/lib/nps-scale";
-import { customerScores, npsFromValues, npsFunnel, rankBy, scoreOf, type ScoreView } from "@/lib/nps-funnel";
+import { customerScores, funnelOf, npsFromValues, npsFunnel, rankBy, scoreOf, type ScoreView } from "@/lib/nps-funnel";
+import { NPS_SEGMENTS, customerKind, isNpsSegment, rankAnswers, segmentOf, segmentWhere, type NpsSegmentId } from "@/lib/nps-segments";
 
 const DAY_MS = 86_400_000;
 const LATEST_LIMIT = 100;
@@ -35,18 +36,22 @@ export async function GET(request: Request) {
   const view: ScoreView = VIEWS.includes(params.get("view") as ScoreView) ? (params.get("view") as ScoreView) : "composite";
   const attendantId = params.get("attendantId") || undefined;
   const attribution = attendantId === "ai" ? { responderType: "ai" } : attendantId === "human" ? { OR: [{ responderType: "human" }, { attendantId: { not: null } }] } : attendantId ? { attendantId } : {};
-  const viewType = VIEW_TYPE[view];
-  const where = { createdAt: { gte: since }, scale: NPS_SCALE, ...attribution, ...(viewType ? { surveyType: viewType } : {}) };
+  // Recorte por gatilho (?segment=atendimento|pedido|adaptacao): cada um com as próprias contagens, sem misturar.
+  const segment: NpsSegmentId | null = isNpsSegment(params.get("segment")) ? (params.get("segment") as NpsSegmentId) : null;
+  const store = params.get("store")?.trim() || null;
+  const viewType = segment ? null : VIEW_TYPE[view];
+  const base = { createdAt: { gte: since }, scale: NPS_SCALE, ...attribution, ...(store ? { store } : {}) };
+  const where = { ...base, ...(viewType ? { surveyType: viewType } : {}), ...(segment ? segmentWhere(segment) : {}) };
 
-  const [sent, answeredRows, attendants, dispatches] = await Promise.all([
+  const [sent, answeredRows, attendants, dispatches, sentBySegment, segmentAnswers, storeRows] = await Promise.all([
     prisma.npsFeedback.count({ where }),
     prisma.npsFeedback.findMany({
       where: { ...where, status: "ANSWERED", score: { not: null } },
       orderBy: { answeredAt: "desc" },
       select: {
         id: true, contactId: true, score: true, comment: true, answeredAt: true, surveyType: true, source: true,
-        responderType: true, orderKey: true, store: true, seller: true,
-        contact: { select: { name: true } },
+        responderType: true, orderKey: true, store: true, seller: true, conversationId: true,
+        contact: { select: { name: true, phone: true, purchases: true, ecommercePurchases: true } },
         attendant: { select: { id: true, name: true } },
         queue: { select: { name: true } },
       },
@@ -56,13 +61,25 @@ export async function GET(request: Request) {
       orderBy: { name: "asc" },
       select: { id: true, name: true },
     }),
-    prisma.npsDispatch.findMany({ where: { createdAt: { gte: since } }, select: { surveyType: true, status: true, failureReason: true } }),
+    prisma.npsDispatch.findMany({ where: { createdAt: { gte: since } }, select: { surveyType: true, source: true, status: true, failureReason: true } }),
+    // Comparativo dos recortes (mesmos filtros de período, atendente e loja).
+    prisma.npsFeedback.groupBy({ by: ["surveyType", "source"], where: base, _count: { _all: true } }),
+    prisma.npsFeedback.findMany({ where: { ...base, status: "ANSWERED", score: { not: null } }, select: { surveyType: true, source: true, score: true } }),
+    prisma.npsFeedback.findMany({ where: { createdAt: { gte: since }, scale: NPS_SCALE, store: { not: null } }, distinct: ["store"], select: { store: true } }),
   ]);
 
   const answers = answeredRows.map((row) => ({ ...row, score: row.score ?? 0, answeredAt: row.answeredAt ?? new Date() }));
+  const bySegment = NPS_SEGMENTS.map((item) => {
+    const own = segmentAnswers.filter((row) => segmentOf(row) === item.id).map((row) => row.score ?? 0);
+    const total = sentBySegment.filter((row) => segmentOf(row) === item.id).reduce((sum, row) => sum + row._count._all, 0);
+    return { segment: item.id, sent: total, answered: own.length, responseRate: percent(own.length, total), ...npsFromValues(own) };
+  });
+  const segmentFunnel = NPS_SEGMENTS.map((item) => ({ segment: item.id, ...funnelOf(dispatches.filter((row) => segmentOf(row) === item.id)) }));
+  const stores = storeRows.map((row) => row.store).filter((name): name is string => Boolean(name)).sort((a, b) => a.localeCompare(b, "pt-BR", { numeric: true }));
 
   // Clientes que responderam no período: Nota 1 e Nota 2 vêm do histórico completo (a Nota 2 chega 30 dias depois).
-  const contactIds = [...new Set(answers.map((row) => row.contactId))].slice(0, CUSTOMER_LIMIT);
+  // Notas por cliente (Nota 1 + Nota 2) só na visão geral; num recorte cada resposta conta uma vez.
+  const contactIds = segment ? [] : [...new Set(answers.map((row) => row.contactId))].slice(0, CUSTOMER_LIMIT);
   const [history, pending] = contactIds.length
     ? await Promise.all([
         prisma.npsFeedback.findMany({
@@ -81,7 +98,8 @@ export async function GET(request: Request) {
   // Na visão de uma nota só, entra quem tem aquela nota.
   const inView = scored.filter((customer) => scoreOf(customer, view) !== null);
   const values = inView.map((customer) => scoreOf(customer, view)!);
-  const metrics = npsFromValues(values);
+  const metrics = segment ? npsFromValues(answers.map((row) => row.score)) : npsFromValues(values);
+  const personOf = (row: (typeof answers)[number]) => (row.responderType === "ai" ? "Assistente IA" : row.attendant?.name ?? row.seller);
   const countOf = (score: number) => answers.filter((row) => row.score === score).length;
 
   return Response.json({
@@ -103,7 +121,10 @@ export async function GET(request: Request) {
       withComment: answers.filter((row) => row.comment).length,
     },
     byType: NPS_SURVEY_TYPES.map((type) => ({ type, ...npsFromValues(scored.map((customer) => (type === "ATENDIMENTO" ? customer.note1 : customer.note2)).filter((value): value is number => value !== null)) })),
-    funnel: npsFunnel(dispatches),
+    funnel: { ...npsFunnel(dispatches), bySegment: segmentFunnel },
+    segment,
+    bySegment,
+    storeOptions: stores,
     distribution: SCORES.map((score) => ({ score, count: countOf(score) })),
     latest: answers.slice(0, LATEST_LIMIT).map((row) => ({
       id: row.id,
@@ -119,9 +140,14 @@ export async function GET(request: Request) {
       contact: row.contact,
       attendant: row.responderType === "ai" ? { name: "Assistente IA", isAi: true } : row.attendant ? { name: row.attendant.name, isAi: false } : null,
       queue: row.queue,
+      // Contexto da resposta: recorte, cliente ou lead, conversa e telefone.
+      segment: segmentOf(row),
+      customerKind: customerKind(row.contact),
+      conversationId: row.conversationId,
+      phone: row.contact.phone,
     })),
-    stores: rankBy(inView, view, (customer) => customer.store),
-    people: rankBy(inView, view, (customer) => customer.person),
+    stores: segment ? rankAnswers(answers, (row) => row.store) : rankBy(inView, view, (customer) => customer.store),
+    people: segment ? rankAnswers(answers, personOf) : rankBy(inView, view, (customer) => customer.person),
     customers: scored.map((customer) => ({
       ...customer,
       name: names.get(customer.contactId) ?? "Cliente",

@@ -1,30 +1,42 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { AlertTriangle, Award, Bot, CheckCheck, Eye, MessageCircleHeart, MessageSquareText, Send, Star, Store, UserRound, Users, type LucideIcon } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import { AlertTriangle, ArrowUpRight, Award, Bot, CheckCheck, Clock, Eye, Headphones, LayoutGrid, MessageCircleHeart, MessageSquareText, Search, Send, ShoppingBag, Star, Store, UserRound, Users, type LucideIcon } from "lucide-react";
 import { LoadingSpinner } from "@/components/LoadingSpinner";
-import { NPS_BANDS, NPS_BAND_BADGE, NPS_SURVEY_LABELS, isNpsSurveyType, npsBand, type NpsMetrics, type NpsSurveyType } from "@/lib/nps-scale";
-import { NPS_STEP_LABELS, type FunnelCounts, type ScoreView } from "@/lib/nps-funnel";
+import { NPS_BANDS, NPS_BAND_BADGE, npsBand, type NpsBand, type NpsMetrics } from "@/lib/nps-scale";
+import { type FunnelCounts, type ScoreView } from "@/lib/nps-funnel";
+import { NPS_SEGMENTS, type NpsSegmentId } from "@/lib/nps-segments";
+import { formatPhone } from "@/lib/chat/phone";
 
 type Period = "today" | "7d" | "30d" | "90d";
+type Tab = "geral" | NpsSegmentId;
 type Ranked = NpsMetrics & { name: string };
+type SegmentFunnel = FunnelCounts & { segment: NpsSegmentId; failures: { reason: string; count: number }[] };
+type Answer = {
+  id: string; score: number; comment: string | null; answeredAt: string; surveyType: string; source: string; orderKey: string | null; store: string | null; seller: string | null;
+  contact: { name: string }; attendant: { name: string; isAi: boolean } | null; queue: { name: string } | null;
+  segment: NpsSegmentId | null; customerKind: "cliente" | "lead"; conversationId: string | null; phone: string | null;
+};
 
 type Report = {
   view: ScoreView;
+  segment: NpsSegmentId | null;
   summary: { sent: number; answered: number; customers: number; responseRate: number; average: number | null; sum: number; nps: number | null; promoters: number; neutral: number; detractors: number; promotersCount: number; neutralCount: number; detractorsCount: number; withComment: number };
-  byType: (NpsMetrics & { type: NpsSurveyType })[];
-  funnel: { total: FunnelCounts; byType: (FunnelCounts & { type: NpsSurveyType; failures: { reason: string; count: number }[] })[]; failures: { reason: string; count: number }[] };
+  bySegment: (NpsMetrics & { segment: NpsSegmentId; sent: number; answered: number; responseRate: number })[];
+  funnel: { total: FunnelCounts; bySegment: SegmentFunnel[]; failures: { reason: string; count: number }[] };
   distribution: { score: number; count: number }[];
-  latest: { id: string; score: number; comment: string | null; answeredAt: string; surveyType: string; source: string; orderKey: string | null; store: string | null; seller: string | null; contact: { name: string }; attendant: { name: string; isAi: boolean } | null; queue: { name: string } | null }[];
+  latest: Answer[];
   stores: Ranked[];
   people: Ranked[];
   customers: { contactId: string; name: string; note1: number | null; note2: number | null; composite: number; note1Pending: boolean; note2Pending: boolean; lastAnsweredAt: string }[];
   attendants: { id: string; name: string }[];
+  storeOptions: string[];
 };
 
 const VIEWS: { id: ScoreView; label: string; hint: string }[] = [
   { id: "composite", label: "Média consolidada", hint: "média do cliente: (Nota 1 + Nota 2) / 2, ou a nota respondida" },
-  { id: "note1", label: "Somente Nota 1", hint: "só a pesquisa de 30 minutos (atendimento)" },
+  { id: "note1", label: "Somente Nota 1", hint: "só as pesquisas de atendimento e de 30 minutos" },
   { id: "note2", label: "Somente Nota 2", hint: "só a pesquisa de 30 dias (produto)" },
 ];
 
@@ -35,16 +47,20 @@ const PERIODS: { id: Period; label: string }[] = [
   { id: "90d", label: "90 dias" },
 ];
 
-const BAR: Record<ReturnType<typeof npsBand>, string> = { detractor: "bg-red-500", neutral: "bg-amber-400", promoter: "bg-emerald-500" };
+const SEGMENT_ICON: Record<NpsSegmentId, LucideIcon> = { atendimento: Headphones, pedido: ShoppingBag, adaptacao: Clock };
+const segmentInfo = (id: NpsSegmentId | null) => NPS_SEGMENTS.find((item) => item.id === id);
+
+const BAR: Record<NpsBand, string> = { detractor: "bg-red-500", neutral: "bg-amber-400", promoter: "bg-emerald-500" };
 const card = "rounded-xl border border-slate-200 bg-white p-4 shadow-xs dark:border-slate-800 dark:bg-[#07194f]";
-const segmentButton = (active: boolean) => `h-8 cursor-pointer rounded-md px-3 text-xs font-semibold transition-colors ${active ? "bg-[#C4D600] text-[#051647]" : "text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200"}`;
-const surveyLabel = (type: string) => (isNpsSurveyType(type) ? NPS_SURVEY_LABELS[type] : type);
+const segmentButton = (active: boolean) => `h-8 cursor-pointer whitespace-nowrap rounded-md px-3 text-xs font-semibold transition-colors ${active ? "bg-[#C4D600] text-[#051647]" : "text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200"}`;
 const number = (value: number | null | undefined, digits = 1) => (value === null || value === undefined ? "—" : value.toLocaleString("pt-BR", { maximumFractionDigits: digits }));
+const npsTone = (nps: number | null) => (nps === null ? "" : nps >= 50 ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300" : nps >= 0 ? "bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300" : "bg-red-100 text-red-700 dark:bg-red-500/15 dark:text-red-300");
+const when = (value: string) => new Date(value).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short", timeZone: "America/Sao_Paulo" });
 
 /** Nota com a cor da faixa: vermelha (0 a 6), âmbar (7 e 8) e verde (9 e 10). */
 export function NpsScoreBadge({ score }: { score: number }) {
   const band = npsBand(score);
-  return <span title={NPS_BANDS[band].label} className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold tabular-nums ${NPS_BAND_BADGE[band]}`}><Star className="h-3 w-3 fill-current" />{score.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}</span>;
+  return <span title={NPS_BANDS[band].label} className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold tabular-nums ${NPS_BAND_BADGE[band]}`}><Star className="h-3 w-3 fill-current" />{score.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}</span>;
 }
 
 function Metric({ icon: Icon, label, value, detail }: { icon: LucideIcon; label: string; value: string; detail: string }) {
@@ -80,7 +96,7 @@ function FunnelCard({ title, detail, counts, failures }: { title: string; detail
       <dl className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
         {steps.map((step) => (
           <div key={step.label} title={step.title} className={`min-w-0 rounded-lg bg-slate-50 p-2 dark:bg-slate-800/60 ${step.title ? "cursor-help" : ""}`}>
-            <dt className="flex items-center gap-1 text-[10px] font-semibold uppercase text-slate-500 dark:text-slate-400"><step.icon className={`h-3 w-3 ${step.tone}`} />{step.label}</dt>
+            <dt className="flex items-center gap-1 text-[10px] font-semibold uppercase text-slate-500 dark:text-slate-400"><step.icon className={`h-3 w-3 shrink-0 ${step.tone}`} />{step.label}</dt>
             <dd className={`mt-1 text-xl font-bold tabular-nums ${step.tone}`}>{step.value.toLocaleString("pt-BR")}</dd>
             <dd className="break-words text-[10px] text-slate-400">{step.extra}</dd>
           </div>
@@ -102,11 +118,11 @@ function Ranking({ icon: Icon, title, rows, empty }: { icon: LucideIcon; title: 
       {rows.length === 0 ? <p className="text-xs text-slate-400">{empty}</p> : (
         <ul className="space-y-2">
           {rows.map((row) => (
-            <li key={row.name} className="flex items-center justify-between gap-3 text-xs">
-              <span className="flex min-w-0 items-center gap-1 truncate text-slate-700 dark:text-slate-200" title={row.name}>{row.name === "Assistente IA" && <Bot className="h-3.5 w-3.5 shrink-0" />}{row.name}</span>
+            <li key={row.name} className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs">
+              <span className="flex min-w-0 items-center gap-1 break-words text-slate-700 dark:text-slate-200">{row.name === "Assistente IA" && <Bot className="h-3.5 w-3.5 shrink-0" />}{row.name}</span>
               <span className="flex shrink-0 items-center gap-2 tabular-nums text-slate-500 dark:text-slate-400">
                 <span>{row.count} resp. · média {number(row.average)}</span>
-                <span className={`rounded-md px-1.5 py-0.5 font-bold ${row.nps === null ? "" : row.nps >= 50 ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300" : row.nps >= 0 ? "bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300" : "bg-red-100 text-red-700 dark:bg-red-500/15 dark:text-red-300"}`}>NPS {number(row.nps, 0)}</span>
+                <span className={`rounded-md px-1.5 py-0.5 font-bold ${npsTone(row.nps)}`}>NPS {number(row.nps, 0)}</span>
               </span>
             </li>
           ))}
@@ -116,12 +132,126 @@ function Ranking({ icon: Icon, title, rows, empty }: { icon: LucideIcon; title: 
   );
 }
 
+/** Contexto de uma resposta: recorte, cliente/lead, pedido ou conversa, loja e atendente/vendedor. */
+function AnswerContext({ item, showSegment }: { item: Answer; showSegment: boolean }) {
+  const info = segmentInfo(item.segment);
+  const person = item.attendant?.name ?? item.seller ?? item.queue?.name;
+  return (
+    <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-[10px]">
+      {showSegment && info && <span className="rounded-full bg-[#002187]/10 px-2 py-0.5 font-semibold text-[#002187] dark:bg-[#C4D600]/15 dark:text-[#C4D600]">{info.label}</span>}
+      {item.segment === "atendimento" && (
+        <span className={`rounded-full px-2 py-0.5 font-semibold ${item.customerKind === "cliente" ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300" : "bg-[#F7915E]/15 text-[#9a3d12] dark:text-[#F7915E]"}`}>{item.customerKind === "cliente" ? "Cliente" : "Lead (sem compra)"}</span>
+      )}
+      {item.orderKey && <span className="text-slate-500 dark:text-slate-400">Pedido {item.orderKey}</span>}
+      {(item.store || person) && (
+        <span className="inline-flex min-w-0 items-center gap-1 break-words text-slate-500 dark:text-slate-400">{item.attendant?.isAi && <Bot aria-label="Inteligência artificial" className="h-3 w-3 shrink-0" />}{[item.store, person].filter(Boolean).join(" · ")}</span>
+      )}
+      {item.conversationId && (
+        <Link href={`/chat?c=${item.conversationId}`} className="inline-flex cursor-pointer items-center gap-0.5 font-semibold text-[#002187] hover:underline dark:text-[#C4D600]">Ver conversa<ArrowUpRight className="h-3 w-3" /></Link>
+      )}
+    </div>
+  );
+}
+
+const BAND_FILTERS: { id: "" | NpsBand; label: string }[] = [
+  { id: "", label: "Todas" },
+  { id: "promoter", label: "Promotores" },
+  { id: "neutral", label: "Neutros" },
+  { id: "detractor", label: "Detratores" },
+];
+
+/** Respostas do recorte com filtro por faixa e busca; tabela no desktop e cartões no celular. */
+function AnswersList({ items, showSegment }: { items: Answer[]; showSegment: boolean }) {
+  const [band, setBand] = useState<"" | NpsBand>("");
+  const [term, setTerm] = useState("");
+  const filtered = useMemo(() => {
+    const query = term.trim().toLowerCase();
+    const digits = query.replace(/\D/g, "");
+    return items.filter((item) => (!band || npsBand(item.score) === band) && (!query
+      || item.contact.name.toLowerCase().includes(query)
+      || (item.comment ?? "").toLowerCase().includes(query)
+      || (item.orderKey ?? "").toLowerCase().includes(query)
+      || (digits.length >= 3 && (item.phone ?? "").includes(digits))));
+  }, [items, band, term]);
+  const counts = useMemo(() => Object.fromEntries(BAND_FILTERS.map((item) => [item.id, item.id ? items.filter((answer) => npsBand(answer.score) === item.id).length : items.length])), [items]);
+
+  return (
+    <article className="min-w-0 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-[#07194f]">
+      <div className="space-y-2 border-b border-slate-100 p-4 dark:border-slate-800">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h3 className="text-xs font-bold text-slate-900 dark:text-white">Últimas avaliações</h3>
+          <span className="text-[10px] text-slate-400">{filtered.length} de {items.length}</span>
+        </div>
+        <label className="relative block">
+          <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+          <input type="search" value={term} onChange={(event) => setTerm(event.target.value)} placeholder="Buscar cliente, telefone, pedido ou comentário" aria-label="Buscar avaliações" className="h-9 w-full rounded-lg border border-slate-200 bg-white pl-8 pr-2.5 text-xs text-slate-900 outline-none focus:border-[#002187] dark:border-slate-700 dark:bg-slate-800 dark:text-white dark:focus:border-[#C4D600]" />
+        </label>
+        <div role="radiogroup" aria-label="Filtrar por faixa de nota" className="flex flex-wrap gap-1">
+          {BAND_FILTERS.map((item) => (
+            <button key={item.id || "all"} type="button" role="radio" aria-checked={band === item.id} onClick={() => setBand(item.id)} className={`h-7 cursor-pointer rounded-md px-2 text-[11px] font-semibold transition-colors ${band === item.id ? "bg-[#051647] text-white dark:bg-[#C4D600] dark:text-[#051647]" : "bg-slate-100 text-slate-500 hover:text-slate-800 dark:bg-slate-800 dark:text-slate-400 dark:hover:text-white"}`}>
+              {item.label} <span className="tabular-nums opacity-70">{counts[item.id]}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+      {filtered.length === 0 ? (
+        <p className="p-6 text-center text-sm text-slate-500 dark:text-slate-400">{items.length ? "Nenhuma avaliação com esse filtro." : "Nenhuma avaliação neste período."}</p>
+      ) : (
+        <>
+          <ul className="max-h-[28rem] divide-y divide-slate-100 overflow-y-auto md:hidden dark:divide-slate-800">
+            {filtered.map((item) => (
+              <li key={item.id} className="min-w-0 space-y-1.5 px-4 py-3">
+                <div className="flex min-w-0 items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="break-words text-sm font-semibold text-slate-900 dark:text-white">{item.contact.name}</p>
+                    <p className="text-[10px] tabular-nums text-slate-400">{when(item.answeredAt)}{item.phone ? ` · ${formatPhone(item.phone)}` : ""}</p>
+                  </div>
+                  <NpsScoreBadge score={item.score} />
+                </div>
+                {item.comment && <p className="whitespace-pre-line break-words text-xs text-slate-600 dark:text-slate-300">{item.comment}</p>}
+                <AnswerContext item={item} showSegment={showSegment} />
+              </li>
+            ))}
+          </ul>
+          <div className="hidden max-h-[28rem] overflow-auto md:block">
+            <table className="w-full min-w-[760px] text-left text-xs">
+              <thead className="sticky top-0 z-10 bg-white text-slate-500 dark:bg-[#07194f] dark:text-slate-400">
+                <tr>{["Data/Hora", "Cliente", "Nota", "Comentário", "Contexto"].map((title) => <th key={title} scope="col" className="px-4 py-2 font-semibold">{title}</th>)}</tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                {filtered.map((item) => (
+                  <tr key={item.id} className="align-top text-slate-700 dark:text-slate-200">
+                    <td className="whitespace-nowrap px-4 py-2 tabular-nums">{when(item.answeredAt)}</td>
+                    <td className="px-4 py-2"><p className="font-medium">{item.contact.name}</p>{item.phone && <p className="text-[10px] tabular-nums text-slate-400">{formatPhone(item.phone)}</p>}</td>
+                    <td className="px-4 py-2"><NpsScoreBadge score={item.score} /></td>
+                    <td className="max-w-xs whitespace-pre-line break-words px-4 py-2">{item.comment ?? "—"}</td>
+                    <td className="max-w-[18rem] px-4 py-2"><AnswerContext item={item} showSegment={showSegment} /></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+    </article>
+  );
+}
+
+/**
+ * Painel de NPS no WhatsApp separado por gatilho: Visão geral (comparativo e média por cliente) e uma aba para cada
+ * recorte (Atendimento, 30 min após o pedido, 30 dias após a compra), cada uma com os próprios números e respostas.
+ */
 export function NpsWhatsappPanel() {
+  const [tab, setTab] = useState<Tab>("geral");
   const [period, setPeriod] = useState<Period>("30d");
   const [view, setView] = useState<ScoreView>("composite");
   const [attendantId, setAttendantId] = useState("");
+  const [store, setStore] = useState("");
   const [loaded, setLoaded] = useState<{ query: string; report: Report | null; error: string } | null>(null);
-  const query = new URLSearchParams({ period, view, ...(attendantId ? { attendantId } : {}) }).toString();
+  const segment = tab === "geral" ? null : tab;
+  // Pesquisa de atendimento não tem loja (vem do chat): o filtro de loja não se aplica.
+  const storeFilter = segment === "atendimento" ? "" : store;
+  const query = new URLSearchParams({ period, view, ...(segment ? { segment } : {}), ...(attendantId ? { attendantId } : {}), ...(storeFilter ? { store: storeFilter } : {}) }).toString();
   const viewHint = VIEWS.find((item) => item.id === view)?.hint ?? "";
 
   useEffect(() => {
@@ -142,27 +272,55 @@ export function NpsWhatsappPanel() {
   const report = loaded?.report ?? null;
   const summary = report?.summary;
   const highest = Math.max(1, ...(report?.distribution.map((item) => item.count) ?? []));
+  const info = segmentInfo(segment);
+  const answeredOf = (id: NpsSegmentId) => report?.bySegment.find((item) => item.segment === id)?.answered;
+  const tabs: { id: Tab; label: string; icon: LucideIcon; count?: number }[] = [
+    { id: "geral", label: "Visão geral", icon: LayoutGrid },
+    ...NPS_SEGMENTS.map((item) => ({ id: item.id as Tab, label: item.label, icon: SEGMENT_ICON[item.id], count: answeredOf(item.id) })),
+  ];
+  const segmentFunnel = segment ? report?.funnel.bySegment.find((item) => item.segment === segment) : undefined;
 
   return (
     <section aria-label="Pesquisas de NPS no WhatsApp" className="space-y-4">
-      <div className="flex flex-col justify-between gap-3 lg:flex-row lg:items-end">
-        <div>
-          <h2 className="text-sm font-bold text-slate-900 dark:text-white">NPS no WhatsApp (0 a 10)</h2>
-          <p className="mt-1 text-[11px] text-slate-400">Nota 1: atendimento (pesquisa de 30 minutos). Nota 2: produto e adaptação (pesquisa de 30 dias). 0 a 6 baixa, 7 e 8 boa, 9 e 10 excelente.</p>
-        </div>
+      <div>
+        <h2 className="text-sm font-bold text-slate-900 dark:text-white">NPS no WhatsApp (0 a 10)</h2>
+        <p className="mt-1 text-[11px] text-slate-400">Cada pesquisa tem o seu gatilho e os seus números. 0 a 6 baixa, 7 e 8 boa, 9 e 10 excelente.</p>
+      </div>
+
+      <div role="tablist" aria-label="Tipo de pesquisa NPS" className="custom-scrollbar -mx-1 flex gap-1 overflow-x-auto px-1 pb-1">
+        {tabs.map((item) => (
+          <button key={item.id} type="button" role="tab" aria-selected={tab === item.id} onClick={() => setTab(item.id)} className={`inline-flex h-10 shrink-0 cursor-pointer items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold transition-colors ${tab === item.id ? "border-[#051647] bg-[#051647] text-white dark:border-[#C4D600] dark:bg-[#C4D600] dark:text-[#051647]" : "border-slate-200 bg-white text-slate-600 hover:border-[#002187] hover:text-[#002187] dark:border-slate-700 dark:bg-transparent dark:text-slate-300 dark:hover:border-[#C4D600] dark:hover:text-[#C4D600]"}`}>
+            <item.icon className="h-3.5 w-3.5 shrink-0" />{item.label}
+            {item.count !== undefined && <span className="rounded-full bg-black/10 px-1.5 text-[10px] tabular-nums dark:bg-white/15">{item.count}</span>}
+          </button>
+        ))}
+      </div>
+
+      <div className="flex flex-col justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3 lg:flex-row lg:items-center dark:border-slate-800 dark:bg-white/[0.03]">
+        <p className="min-w-0 break-words text-[11px] text-slate-600 dark:text-slate-300">
+          {info ? <><b className="text-slate-900 dark:text-white">{info.trigger}.</b> {info.description}</> : <>Comparativo das pesquisas e média por cliente. <b className="text-slate-900 dark:text-white">Nota 1</b> = atendimento ou 30 min após o pedido; <b className="text-slate-900 dark:text-white">Nota 2</b> = 30 dias após a compra.</>}
+        </p>
         <div className="flex flex-wrap items-center gap-2">
-          <div role="group" aria-label="Período" className="inline-flex rounded-lg border border-slate-200 p-0.5 dark:border-slate-700">
+          <div role="group" aria-label="Período" className="inline-flex max-w-full overflow-x-auto rounded-lg border border-slate-200 bg-white p-0.5 dark:border-slate-700 dark:bg-transparent">
             {PERIODS.map((item) => <button key={item.id} type="button" aria-pressed={period === item.id} onClick={() => setPeriod(item.id)} className={segmentButton(period === item.id)}>{item.label}</button>)}
           </div>
-          <div role="group" aria-label="Base dos indicadores" className="inline-flex max-w-full overflow-x-auto rounded-lg border border-slate-200 p-0.5 dark:border-slate-700">
-            {VIEWS.map((item) => <button key={item.id} type="button" title={item.hint} aria-pressed={view === item.id} onClick={() => setView(item.id)} className={`${segmentButton(view === item.id)} whitespace-nowrap`}>{item.label}</button>)}
-          </div>
-          <select aria-label="Atendente" value={attendantId} onChange={(event) => setAttendantId(event.target.value)} className="h-9 cursor-pointer rounded-lg border border-slate-200 bg-white px-2 text-xs text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200">
+          {tab === "geral" && (
+            <div role="group" aria-label="Base dos indicadores" className="inline-flex max-w-full overflow-x-auto rounded-lg border border-slate-200 bg-white p-0.5 dark:border-slate-700 dark:bg-transparent">
+              {VIEWS.map((item) => <button key={item.id} type="button" title={item.hint} aria-pressed={view === item.id} onClick={() => setView(item.id)} className={segmentButton(view === item.id)}>{item.label}</button>)}
+            </div>
+          )}
+          <select aria-label="Atendente" value={attendantId} onChange={(event) => setAttendantId(event.target.value)} className="h-9 max-w-full cursor-pointer rounded-lg border border-slate-200 bg-white px-2 text-xs text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200">
             <option value="">Todos os atendentes</option>
             <option value="ai">Somente IA</option>
             <option value="human">Atendentes humanos</option>
             {report?.attendants.map((attendant) => <option key={attendant.id} value={attendant.id}>{attendant.name}</option>)}
           </select>
+          {segment !== "atendimento" && (report?.storeOptions.length ?? 0) > 0 && (
+            <select aria-label="Loja" value={store} onChange={(event) => setStore(event.target.value)} className="h-9 max-w-full cursor-pointer rounded-lg border border-slate-200 bg-white px-2 text-xs text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200">
+              <option value="">Todas as lojas</option>
+              {report?.storeOptions.map((name) => <option key={name} value={name}>{name}</option>)}
+            </select>
+          )}
         </div>
       </div>
 
@@ -173,44 +331,57 @@ export function NpsWhatsappPanel() {
       ) : summary && report && (
         <div className={`space-y-4 transition-opacity ${loading ? "opacity-60" : ""}`}>
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-            <Metric icon={Award} label="Score NPS" value={number(summary.nps, 0)} detail={`${summary.promotersCount} promotores (${summary.promoters}%) · ${summary.neutralCount} neutros (${summary.neutral}%) · ${summary.detractorsCount} detratores (${summary.detractors}%)`} />
-            <Metric icon={Star} label="Média" value={summary.average === null ? "—" : `${number(summary.average)}/10`} detail={`${summary.customers} clientes · ${viewHint}`} />
+            <Metric icon={Award} label={info ? `Score NPS · ${info.label}` : "Score NPS"} value={number(summary.nps, 0)} detail={`${summary.promotersCount} promotores (${summary.promoters}%) · ${summary.neutralCount} neutros (${summary.neutral}%) · ${summary.detractorsCount} detratores (${summary.detractors}%)`} />
+            <Metric icon={Star} label="Média" value={summary.average === null ? "—" : `${number(summary.average)}/10`} detail={info ? `${summary.answered} respostas nesta pesquisa` : `${summary.customers} clientes · ${viewHint}`} />
             <Metric icon={MessageCircleHeart} label="Taxa de resposta" value={summary.sent ? `${summary.responseRate}%` : "—"} detail={`${summary.answered} respondidas de ${summary.sent} enviadas`} />
-            <Metric icon={MessageSquareText} label="Com comentário" value={String(summary.withComment)} detail="clientes que deixaram um comentário" />
+            <Metric icon={MessageSquareText} label="Com comentário" value={String(summary.withComment)} detail="respostas que deixaram um comentário" />
           </div>
+
+          {tab === "geral" && (
+            <div className="space-y-3">
+              <h3 className="flex items-center gap-1.5 text-xs font-bold text-slate-900 dark:text-white"><LayoutGrid className="h-3.5 w-3.5 text-[#002187] dark:text-[#C4D600]" />Por tipo de pesquisa</h3>
+              <div className="grid gap-3 md:grid-cols-3">
+                {report.bySegment.map((item) => {
+                  const own = segmentInfo(item.segment)!;
+                  const Icon = SEGMENT_ICON[item.segment];
+                  return (
+                    <button key={item.segment} type="button" onClick={() => setTab(item.segment)} className={`${card} cursor-pointer text-left transition-shadow hover:shadow-md`}>
+                      <div className="flex min-w-0 items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <h4 className="flex items-center gap-1.5 text-xs font-bold uppercase text-slate-600 dark:text-slate-300"><Icon className="h-3.5 w-3.5 shrink-0 text-[#002187] dark:text-[#C4D600]" />{own.label}</h4>
+                          <p className="mt-0.5 text-[10px] text-slate-400">{own.trigger}</p>
+                        </div>
+                        <span className={`shrink-0 rounded-md px-1.5 py-0.5 text-[11px] font-bold ${npsTone(item.nps)}`}>NPS {number(item.nps, 0)}</span>
+                      </div>
+                      <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">média {number(item.average)} · {item.answered} de {item.sent} respondidas ({item.responseRate}%)</p>
+                      <div className="mt-2 flex h-2 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
+                        <span className="bg-emerald-500" style={{ width: `${item.count ? (item.promoters / item.count) * 100 : 0}%` }} />
+                        <span className="bg-amber-400" style={{ width: `${item.count ? (item.neutrals / item.count) * 100 : 0}%` }} />
+                        <span className="bg-red-500" style={{ width: `${item.count ? (item.detractors / item.count) * 100 : 0}%` }} />
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           <div className="space-y-3">
             <h3 className="flex items-center gap-1.5 text-xs font-bold text-slate-900 dark:text-white"><Send className="h-3.5 w-3.5 text-[#002187] dark:text-[#C4D600]" />Funil de envio</h3>
-            <div className="grid gap-3 xl:grid-cols-3">
-              {report.funnel.byType.map((item) => <FunnelCard key={item.type} title={NPS_STEP_LABELS[item.type].long} detail={NPS_STEP_LABELS[item.type].note} counts={item} failures={item.failures} />)}
-              <FunnelCard title="Total" detail="as duas pesquisas" counts={report.funnel.total} failures={report.funnel.failures} />
-            </div>
-            {report.funnel.failures.length > 0 && (
+            {segmentFunnel && info ? (
+              <FunnelCard title={info.label} detail={info.trigger} counts={segmentFunnel} failures={segmentFunnel.failures} />
+            ) : (
+              <div className="grid gap-3 lg:grid-cols-2 2xl:grid-cols-4">
+                {report.funnel.bySegment.map((item) => <FunnelCard key={item.segment} title={segmentInfo(item.segment)!.label} detail={segmentInfo(item.segment)!.trigger} counts={item} failures={item.failures} />)}
+                <FunnelCard title="Total" detail="todas as pesquisas" counts={report.funnel.total} failures={report.funnel.failures} />
+              </div>
+            )}
+            {(segmentFunnel ?? report.funnel.total).failed > 0 && (
               <details className="rounded-lg border border-red-100 bg-red-50/60 px-3 py-2 text-[11px] text-red-700 dark:border-red-500/20 dark:bg-red-500/10 dark:text-red-300">
-                <summary className="cursor-pointer font-semibold">Motivos das falhas ({report.funnel.total.failed})</summary>
-                <ul className="mt-2 space-y-1">{report.funnel.failures.map((item) => <li key={item.reason} className="break-words"><span className="font-bold tabular-nums">{item.count}×</span> {item.reason}</li>)}</ul>
+                <summary className="cursor-pointer font-semibold">Motivos das falhas ({(segmentFunnel ?? report.funnel.total).failed})</summary>
+                <ul className="mt-2 space-y-1">{(segmentFunnel?.failures ?? report.funnel.failures).map((item) => <li key={item.reason} className="break-words"><span className="font-bold tabular-nums">{item.count}×</span> {item.reason}</li>)}</ul>
               </details>
             )}
-          </div>
-
-          <div className="grid gap-3 md:grid-cols-2">
-            {report.byType.map((item) => (
-              <article key={item.type} className={card}>
-                <div className="flex flex-wrap items-baseline justify-between gap-2">
-                  <h3 className="text-xs font-bold uppercase text-slate-500 dark:text-slate-400">{item.type === "ATENDIMENTO" ? "Nota 1" : "Nota 2"} · {NPS_SURVEY_LABELS[item.type]}</h3>
-                  <span className="text-[10px] text-slate-400">{item.type === "ATENDIMENTO" ? "pesquisa de 30 minutos" : "pesquisa de 30 dias"}</span>
-                </div>
-                <div className="mt-2 flex flex-wrap items-end gap-x-6 gap-y-2">
-                  <p className="text-3xl font-extrabold text-slate-900 dark:text-white">{number(item.nps, 0)}</p>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">média {number(item.average)} · soma {item.sum} · {item.count} respostas</p>
-                </div>
-                <div className="mt-3 flex h-2 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
-                  <span className="bg-emerald-500" style={{ width: `${item.count ? (item.promoters / item.count) * 100 : 0}%` }} />
-                  <span className="bg-amber-400" style={{ width: `${item.count ? (item.neutrals / item.count) * 100 : 0}%` }} />
-                  <span className="bg-red-500" style={{ width: `${item.count ? (item.detractors / item.count) * 100 : 0}%` }} />
-                </div>
-              </article>
-            ))}
           </div>
 
           <div className="grid gap-4 xl:grid-cols-[300px_minmax(0,1fr)]">
@@ -226,29 +397,39 @@ export function NpsWhatsappPanel() {
                 ))}
               </ul>
               <div className="mt-3 flex flex-wrap gap-2 text-[10px]">
-                {(Object.keys(NPS_BANDS) as (keyof typeof NPS_BANDS)[]).map((band) => <span key={band} className={`rounded-full px-2 py-0.5 font-semibold ${NPS_BAND_BADGE[band]}`}>{NPS_BANDS[band].range} {NPS_BANDS[band].label.toLowerCase()}</span>)}
+                {(Object.keys(NPS_BANDS) as NpsBand[]).map((band) => <span key={band} className={`rounded-full px-2 py-0.5 font-semibold ${NPS_BAND_BADGE[band]}`}>{NPS_BANDS[band].range} {NPS_BANDS[band].label.toLowerCase()}</span>)}
               </div>
             </article>
+            <AnswersList key={tab} items={report.latest} showSegment={tab === "geral"} />
+          </div>
 
+          <div className="grid gap-4 lg:grid-cols-2">
+            {segment !== "atendimento" && <Ranking icon={Store} title="NPS por loja" rows={report.stores} empty="Sem pesquisas com loja no período." />}
+            <Ranking icon={UserRound} title={segment === "atendimento" ? "NPS por atendente" : segment ? "NPS por vendedor" : "NPS por atendente / vendedor"} rows={report.people} empty="Sem avaliações com atendente no período." />
+          </div>
+
+          {tab === "geral" && (
             <article className="min-w-0 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-[#07194f]">
-              <div className="border-b border-slate-100 p-4 dark:border-slate-800"><h3 className="text-xs font-bold text-slate-900 dark:text-white">Últimas avaliações</h3></div>
-              {report.latest.length === 0 ? (
-                <p className="p-6 text-center text-sm text-slate-500 dark:text-slate-400">Nenhuma avaliação neste período.</p>
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 p-4 dark:border-slate-800">
+                <h3 className="flex items-center gap-1.5 text-xs font-bold text-slate-900 dark:text-white"><Users className="h-3.5 w-3.5 text-[#002187] dark:text-[#C4D600]" />Notas por cliente</h3>
+                <span className="text-[10px] text-slate-400">Clientes que responderam no período · última nota de cada pesquisa</span>
+              </div>
+              {report.customers.length === 0 ? (
+                <p className="p-6 text-center text-sm text-slate-500 dark:text-slate-400">Nenhum cliente respondeu no período.</p>
               ) : (
                 <div className="max-h-96 overflow-auto">
-                  <table className="w-full min-w-[760px] text-left text-xs">
+                  <table className="table-sticky-first w-full min-w-[640px] text-left text-xs">
                     <thead className="sticky top-0 bg-white text-slate-500 dark:bg-[#07194f] dark:text-slate-400">
-                      <tr>{["Data/Hora", "Cliente", "Pesquisa", "Nota", "Comentário", "Loja / atendente"].map((title) => <th key={title} scope="col" className="px-4 py-2 font-semibold">{title}</th>)}</tr>
+                      <tr>{["Cliente", "Nota 1 (atendimento / 30 min)", "Nota 2 (30 dias)", "Média do cliente", "Última resposta"].map((title) => <th key={title} scope="col" className="px-4 py-2 font-semibold">{title}</th>)}</tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                      {report.latest.map((item) => (
-                        <tr key={item.id} className="align-top text-slate-700 dark:text-slate-200">
-                          <td className="whitespace-nowrap px-4 py-2">{new Date(item.answeredAt).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short", timeZone: "America/Sao_Paulo" })}</td>
-                          <td className="px-4 py-2 font-medium">{item.contact.name}</td>
-                          <td className="px-4 py-2">{surveyLabel(item.surveyType)}{item.orderKey ? <span className="block text-[10px] text-slate-400">Pedido {item.orderKey}</span> : null}</td>
-                          <td className="px-4 py-2"><NpsScoreBadge score={item.score} /></td>
-                          <td className="max-w-xs break-words px-4 py-2">{item.comment ?? "—"}</td>
-                          <td className="px-4 py-2">{item.attendant?.isAi && <Bot aria-label="Inteligência artificial" className="mr-1 inline h-3.5 w-3.5" />}{[item.store, item.attendant?.name ?? item.seller ?? item.queue?.name].filter(Boolean).join(" · ") || "—"}</td>
+                      {report.customers.map((item) => (
+                        <tr key={item.contactId} className="text-slate-700 dark:text-slate-200">
+                          <td className="px-4 py-2 font-medium">{item.name}</td>
+                          <td className="px-4 py-2"><NoteCell value={item.note1} pending={item.note1Pending} /></td>
+                          <td className="px-4 py-2"><NoteCell value={item.note2} pending={item.note2Pending} /></td>
+                          <td className="px-4 py-2"><NpsScoreBadge score={item.composite} /></td>
+                          <td className="whitespace-nowrap px-4 py-2 tabular-nums">{new Date(item.lastAnsweredAt).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" })}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -256,41 +437,7 @@ export function NpsWhatsappPanel() {
                 </div>
               )}
             </article>
-          </div>
-
-          <div className="grid gap-4 lg:grid-cols-2">
-            <Ranking icon={Store} title="NPS por loja" rows={report.stores} empty="Sem pesquisas pós-compra no período." />
-            <Ranking icon={UserRound} title="NPS por atendente / vendedor" rows={report.people} empty="Sem avaliações com atendente no período." />
-          </div>
-
-          <article className="min-w-0 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-[#07194f]">
-            <div className="flex items-center justify-between gap-3 border-b border-slate-100 p-4 dark:border-slate-800">
-              <h3 className="flex items-center gap-1.5 text-xs font-bold text-slate-900 dark:text-white"><Users className="h-3.5 w-3.5 text-[#002187] dark:text-[#C4D600]" />Notas por cliente</h3>
-              <span className="text-[10px] text-slate-400">Clientes que responderam no período · última nota de cada pesquisa</span>
-            </div>
-            {report.customers.length === 0 ? (
-              <p className="p-6 text-center text-sm text-slate-500 dark:text-slate-400">Nenhum cliente respondeu no período.</p>
-            ) : (
-              <div className="max-h-96 overflow-auto">
-                <table className="table-sticky-first w-full min-w-[640px] text-left text-xs">
-                  <thead className="sticky top-0 bg-white text-slate-500 dark:bg-[#07194f] dark:text-slate-400">
-                    <tr>{["Cliente", "Nota 1 (30 min)", "Nota 2 (30 dias)", "Média do cliente", "Última resposta"].map((title) => <th key={title} scope="col" className="px-4 py-2 font-semibold">{title}</th>)}</tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-                    {report.customers.map((item) => (
-                      <tr key={item.contactId} className="text-slate-700 dark:text-slate-200">
-                        <td className="px-4 py-2 font-medium">{item.name}</td>
-                        <td className="px-4 py-2"><NoteCell value={item.note1} pending={item.note1Pending} /></td>
-                        <td className="px-4 py-2"><NoteCell value={item.note2} pending={item.note2Pending} /></td>
-                        <td className="px-4 py-2"><NpsScoreBadge score={item.composite} /></td>
-                        <td className="whitespace-nowrap px-4 py-2 tabular-nums">{new Date(item.lastAnsweredAt).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" })}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </article>
+          )}
         </div>
       )}
       <p className="flex items-center gap-1.5 text-[10px] text-slate-400"><Send className="h-3 w-3" />Avaliações antigas de 1 a 5 não entram nestes números.</p>
