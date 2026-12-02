@@ -68,6 +68,8 @@ export type LiveOrder = {
   customer?: string | null;
   /** Conversa do cliente no /chat quando houve match no CRM. */
   conversationId?: string | null;
+  /** Campanha que levou à compra (último envio entregue dentro da janela de atribuição); ausente = sem campanha. */
+  campaign?: string | null;
 };
 
 export type StoreRank = { store: string; storeLabel: string; amount: number; orders: number };
@@ -184,7 +186,7 @@ export function saleInstant(day: string, time: string | null) {
  * Itens do dia → pedidos (loja + número), ordenados do mais recente para o mais antigo. Itens repetidos (mesmo id,
  * ao reconectar ou reprocessar) contam uma vez só.
  */
-export function buildOrders(items: SaleItem[], day: string, input: { storeLabel: (store: string) => string; fromCrm?: (key: string) => boolean; conversationOf?: (key: string) => string | null } = { storeLabel: (store) => `Loja ${store}` }): LiveOrder[] {
+export function buildOrders(items: SaleItem[], day: string, input: { storeLabel: (store: string) => string; fromCrm?: (key: string) => boolean; conversationOf?: (key: string) => string | null; campaignOf?: (key: string) => string | null } = { storeLabel: (store) => `Loja ${store}` }): LiveOrder[] {
   const unique = new Map<string, SaleItem>();
   for (const item of items) if (item.id && !unique.has(item.id)) unique.set(item.id, item);
   const groups = new Map<string, SaleItem[]>();
@@ -229,6 +231,7 @@ export function buildOrders(items: SaleItem[], day: string, input: { storeLabel:
       kinds: [...new Set(sorted.map((item) => categoryKind(item.category, item.description)))],
       customer: shortName(first.customer),
       conversationId: input.conversationOf?.(key) ?? null,
+      campaign: input.campaignOf?.(key) ?? null,
     });
   }
   return orders.sort((a, b) => b.at.localeCompare(a.at) || b.key.localeCompare(a.key));

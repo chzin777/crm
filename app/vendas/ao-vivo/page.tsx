@@ -5,7 +5,7 @@ import Link from "next/link";
 import { Bar, CartesianGrid, Cell, ComposedChart, Area, AreaChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import {
   Activity, BadgeCheck, BadgeDollarSign, Bell, BellOff, CalendarDays, Check, ChevronLeft, ChevronRight, CreditCard, Expand, Eye, Glasses, Hash, LayoutList, Loader2, MessageCircle, Minimize, Package, Pencil,
-  Receipt, RefreshCw, Search, ShoppingBag, Store, Sun, Tags, Target, TrendingUp, Trophy, UserRound, Users, WifiOff, X, Zap, ArrowDownRight, ArrowUpRight, History,
+  Megaphone, Receipt, RefreshCw, Search, ShoppingBag, Store, Sun, Tags, Target, TrendingUp, Trophy, UserRound, Users, WifiOff, X, Zap, ArrowDownRight, ArrowUpRight, History,
 } from "lucide-react";
 import { clockOf, cutoffGap, formatPct, ordersUntil, weekdayOf, yoyChange, yoyLabel, yoyPairsDetail, yoyRange } from "@/lib/sales-live/yoy";
 import { goalTitle } from "@/lib/sales-goals/network";
@@ -251,6 +251,11 @@ function KindTag({ kind }: { kind: CategoryKind }) {
   return <span className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-semibold" style={{ backgroundColor: `${KIND_COLOR[kind]}1f`, color: kind === "grau" ? undefined : KIND_COLOR[kind] }}><Icon className={`h-3 w-3 ${kind === "grau" ? "text-[#002187] dark:text-[#8fa6ff]" : ""}`} /><span className={kind === "grau" ? "text-[#002187] dark:text-[#8fa6ff]" : ""}>{KIND_LABEL[kind]}</span></span>;
 }
 
+/** Campanha que levou à compra: nome longo é cortado com reticências (o nome inteiro fica no title). */
+function CampaignTag({ name }: { name: string }) {
+  return <span title={`Campanha: ${name}`} className="inline-flex min-w-0 max-w-full items-center gap-1 rounded-md bg-[#F7915E]/15 px-1.5 py-0.5 text-[10px] font-bold text-[#b4521f] dark:bg-[#F7915E]/20 dark:text-[#F7915E]"><Megaphone className="h-3 w-3 shrink-0" /><span className="truncate">{name}</span></span>;
+}
+
 function SaleCard({ order, now, today, arrivedAt, onOpen }: { order: LiveOrder; now: Date; today: string; arrivedAt?: number; onOpen: () => void }) {
   const isNew = isNewSale(order, now, arrivedAt);
   const flash = arrivedAt !== undefined && now.getTime() - arrivedAt < FLASH_MS;
@@ -275,6 +280,7 @@ function SaleCard({ order, now, today, arrivedAt, onOpen }: { order: LiveOrder; 
             {(order.kinds ?? []).map((kind) => <KindTag key={kind} kind={kind} />)}
             {order.payment && <span className="rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-600 dark:bg-white/10 dark:text-slate-300">{order.payment}</span>}
             {order.fromCrm && <span className="inline-flex items-center gap-1 rounded-md bg-[#C4D600]/20 px-1.5 py-0.5 text-[10px] font-bold text-[#051647] dark:text-[#C4D600]"><MessageCircle className="h-3 w-3" />Via WhatsApp / CRM</span>}
+            {order.campaign && <CampaignTag name={order.campaign} />}
           </span>
         </span>
         <ChevronRight className="h-4 w-4 shrink-0 self-center text-slate-300 transition-transform group-hover:translate-x-0.5 dark:text-slate-600" />
@@ -296,6 +302,7 @@ function OrderDrawer({ order, now, today, onClose }: { order: LiveOrder; now: Da
           <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400"><Hash className="h-3.5 w-3.5" />Pedido {order.order} · {saleWhen(order, now, today)}</p>
           <p className="mt-1 whitespace-nowrap text-2xl font-bold tabular-nums tracking-tight text-[#051647] sm:text-3xl dark:text-white">{formatMoney(order.amount)}</p>
           <p className="mt-0.5 flex min-w-0 items-center gap-1 text-sm font-semibold text-[#002187] dark:text-[#C4D600]"><Store className="h-4 w-4 shrink-0" /><span className="break-words">{order.storeLabel}</span></p>
+          {order.campaign && <p className="mt-1.5 flex min-w-0"><CampaignTag name={order.campaign} /></p>}
         </div>
       }
     >

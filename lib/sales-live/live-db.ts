@@ -1,8 +1,10 @@
 import "server-only";
 import { prisma } from "@/lib/prisma";
-import { brDay } from "@/lib/br-time";
+import { addDays, brDay } from "@/lib/br-time";
 import { storeErpCode, storeFriendlyLabel } from "@/lib/stores";
-import { buildOrders, changedOrders, dayKpis, parseReturns, phoneKey, type LiveEvent, type LiveSnapshot, type SaleItem } from "@/lib/sales-live/feed";
+import { getMetaPricing } from "@/lib/meta-pricing";
+import { buildOrders, changedOrders, dayKpis, parseReturns, phoneKey, type LiveEvent, type LiveOrder, type LiveSnapshot, type SaleItem } from "@/lib/sales-live/feed";
+import { orderCampaign, type CampaignTouch } from "@/lib/sales-live/campaign";
 
 /**
  * Poller único das vendas do dia (uma consulta à API do VMSet a cada ciclo, não importa quantos celulares estejam
@@ -23,6 +25,8 @@ type State = {
   items: SaleItem[];
   crmKeys: Set<string>;
   crmConversations: Map<string, string>;
+  /** Pedido (loja-número) → nome da campanha que levou à compra. */
+  campaigns: Map<string, string>;
   resolved: Set<string>;
   listeners: Set<(event: LiveEvent) => void>;
   timer: ReturnType<typeof setInterval> | null;
@@ -33,8 +37,9 @@ type State = {
 };
 
 const globalState = globalThis as unknown as { __salesLive?: State };
-const state: State = (globalState.__salesLive ??= { snapshot: null, items: [], crmKeys: new Set(), crmConversations: new Map(), resolved: new Set(), listeners: new Set(), timer: null, lastDemand: 0, running: null, error: null, labels: { at: 0, map: new Map() } });
+const state: State = (globalState.__salesLive ??= { snapshot: null, items: [], crmKeys: new Set(), crmConversations: new Map(), campaigns: new Map(), resolved: new Set(), listeners: new Set(), timer: null, lastDemand: 0, running: null, error: null, labels: { at: 0, map: new Map() } });
 state.crmConversations ??= new Map();
+state.campaigns ??= new Map();
 
 type StoreRow = { number: number; name: string; neighborhoods: string[]; city: string | null; address: string | null };
 const STORE_TTL_MS = 10 * 60_000;
@@ -69,20 +74,20 @@ const storeSearchText = (rows: StoreRow[], store: string) => {
 };
 
 /** Pedidos de clientes atendidos pelo CRM / WhatsApp nos últimos 30 dias (telefone DDD+8 dígitos ou CPF). */
-async function resolveCrmOrders(items: SaleItem[], keys: string[]) {
-  const pending = new Set(keys.filter((key) => !state.resolved.has(key)));
+async function resolveCrmOrders(items: SaleItem[], drafts: LiveOrder[]) {
+  const pending = new Set(drafts.map((order) => order.key).filter((key) => !state.resolved.has(key)));
   if (!pending.size) return;
-  const matched = await matchCrmOrders(items, pending);
+  const [matched, campaigns] = await Promise.all([matchCrmOrders(items, pending), matchCampaignOrders(items, drafts.filter((order) => pending.has(order.key)))]);
   for (const [key, conversation] of matched) {
     state.crmKeys.add(key);
     if (conversation) state.crmConversations.set(key, conversation);
   }
+  for (const [key, name] of campaigns) state.campaigns.set(key, name);
   for (const key of pending) state.resolved.add(key);
 }
 
-/** Pedido (loja-número) → conversa do cliente no CRM (null = cliente do CRM sem conversa localizada). */
-async function matchCrmOrders(items: SaleItem[], pending: Set<string>) {
-  const result = new Map<string, string | null>();
+/** Telefones (DDD+8 dígitos) e CPFs do cliente de cada pedido pendente. */
+function orderIdentities(items: SaleItem[], pending: Set<string>) {
   const byOrder = new Map<string, { phones: Set<string>; cpfs: Set<string> }>();
   for (const item of items) {
     const key = `${item.store}-${item.order}`;
@@ -94,6 +99,66 @@ async function matchCrmOrders(items: SaleItem[], pending: Set<string>) {
     if (cpf.length === 11) entry.cpfs.add(cpf);
     byOrder.set(key, entry);
   }
+  return byOrder;
+}
+
+/** Janela de atribuição (1 a 90 dias) e nome de cada campanha de /campanhas; sem janela própria vale a geral. */
+async function campaignCatalog() {
+  const [row, pricing] = await Promise.all([prisma.crmWorkspaceData.findUnique({ where: { key: "campaigns" }, select: { value: true } }), getMetaPricing()]);
+  const list = Array.isArray(row?.value) ? (row.value as unknown as { id: string; nome?: string; attributionWindowDays?: unknown }[]) : [];
+  const windows = new Map<string, number>();
+  const names = new Map<string, string>();
+  for (const campaign of list) {
+    if (campaign.nome) names.set(campaign.id, campaign.nome);
+    const days = Number(campaign.attributionWindowDays);
+    if (Number.isFinite(days) && days >= 1) windows.set(campaign.id, Math.min(90, Math.round(days)));
+  }
+  return { windowOf: (id: string) => windows.get(id) ?? pricing.conversionWindowDays, nameOf: (id: string) => names.get(id) };
+}
+
+/**
+ * Pedido (loja-número) → nome da campanha que levou à compra: uma consulta só para todos os pedidos novos do ciclo
+ * (envios entregues nos 90 dias anteriores, cruzados pelo telefone do envio ou pelo CPF do cadastro que recebeu).
+ */
+async function matchCampaignOrders(items: SaleItem[], drafts: LiveOrder[]) {
+  const result = new Map<string, string>();
+  if (!drafts.length) return result;
+  const byOrder = orderIdentities(items, new Set(drafts.map((order) => order.key)));
+  const phones = [...new Set([...byOrder.values()].flatMap((entry) => [...entry.phones]))];
+  const cpfs = [...new Set([...byOrder.values()].flatMap((entry) => [...entry.cpfs]))];
+  if (!phones.length && !cpfs.length) return result;
+  const firstDay = drafts.map((order) => order.orderDay ?? order.day ?? brDay()).sort()[0];
+  const since = new Date(`${addDays(firstDay, -90)}T00:00:00-03:00`);
+  const rows = await prisma.$queryRaw<{ campaign: string; sent: Date; pkey: string | null; cpf: string | null }[]>`
+    WITH m AS (
+      SELECT cm."campaignId", cm."sentAt", regexp_replace(cm.phone, '\D', '', 'g') AS d, ct."cpfDigits" AS cpf
+      FROM "CampaignMessage" cm LEFT JOIN "Contact" ct ON ct.id = cm."contactId"
+      WHERE cm."sentAt" >= ${since} AND cm.status::text <> 'failed'
+        AND (cm."deliveredAt" IS NOT NULL OR cm."readAt" IS NOT NULL OR cm."repliedAt" IS NOT NULL)
+    ), n AS (
+      SELECT "campaignId", "sentAt", CASE WHEN length(d) >= 12 AND d LIKE '55%' THEN substr(d, 3) ELSE d END AS d, cpf FROM m
+    )
+    SELECT "campaignId" AS campaign, "sentAt" AS sent, CASE WHEN length(d) >= 10 THEN substr(d, 1, 2) || right(d, 8) END AS pkey, cpf FROM n
+    WHERE (length(d) >= 10 AND substr(d, 1, 2) || right(d, 8) = ANY(${phones.length ? phones : [""]}::text[]))
+       OR (cpf IS NOT NULL AND cpf = ANY(${cpfs.length ? cpfs : [""]}::text[]))`;
+  if (!rows.length) return result;
+  const touches: CampaignTouch[] = rows.map((row) => ({ campaignId: row.campaign, sentAt: new Date(row.sent), phone: row.pkey, cpf: row.cpf }));
+  const catalog = await campaignCatalog();
+  for (const order of drafts) {
+    const identity = byOrder.get(order.key);
+    if (!identity) continue;
+    // Pedido faturado em outro dia: vale o dia do pedido, sem a hora (a hora do card é da nota).
+    const placedAt = order.orderDay ? null : new Date(order.at);
+    const name = orderCampaign({ saleDay: order.orderDay ?? order.day ?? brDay(), placedAt, phones: [...identity.phones], cpfs: [...identity.cpfs] }, touches, catalog);
+    if (name) result.set(order.key, name);
+  }
+  return result;
+}
+
+/** Pedido (loja-número) → conversa do cliente no CRM (null = cliente do CRM sem conversa localizada). */
+async function matchCrmOrders(items: SaleItem[], pending: Set<string>) {
+  const result = new Map<string, string | null>();
+  const byOrder = orderIdentities(items, pending);
   const phones = [...new Set([...byOrder.values()].flatMap((entry) => [...entry.phones]))];
   const cpfs = [...new Set([...byOrder.values()].flatMap((entry) => [...entry.cpfs]))];
   if (phones.length || cpfs.length) {
@@ -159,11 +224,17 @@ export async function periodSnapshot(from: string, to: string): Promise<LiveSnap
   const rows = await storeRows();
   const storeLabel = labelerFor(rows);
   const draft = buildOrders(items, from, { storeLabel });
-  const matched = await matchCrmOrders(items, new Set(draft.map((order) => order.key))).catch((error) => {
-    console.error("[vendas-periodo] cruzamento CRM:", error);
-    return new Map<string, string | null>();
-  });
-  const orders = buildOrders(items, from, { storeLabel, fromCrm: (key) => matched.has(key), conversationOf: (key) => matched.get(key) ?? null });
+  const [matched, campaigns] = await Promise.all([
+    matchCrmOrders(items, new Set(draft.map((order) => order.key))).catch((error) => {
+      console.error("[vendas-periodo] cruzamento CRM:", error);
+      return new Map<string, string | null>();
+    }),
+    matchCampaignOrders(items, draft).catch((error) => {
+      console.error("[vendas-periodo] campanhas:", error);
+      return new Map<string, string>();
+    }),
+  ]);
+  const orders = buildOrders(items, from, { storeLabel, fromCrm: (key) => matched.has(key), conversationOf: (key) => matched.get(key) ?? null, campaignOf: (key) => campaigns.get(key) ?? null });
   return { day: from, from, to, updatedAt: new Date().toISOString(), seq: 0, orders, returns, kpis: dayKpis(orders, returns), stores: storesOf(orders, rows) };
 }
 
@@ -194,13 +265,14 @@ async function tick() {
   if (dayChanged) {
     state.crmKeys = new Set();
     state.crmConversations = new Map();
+    state.campaigns = new Map();
     state.resolved = new Set();
   }
   const rows = await storeRows();
   const label = labelerFor(rows);
   const draft = buildOrders(items, day, { storeLabel: label });
-  await resolveCrmOrders(items, draft.map((order) => order.key)).catch((error) => console.error("[vendas-ao-vivo] cruzamento CRM:", error));
-  const orders = buildOrders(items, day, { storeLabel: label, fromCrm: (key) => state.crmKeys.has(key), conversationOf: (key) => state.crmConversations.get(key) ?? null });
+  await resolveCrmOrders(items, draft).catch((error) => console.error("[vendas-ao-vivo] cruzamento CRM:", error));
+  const orders = buildOrders(items, day, { storeLabel: label, fromCrm: (key) => state.crmKeys.has(key), conversationOf: (key) => state.crmConversations.get(key) ?? null, campaignOf: (key) => state.campaigns.get(key) ?? null });
   const changed = dayChanged ? orders : changedOrders(previous.orders, orders);
   const removed = !dayChanged && previous.orders.length > 0 && orders.length < previous.orders.length;
   const stores = storesOf(orders, rows);
