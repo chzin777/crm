@@ -7,7 +7,8 @@ import { FormSelect } from "@/components/FormSelect";
 import { FormMultiSelect } from "@/components/FormMultiSelect";
 import { BirthdayDatePicker } from "@/components/BirthdayDatePicker";
 import Stepper, { Step } from "@/components/Stepper";
-import { ContactEditTabs, categoryStyles, contactCategoryNames, contactCategoryOptions, currency, formatBrazilianPhone, fromDateInput, isValidEmail, toDateInput } from "@/components/contacts/ContactDetailModal";
+import { maskCpf } from "@/lib/contact-form";
+import { ContactEditTabs, patchContact, categoryStyles, contactCategoryNames, contactCategoryOptions, currency, formatBrazilianPhone, fromDateInput, isValidEmail, toDateInput } from "@/components/contacts/ContactDetailModal";
 import type { Contact, ContactCategory } from "@/lib/contacts";
 import { useCrmData } from "@/hooks/useCrmData";
 import { useToast } from "@/components/ToastProvider";
@@ -106,7 +107,7 @@ export default function ContatosPage() {
   const [selectedContact, setSelectedContact] = useState<Contact | null>(null);
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [formError, setFormError] = useState("");
-  const [form, setForm] = useState({ nome: "", telefone: "", email: "", dataNascimento: "", categoria: "lead" as ContactCategory, segmento: [] as string[] });
+  const [form, setForm] = useState({ nome: "", telefone: "", email: "", dataNascimento: "", categoria: "lead" as ContactCategory, segmento: [] as string[], cpf: "" });
   const [sortConfig, setSortConfig] = useState<{ field: string; order: "asc" | "desc" }>({ field: "ultimoContato", order: "desc" });
 
   const handleSort = useCallback((field: string) => {
@@ -254,7 +255,7 @@ export default function ContatosPage() {
     }
     setActiveFilter("Todos");
     setSearchTerm("");
-    setForm({ nome: "", telefone: "", email: "", dataNascimento: "", categoria: "lead", segmento: [] });
+    setForm({ nome: "", telefone: "", email: "", dataNascimento: "", categoria: "lead", segmento: [], cpf: "" });
     setFormError("");
     setIsCreateOpen(false);
   };
@@ -268,46 +269,45 @@ export default function ContatosPage() {
       dataNascimento: toDateInput(contact.dataNascimento),
       categoria: contact.categoria,
       segmento: contact.segmento ? contact.segmento.split(",").map((s) => s.trim()).filter(Boolean) : [],
+      cpf: contact.cpf ? maskCpf(contact.cpf) : "",
     });
     setFormError("");
   };
 
   const saveContact = async () => {
-    if (!selectedContact) return;
+    if (!selectedContact) return false;
     const nome = form.nome.trim();
     const telefone = form.telefone.trim();
     if (!nome || !telefone) {
       setFormError("Informe o nome e o telefone do contato.");
-      return;
+      return false;
     }
-    if (!isValidEmail(form.email.trim())) {
+    const email = form.email.trim();
+    // E-mail legado do ERP ("NAO@TEM") só é cobrado quando alguém mexe nele.
+    if (email !== selectedContact.email.trim() && !isValidEmail(email)) {
       setFormError("Informe um e-mail válido.");
-      return;
+      return false;
     }
     try {
-      const response = await fetch(`/api/contacts/${encodeURIComponent(selectedContact.id)}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          nome,
-          telefone,
-          email: form.email.trim(),
-          dataNascimento: fromDateInput(form.dataNascimento),
-          categoria: form.categoria,
-          segmento: form.segmento.join(", ") || contactCategoryNames[form.categoria],
-        }),
+      const savedContact = await patchContact(selectedContact.id, {
+        nome,
+        telefone,
+        email,
+        cpf: form.cpf,
+        dataNascimento: fromDateInput(form.dataNascimento),
+        categoria: form.categoria,
+        segmento: form.segmento.join(", ") || contactCategoryNames[form.categoria],
       });
-      const result = await response.json() as { data?: Contact; error?: string };
-      const savedContact = result.data;
-      if (!response.ok || !savedContact) throw new Error(result.error || "Não foi possível atualizar o contato.");
       setContacts((current) => current.map((contact) => contact.id === savedContact.id ? savedContact : contact));
       setSelectedContact(savedContact);
       setFormError("");
       toast.success("Contato atualizado", `${savedContact.nome} foi salvo.`);
+      return true;
     } catch (error) {
       const message = error instanceof Error ? error.message : "Não foi possível atualizar o contato.";
       setFormError(message);
       toast.error("Erro ao atualizar contato", message);
+      return false;
     }
   };
 
@@ -339,7 +339,7 @@ export default function ContatosPage() {
                 <Cake className="h-4 w-4 text-[#F7915E]" />
                 Aniversariantes
               </Link>
-              <button type="button" onClick={() => { setForm({ nome: "", telefone: "", email: "", dataNascimento: "", categoria: "lead", segmento: [] }); setFormError(""); setIsCreateOpen(true); }} className="inline-flex items-center gap-2 rounded-lg bg-[#051647] px-3 py-2 text-sm font-medium text-white shadow-sm hover:bg-[#002187] dark:bg-[#C4D600] dark:text-[#051647] dark:hover:bg-[#CFDB6D] cursor-pointer">
+              <button type="button" onClick={() => { setForm({ nome: "", telefone: "", email: "", dataNascimento: "", categoria: "lead", segmento: [], cpf: "" }); setFormError(""); setIsCreateOpen(true); }} className="inline-flex items-center gap-2 rounded-lg bg-[#051647] px-3 py-2 text-sm font-medium text-white shadow-sm hover:bg-[#002187] dark:bg-[#C4D600] dark:text-[#051647] dark:hover:bg-[#CFDB6D] cursor-pointer">
                 <Plus className="h-4 w-4" />
                 Novo Contato
               </button>
@@ -666,7 +666,7 @@ export default function ContatosPage() {
               setFormError={setFormError}
               selectedContact={selectedContact}
               segmentOptions={segmentOptions}
-              saveContact={() => void saveContact()}
+              saveContact={saveContact}
             />
           )}
         </EntityDialog>

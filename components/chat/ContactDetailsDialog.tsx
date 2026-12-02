@@ -11,6 +11,7 @@ import { useToast } from "@/components/ToastProvider";
 import { CampaignBadge } from "@/components/chat/CampaignBadge";
 import { fieldClass } from "@/components/chat/MenuFormParts";
 import { clockTime, formatCpf, initials, waitingLabel } from "@/lib/chat/format";
+import { cpfProblem, displayBirthDate, maskCpf } from "@/lib/contact-form";
 import { formatPhone } from "@/lib/chat/phone";
 import { ContactCustomFields } from "@/components/ContactCustomFields";
 import { ContactScoreTab } from "@/components/ContactScoreTab";
@@ -33,7 +34,8 @@ const formOf = (profile: ContactProfile, fallbackName: string): ContactForm => (
   name: profile.name || fallbackName,
   cpf: profile.cpf ? formatCpf(profile.cpf) : "",
   email: profile.email ?? "",
-  birthDate: profile.birthDate ?? "",
+  // O VMSet grava a data no formato longo do JavaScript (62 letras), que travava o salvamento: mostra dd/mm/aaaa.
+  birthDate: displayBirthDate(profile.birthDate),
   city: profile.city ?? "",
 });
 const sameForm = (a: ContactForm, b: ContactForm) => (Object.keys(a) as (keyof ContactForm)[]).every((key) => a[key].trim() === b[key].trim());
@@ -239,15 +241,25 @@ export function ContactDetailsDialog({ conversation, canWrite, onClose, onTagsCh
   const saveContact = async (event?: FormEvent) => {
     event?.preventDefault();
     if (!form || !dirty || saving) return;
+    if (form.cpf !== savedForm?.cpf) {
+      const problem = cpfProblem(form.cpf);
+      if (problem) { toast.error(problem); return; }
+    }
     setSaving(true);
-    const response = await fetch(`/api/chat/conversations/${id}/contact`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(form) }).catch(() => null);
-    const data = (await response?.json().catch(() => null)) as { error?: string; cpf?: string | null } | null;
+    const send = (body: Record<string, unknown>) => fetch(`/api/chat/conversations/${id}/contact`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).catch(() => null);
+    let response = await send(form);
+    let data = (await response?.json().catch(() => null)) as { error?: string; code?: string; cpf?: string | null; birthDate?: string | null } | null;
+    if (response?.status === 409 && data?.code === "cpf_duplicado") {
+      if (!window.confirm(`${data.error ?? "Este CPF já está em outro cadastro."}\n\nSalvar mesmo assim?`)) { setSaving(false); return; }
+      response = await send({ ...form, confirmDuplicate: true });
+      data = (await response?.json().catch(() => null)) as typeof data;
+    }
     setSaving(false);
     if (!response?.ok) {
-      toast.error(data?.error ?? "Não foi possível salvar os dados.");
+      toast.error(data?.error ?? "Não foi possível salvar os dados. Verifique a conexão e tente de novo.");
       return;
     }
-    const next = { ...form, cpf: data?.cpf ? formatCpf(data.cpf) : "" };
+    const next = { ...form, cpf: data?.cpf ? formatCpf(data.cpf) : "", birthDate: displayBirthDate(data?.birthDate ?? form.birthDate) };
     setForm(next);
     setSavedForm(next);
     setProfile((current) => (current ? { ...current, name: next.name, cpf: data?.cpf ?? null, email: next.email || null, birthDate: next.birthDate || null, city: next.city || null } : current));
@@ -326,7 +338,7 @@ export function ContactDetailsDialog({ conversation, canWrite, onClose, onTagsCh
             {form ? (
               <form id="contact-form" onSubmit={(event) => void saveContact(event)} className="grid gap-3 sm:grid-cols-2">
                 <Field label="Nome completo"><input value={form.name} onChange={(event) => setField("name", event.target.value)} disabled={!canWrite} maxLength={200} className={INPUT} /></Field>
-                <Field label="CPF"><input value={form.cpf} onChange={(event) => setField("cpf", event.target.value)} disabled={!canWrite} inputMode="numeric" placeholder="000.000.000-00" maxLength={20} className={`${INPUT} font-mono`} /></Field>
+                <Field label="CPF"><input value={form.cpf} onChange={(event) => setField("cpf", maskCpf(event.target.value))} disabled={!canWrite} inputMode="numeric" autoComplete="off" placeholder="000.000.000-00" maxLength={14} aria-invalid={form.cpf !== savedForm?.cpf && !!cpfProblem(form.cpf)} className={`${INPUT} font-mono`} />{form.cpf !== savedForm?.cpf && form.cpf.replace(/\D/g, "").length === 11 && cpfProblem(form.cpf) && <span className="mt-1 block text-[11px] font-medium text-[#9a3d12] dark:text-[#F7915E]">{cpfProblem(form.cpf)}</span>}</Field>
                 <Field label="E-mail"><input value={form.email} onChange={(event) => setField("email", event.target.value)} disabled={!canWrite} type="email" placeholder="cliente@email.com" maxLength={200} className={INPUT} /></Field>
                 <Field label="Data de nascimento"><input value={form.birthDate} onChange={(event) => setField("birthDate", event.target.value)} disabled={!canWrite} placeholder="dd/mm/aaaa" inputMode="numeric" maxLength={32} className={INPUT} /></Field>
                 <Field label="Cidade"><input value={form.city} onChange={(event) => setField("city", event.target.value)} disabled={!canWrite} placeholder="Goiânia" maxLength={120} className={INPUT} /></Field>

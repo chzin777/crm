@@ -17,6 +17,7 @@ import { WhatsAppIcon } from "@/components/WhatsAppIcon";
 import { useCrmData } from "@/hooks/useCrmData";
 import { useToast } from "@/components/ToastProvider";
 import type { Contact, ContactCategory } from "@/lib/contacts";
+import { cpfProblem, maskCpf } from "@/lib/contact-form";
 
 export const contactCategoryOptions: ContactCategory[] = ["cliente", "lead", "nps", "inativo"];
 export const contactCategoryNames: Record<ContactCategory, string> = {
@@ -61,9 +62,28 @@ export const formatBrazilianPhone = (value: string) => {
   return `(${digits.slice(0, 2)}) ${subscriber.slice(0, splitAt)}-${subscriber.slice(splitAt)}`;
 };
 
-export type ContactForm = { nome: string; telefone: string; email: string; dataNascimento: string; categoria: ContactCategory; segmento: string[] };
+export type ContactForm = { nome: string; telefone: string; email: string; dataNascimento: string; categoria: ContactCategory; segmento: string[]; cpf: string };
+
+/**
+ * PATCH da ficha do contato (/contatos e /clientes-vip). CPF já usado em outro cadastro: a API devolve 409 e o
+ * operador confirma se é a mesma pessoa antes de salvar. Erro vira exceção com a mensagem em português.
+ */
+export async function patchContact(id: string, payload: Record<string, unknown>): Promise<Contact> {
+  const send = (body: Record<string, unknown>) =>
+    fetch(`/api/contacts/${encodeURIComponent(id)}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  let response = await send(payload);
+  let result = (await response.json().catch(() => ({}))) as { data?: Contact; error?: string; code?: string };
+  if (response.status === 409 && result.code === "cpf_duplicado") {
+    if (!window.confirm(`${result.error ?? "Este CPF já está em outro cadastro."}\n\nSalvar mesmo assim?`)) throw new Error("CPF não salvo: já está em outro cadastro.");
+    response = await send({ ...payload, confirmDuplicate: true });
+    result = (await response.json().catch(() => ({}))) as { data?: Contact; error?: string };
+  }
+  if (!response.ok || !result.data) throw new Error(result.error || "Não foi possível atualizar o contato.");
+  return result.data;
+}
 
 export const formFromContact = (contact: Contact): ContactForm => ({
+  cpf: contact.cpf ? maskCpf(contact.cpf) : "",
   nome: contact.nome,
   telefone: contact.telefone,
   email: contact.email,
@@ -103,13 +123,16 @@ export function ContactEditTabs({
   setFormError: React.Dispatch<React.SetStateAction<string>>;
   selectedContact: Contact;
   segmentOptions: string[];
-  saveContact: () => void;
+  /** Devolve false quando não salvou (validação ou erro da API): o formulário continua com alterações pendentes. */
+  saveContact: () => void | Promise<boolean | void>;
   initialTab?: ContactTab;
   onScoreChanged?: () => void;
 }) {
   const [activeTab, setActiveTab] = useState<ContactTab>(initialTab);
   const initialFormRef = useRef(form);
-  const hasChanges = form.nome !== initialFormRef.current.nome || form.telefone !== initialFormRef.current.telefone || form.email !== initialFormRef.current.email || form.dataNascimento !== initialFormRef.current.dataNascimento || form.categoria !== initialFormRef.current.categoria || JSON.stringify(form.segmento) !== JSON.stringify(initialFormRef.current.segmento);
+  const [saving, setSaving] = useState(false);
+  const cpfError = cpfProblem(form.cpf);
+  const hasChanges = form.cpf !== initialFormRef.current.cpf || form.nome !== initialFormRef.current.nome || form.telefone !== initialFormRef.current.telefone || form.email !== initialFormRef.current.email || form.dataNascimento !== initialFormRef.current.dataNascimento || form.categoria !== initialFormRef.current.categoria || JSON.stringify(form.segmento) !== JSON.stringify(initialFormRef.current.segmento);
   const [communications, setCommunications] = useState<{
     whatsapp: { id: string; campaignName: string | null; status: string; sentAt: string | null; deliveredAt: string | null; readAt: string | null; repliedAt: string | null; failedAt: string | null; failureReason: string | null; createdAt: string }[];
     inbound: { id: string; text: string; mediaType: string | null; receivedAt: string }[];
@@ -217,7 +240,18 @@ export function ContactEditTabs({
               </label>
               <label className={labelClass}>
                 CPF
-                <input type="text" readOnly value={selectedContact.cpf ?? ""} placeholder="Não informado" className={`${infoFieldClass} cursor-not-allowed opacity-60`} />
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="off"
+                  value={form.cpf}
+                  onChange={(event) => { setForm({ ...form, cpf: maskCpf(event.target.value) }); setFormError(""); }}
+                  placeholder="000.000.000-00"
+                  maxLength={14}
+                  aria-invalid={!!cpfError && form.cpf !== initialFormRef.current.cpf}
+                  className={`${infoFieldClass} font-mono tabular-nums`}
+                />
+                {cpfError && form.cpf !== initialFormRef.current.cpf && form.cpf.replace(/\D/g, "").length === 11 && <span className="block text-[11px] font-medium text-[#9a3d12] dark:text-[#F7915E]">{cpfError}</span>}
               </label>
             </div>
             <div className="grid gap-4 sm:grid-cols-2">
@@ -431,16 +465,27 @@ export function ContactEditTabs({
         </button>
         <button
           type="button"
-          disabled={!hasChanges}
-          onClick={() => { saveContact(); initialFormRef.current = { ...form }; }}
+          disabled={!hasChanges || saving}
+          onClick={async () => {
+            if (form.cpf !== initialFormRef.current.cpf && cpfError) { setFormError(cpfError); return; }
+            const snapshot = { ...form };
+            setSaving(true);
+            try {
+              const result = await saveContact();
+              // Só marca como salvo quando a API confirmou (erro mantém as alterações pendentes para corrigir).
+              if (result !== false) initialFormRef.current = snapshot;
+            } finally {
+              setSaving(false);
+            }
+          }}
           className={`inline-flex h-9 items-center gap-1.5 rounded-lg px-3.5 text-xs font-semibold transition-colors cursor-pointer hover:cursor-pointer ${
-            hasChanges
+            hasChanges && !saving
               ? "bg-[#051647] text-white hover:bg-[#002187] dark:bg-[#C4D600] dark:text-[#051647] dark:hover:brightness-95"
               : "bg-slate-200 text-slate-400 cursor-not-allowed dark:bg-slate-800 dark:text-slate-500"
           }`}
         >
           <Check className="h-3.5 w-3.5" />
-          Salvar alterações
+          {saving ? "Salvando..." : "Salvar alterações"}
         </button>
       </footer>
     </div>
@@ -476,27 +521,25 @@ export function ContactDetailModal({ contactId, initialTab = "dados", onClose, o
   const segmentOptions = [...new Set([...segments.map((segment) => segment.nome), ...(form?.segmento ?? [])])];
 
   const saveContact = async () => {
-    if (!contact || !form) return;
+    if (!contact || !form) return false;
     const nome = form.nome.trim();
     const telefone = form.telefone.trim();
-    if (!nome || !telefone) { setFormError("Informe o nome e o telefone do contato."); return; }
-    if (!isValidEmail(form.email.trim())) { setFormError("Informe um e-mail válido."); return; }
+    if (!nome || !telefone) { setFormError("Informe o nome e o telefone do contato."); return false; }
+    const email = form.email.trim();
+    // E-mail legado do ERP ("NAO@TEM") só é cobrado quando alguém mexe nele.
+    if (email !== contact.email.trim() && !isValidEmail(email)) { setFormError("Informe um e-mail válido."); return false; }
     try {
-      const response = await fetch(`/api/contacts/${encodeURIComponent(contact.id)}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ nome, telefone, email: form.email.trim(), dataNascimento: fromDateInput(form.dataNascimento), categoria: form.categoria, segmento: form.segmento.join(", ") || contactCategoryNames[form.categoria] }),
-      });
-      const result = (await response.json()) as { data?: Contact; error?: string };
-      if (!response.ok || !result.data) throw new Error(result.error || "Não foi possível atualizar o contato.");
-      setContact(result.data);
+      const saved = await patchContact(contact.id, { nome, telefone, email, cpf: form.cpf, dataNascimento: fromDateInput(form.dataNascimento), categoria: form.categoria, segmento: form.segmento.join(", ") || contactCategoryNames[form.categoria] });
+      setContact(saved);
       setFormError("");
-      toast.success("Contato atualizado", `${result.data.nome} foi salvo.`);
+      toast.success("Contato atualizado", `${saved.nome} foi salvo.`);
       onChanged?.();
+      return true;
     } catch (error) {
       const message = error instanceof Error ? error.message : "Não foi possível atualizar o contato.";
       setFormError(message);
       toast.error("Erro ao atualizar contato", message);
+      return false;
     }
   };
 
@@ -510,7 +553,7 @@ export function ContactDetailModal({ contactId, initialTab = "dados", onClose, o
           setFormError={setFormError}
           selectedContact={contact}
           segmentOptions={segmentOptions}
-          saveContact={() => void saveContact()}
+          saveContact={saveContact}
           initialTab={initialTab}
           onScoreChanged={onChanged}
         />

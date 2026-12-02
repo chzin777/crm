@@ -6,15 +6,22 @@ import { invalidateCache } from "@/lib/cache";
 import { forbidUnless } from "@/lib/api-auth";
 import { formatCpf } from "@/lib/contact-search";
 import { ownContactIds } from "@/lib/own-clients";
+import { cpfProblem, onlyDigits } from "@/lib/contact-form";
 
 const contactSchema = z.object({
-  nome: z.string().trim().min(1).max(200),
-  telefone: z.string().trim().max(40).default(""),
-  email: z.union([z.string().trim().email(), z.literal("")]).transform((v) => v.trim()).default(""),
-  dataNascimento: z.union([z.string().trim().max(32), z.literal("")]).transform((v) => (typeof v === "string" ? v.trim() : "")).default(""),
-  categoria: z.enum(["cliente", "lead", "nps", "inativo"]),
-  segmento: z.string().trim().max(200).default(""),
+  nome: z.string({ message: "Informe o nome." }).trim().min(1, "Informe o nome.").max(200, "Nome com no máximo 200 letras."),
+  telefone: z.string().trim().max(40, "Telefone muito longo.").default(""),
+  // E-mail só é validado quando muda (abaixo): e-mail legado do ERP ("NAO@TEM") não trava salvar o resto.
+  email: z.string().trim().max(200, "E-mail muito longo.").default(""),
+  dataNascimento: z.string().trim().max(80).default(""),
+  categoria: z.enum(["cliente", "lead", "nps", "inativo"], { message: "Categoria inválida." }),
+  segmento: z.string().trim().max(200, "Perfil/segmento muito longo.").default(""),
+  /** Com ou sem máscara; ausente = não mexe no CPF. */
+  cpf: z.string().trim().max(20, "CPF deve ter 11 números.").optional(),
+  /** O operador já viu o aviso de CPF em outro cadastro e quer salvar mesmo assim. */
+  confirmDuplicate: z.boolean().optional(),
 });
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 const CONTACT_SELECT = {
   id: true,
@@ -87,16 +94,34 @@ export async function PATCH(request: Request, context: RouteContext<"/api/contac
   const user = await requireApiSession();
   if (!user) return Response.json({ error: "Não autenticado." }, { status: 401 });
   const parsed = contactSchema.safeParse(await request.json().catch(() => null));
-  if (!parsed.success) return Response.json({ error: "Revise os dados do contato." }, { status: 400 });
+  if (!parsed.success) return Response.json({ error: parsed.error.issues[0]?.message ?? "Revise os dados do contato." }, { status: 400 });
 
   const { id } = await context.params;
   const values = parsed.data;
+  const before = await prisma.contact.findUnique({ where: { id }, select: { email: true, cpf: true } });
+  if (!before) return Response.json({ error: "Contato não encontrado." }, { status: 404 });
+  const emailChanged = values.email.toLowerCase() !== (before.email ?? "").trim().toLowerCase();
+  if (emailChanged && values.email && !EMAIL.test(values.email)) return Response.json({ error: "E-mail inválido: confira o endereço (ex.: cliente@email.com)." }, { status: 400 });
+  const cpf = values.cpf === undefined ? undefined : onlyDigits(values.cpf);
+  const cpfChanged = cpf !== undefined && cpf !== onlyDigits(before.cpf);
+  if (cpfChanged) {
+    const problem = cpfProblem(cpf);
+    if (problem) return Response.json({ error: problem }, { status: 400 });
+    if (cpf && !values.confirmDuplicate) {
+      const others = await prisma.contact.findMany({ where: { cpfDigits: cpf, id: { not: id } }, select: { name: true }, take: 3 });
+      if (others.length) {
+        const names = [...new Set(others.map((item) => item.name))].join(", ");
+        return Response.json({ error: `Este CPF já está no cadastro de ${names}. Confira se é a mesma pessoa antes de salvar.`, code: "cpf_duplicado" }, { status: 409 });
+      }
+    }
+  }
   const contact = await prisma.contact.update({
     where: { id },
     data: {
       name: values.nome,
       phone: values.telefone || null,
-      email: values.email || null,
+      ...(cpfChanged ? { cpf: cpf || null } : {}),
+      email: emailChanged ? values.email || null : before.email,
       birthDate: values.dataNascimento || null,
       category: values.categoria,
       segment: values.segmento || null,

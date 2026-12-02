@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { chatError, conversationNotFound, findScopedConversation, requireChatActor } from "@/lib/chat/access";
 import { addAudit } from "@/lib/chat/conversation";
 import { startOfBrazilDay } from "@/lib/chat/format";
+import { cpfProblem, displayBirthDate, normalizeBirthInput, onlyDigits } from "@/lib/contact-form";
 
 type Context = { params: Promise<{ id: string }> };
 
@@ -77,16 +78,22 @@ export async function POST(request: Request, context: Context) {
   return NextResponse.json(note, { status: 201 });
 }
 
-const digits = (value: string) => value.replace(/\D/g, "");
 const contactBody = z.object({
-  name: z.string().trim().min(1, "Informe o nome.").max(200),
-  cpf: z.string().trim().max(20).refine((value) => !value || digits(value).length === 11, "CPF deve ter 11 números."),
-  email: z.union([z.string().trim().email("E-mail inválido."), z.literal("")]),
-  birthDate: z.string().trim().max(32),
-  city: z.string().trim().max(120),
+  name: z.string({ message: "Informe o nome." }).trim().min(1, "Informe o nome.").max(200, "Nome com no máximo 200 letras."),
+  cpf: z.string().trim().max(20, "CPF deve ter 11 números.").default(""),
+  email: z.string().trim().max(200, "E-mail muito longo.").default(""),
+  birthDate: z.string().trim().max(80).default(""),
+  city: z.string().trim().max(120, "Cidade com no máximo 120 letras.").default(""),
+  /** O operador já viu o aviso de CPF em outro cadastro e quer salvar mesmo assim. */
+  confirmDuplicate: z.boolean().optional(),
 });
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
-/** Cadastro editável no "Dados do cliente" do /chat (nome, CPF, e-mail, nascimento e cidade). */
+/**
+ * Cadastro editável no "Dados do cliente" do /chat (nome, CPF, e-mail, nascimento e cidade).
+ * Só valida o campo que mudou: dado legado do ERP (e-mail "NAO@TEM", nascimento no formato do JavaScript)
+ * nunca impede salvar o CPF. CPF com ou sem máscara vira só dígitos; CPF já usado em outro cadastro pede confirmação.
+ */
 export async function PATCH(request: Request, context: Context) {
   const guard = await requireChatActor("chat.assume");
   if (guard.response) return guard.response;
@@ -99,7 +106,41 @@ export async function PATCH(request: Request, context: Context) {
   const values = parsed.data;
   const before = await prisma.contact.findUnique({ where: { id: conversation.contactId }, select: { name: true, cpf: true, email: true, birthDate: true, city: true } });
   if (!before) return conversationNotFound();
-  const after = { name: values.name, cpf: values.cpf ? digits(values.cpf) : null, email: values.email || null, birthDate: values.birthDate || null, city: values.city || null };
+
+  const cpf = onlyDigits(values.cpf);
+  const cpfChanged = cpf !== onlyDigits(before.cpf);
+  if (cpfChanged) {
+    const problem = cpfProblem(cpf);
+    if (problem) return chatError(problem, 400);
+  }
+  const emailChanged = values.email.toLowerCase() !== (before.email ?? "").trim().toLowerCase();
+  if (emailChanged && values.email && !EMAIL.test(values.email)) return chatError("E-mail inválido: confira o endereço (ex.: cliente@email.com).", 400);
+  const birthChanged = values.birthDate !== displayBirthDate(before.birthDate);
+  let birthDate = before.birthDate;
+  if (birthChanged) {
+    if (!values.birthDate) birthDate = null;
+    else {
+      const normalized = normalizeBirthInput(values.birthDate);
+      if (!normalized) return chatError("Data de nascimento inválida: use dd/mm/aaaa.", 400);
+      birthDate = normalized;
+    }
+  }
+
+  if (cpfChanged && cpf && !values.confirmDuplicate) {
+    const others = await prisma.contact.findMany({ where: { cpfDigits: cpf, id: { not: conversation.contactId } }, select: { name: true }, take: 3 });
+    if (others.length) {
+      const names = [...new Set(others.map((item) => item.name))].join(", ");
+      return NextResponse.json({ error: `Este CPF já está no cadastro de ${names}. Confira se é a mesma pessoa antes de salvar.`, code: "cpf_duplicado", others: others.map((item) => item.name) }, { status: 409 });
+    }
+  }
+
+  const after = {
+    name: values.name,
+    cpf: cpf || null,
+    email: emailChanged ? values.email || null : before.email,
+    birthDate,
+    city: values.city || null,
+  };
   await prisma.contact.update({ where: { id: conversation.contactId }, data: after });
   await addAudit({ userId: guard.actor.id, action: "contact.update", targetId: conversation.contactId, before, after });
   return NextResponse.json(after);
