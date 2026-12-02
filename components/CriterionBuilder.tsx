@@ -35,7 +35,7 @@ import { MONTH_NAMES } from "@/lib/birthday";
 type FieldId =
   | "birthday" | "erpPurchase" | "campaignConversion"
   | "lastPurchase" | "avgTicket" | "totalSpent" | "purchases"
-  | "ddd" | "state" | "city" | "neighborhood" | "tag" | "phone" | "email" | "gender" | "occupation"
+  | "ddd" | "state" | "city" | "neighborhood" | "tag" | "phone" | "email" | "gender" | "occupation" | "ageRange"
   | "pipelineStage" | "category" | "npsAnswered" | "npsRating" | "segment";
 
 type EditorKind = "days" | "money" | "count" | "number" | "chips" | "text" | "presence" | "select" | "purchase" | "campaign" | "birthday";
@@ -74,6 +74,7 @@ export const CRITERION_GROUPS: GroupDef[] = [
     icon: MapPin,
     cards: [
       { id: "birthday", title: "Idade e aniversário", description: "Aniversariantes do dia, semana ou mês, ou faixa de idade.", icon: Cake, editor: "birthday" },
+      { id: "ageRange", title: "Faixa etária (VMSet)", description: "Faixa etária do cliente no VMSet (até 20, 21 a 30 ... acima de 80).", icon: Users, editor: "select" },
       { id: "ddd", title: "DDDs", description: "Região pelo DDD do telefone.", icon: PhoneCall, editor: "chips", chipHint: "Digite o DDD e tecle Enter (ex.: 62)" },
       { id: "state", title: "Estados (UF)", description: "Estado do cadastro do cliente.", icon: MapPinned, editor: "chips", chipHint: "Digite a UF e tecle Enter (ex.: GO)" },
       { id: "city", title: "Cidades", description: "Cidade do cadastro do cliente.", icon: MapPin, editor: "chips", chipHint: "Digite a cidade e tecle Enter" },

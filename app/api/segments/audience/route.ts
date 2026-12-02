@@ -257,6 +257,11 @@ function ruleCondition(rule: SegmentRule, context: RuleContext): Prisma.Sql {
       return rule.operador === "neq"
         ? Prisma.sql`COALESCE(upper(left(btrim(c.gender), 1)), '') <> ${value}`
         : Prisma.sql`upper(left(btrim(c.gender), 1)) = ${value}`;
+    case "ageRange": {
+      // "Sem idade informada" = NULL no cadastro (VMSet "SEM IDADE", vazio ou cliente sem compra sincronizada).
+      const matches = value === "sem_idade" ? Prisma.sql`c."ageRange" IS NULL` : Prisma.sql`c."ageRange" = ${value}`;
+      return rule.operador === "neq" ? Prisma.sql`NOT (${matches})` : matches;
+    }
     case "phone":
     case "email": {
       const name = rule.campo === "phone" ? "phone" : "email";

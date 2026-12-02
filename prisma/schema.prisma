@@ -103,6 +103,8 @@ model Contact {
   birthDate                 String?
   gender                    String?
   occupation                String?
+  /// Faixa etária do VMSet (FAIXA_ETARIA): ate_20, 21_30 ... 80_mais; NULL = sem idade. Ver prisma/contact-age-range.sql.
+  ageRange                  String?
   city                      String?
   neighborhood              String?
   state                     String?

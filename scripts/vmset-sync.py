@@ -220,6 +220,17 @@ WITH added AS (
   ON CONFLICT ("sourceKey") DO NOTHING
   RETURNING 1)
 SELECT 'contacts=' || count(*) FROM added;
+-- Faixa etária (FAIXA_ETARIA) da compra mais recente do cliente nesta rodada (prisma/contact-age-range.sql).
+WITH ar AS (
+  SELECT DISTINCT ON (s."sourceKey") s."sourceKey", crm_age_range(s.raw->>'FAIXA_ETARIA') AS v
+  FROM stage s
+  WHERE s.raw IS NOT NULL AND crm_age_range(s.raw->>'FAIXA_ETARIA') IS NOT NULL
+  ORDER BY s."sourceKey", s."orderDate" DESC NULLS LAST),
+ages AS (
+  UPDATE "Contact" c SET "ageRange" = ar.v
+  FROM ar WHERE c."sourceKey" = ar."sourceKey" AND c."ageRange" IS DISTINCT FROM ar.v
+  RETURNING 1)
+SELECT 'ages=' || count(*) FROM ages;
 -- Mantém o histórico de compras do cliente (ImportedSale) alimentado, sem duplicar linhas já importadas.
 WITH fresh AS (
   SELECT s.* FROM stage s

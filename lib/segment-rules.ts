@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { STAGE_DEFINITIONS } from "@/lib/pipeline-stages";
 import { describeBirthday, validateBirthday } from "@/lib/birthday";
+import { AGE_RANGE_OPTIONS } from "@/lib/age-range";
 
 export type RuleFieldType = "number" | "date" | "text" | "select" | "presence" | "purchase" | "campaign" | "birthday";
 
@@ -135,6 +136,7 @@ export const ruleFields: RuleField[] = [
     ],
   },
   { id: "occupation", label: "Profissão", type: "text" },
+  { id: "ageRange", label: "Faixa etária (VMSet)", type: "select", options: AGE_RANGE_OPTIONS },
   { id: "segment", label: "Segmento do contato", type: "text" },
   { id: "phone", label: "Telefone", type: "presence" },
   { id: "email", label: "E-mail", type: "presence" },

@@ -16,7 +16,7 @@ const strictObject = (properties: Record<string, unknown>) => ({
 });
 
 const tiers = ["DIAMANTE", "OURO", "PRATA", "BRONZE"] as const;
-const filterFields = ["tier", "rfvpSegment", "tag", "pipelineStage", "lastPurchase"] as const;
+const filterFields = ["tier", "rfvpSegment", "tag", "pipelineStage", "lastPurchase", "ageRange"] as const;
 const campaignFilterSchema = z.object({
   id: z.string().max(200),
   nome: z.string().max(300),
@@ -103,6 +103,7 @@ function makeAudienceFilters(rules: GeneratedRule[], tags: string[]) {
   const parsedRules = rules.map((rule) => {
     if (!filterFields.includes(rule.campo as typeof filterFields[number])) throw new Error("A IA sugeriu um campo de público não suportado.");
     if (rule.campo === "lastPurchase" && rule.operador !== "older_days") throw new Error("A IA sugeriu uma condição de compra inválida.");
+    if (rule.campo === "ageRange" && rule.operador !== "eq") throw new Error("A IA sugeriu uma condição de faixa etária inválida.");
     if (rule.campo !== "lastPurchase" && !["eq", "in"].includes(rule.operador)) throw new Error("A IA sugeriu um operador de público inválido.");
     const parsed = ruleSchema.safeParse({ campo: rule.campo, operador: rule.operador, valor: rule.valor, valor2: rule.valor2 || undefined });
     if (!parsed.success || validateRule(parsed.data)) throw new Error("A IA gerou um filtro de público inválido. Gere novamente ou ajuste a descrição.");
@@ -181,7 +182,7 @@ export async function POST(request: Request) {
       "Você cria campanhas para a Óticas Brasil. Responda somente no JSON Schema estrito solicitado.",
       "Use português brasileiro, tom acolhedor, sem alegações médicas ou promessas não autorizadas.",
       "Nunca invente IDs, segmentos, tags, etapas ou templates; use somente os metadados reais fornecidos.",
-      "Para filtros de público, use apenas valores existentes nos metadados. Campos aceitos: tier (eq/in, valor em DIAMANTE,OURO,PRATA,BRONZE), rfvpSegment (eq/in, chaves RFV-P), tag (eq/in, tags existentes), pipelineStage (eq, id existente), lastPurchase (older_days, dias numéricos). Não invente regras adicionais.",
+      "Para filtros de público, use apenas valores existentes nos metadados. Campos aceitos: tier (eq/in, valor em DIAMANTE,OURO,PRATA,BRONZE), rfvpSegment (eq/in, chaves RFV-P), tag (eq/in, tags existentes), pipelineStage (eq, id existente), lastPurchase (older_days, dias numéricos), ageRange (eq, UMA faixa etária do VMSet: ate_20, 21_30, 31_40, 41_50, 51_60, 61_70, 71_80, 80_mais ou sem_idade). Não invente regras adicionais.",
       "A audiência selecionada corresponde à união dos segmentos salvos e, em seguida, os filtros gerados são aplicados em conjunto (E).",
       mode === "campaign"
         ? "Gere campanha completa e uma proposta de template Meta: nome curto, objetivo, categoria MARKETING para divulgação/oferta ou UTILITY para mensagens transacionais, segmentIds existentes, filtros aplicáveis, descrição do público, corpo com variáveis {{1}}, {{2}} em ordem e params e examples correspondentes. Cabeçalho apenas NONE ou TEXT; rodapé até 60 caracteres; botões QUICK_REPLY curtos (até 25 caracteres), apenas se úteis."
