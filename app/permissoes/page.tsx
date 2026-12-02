@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { KeyRound, Lock, MessageSquare, Pencil, Plus, Save, Search, ShieldCheck, Smartphone, Trash2, Users, X, type LucideIcon } from "lucide-react";
+import { KeyRound, Loader2, Lock, MessageSquare, Pencil, Plus, Save, Search, ShieldCheck, Smartphone, Trash2, Users, X, type LucideIcon } from "lucide-react";
 import { EntityDialog } from "@/components/EntityDialog";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { LoadingSpinner } from "@/components/LoadingSpinner";
@@ -122,6 +122,7 @@ export default function PermissoesPage() {
   const [editName, setEditName] = useState("");
   const [editDescription, setEditDescription] = useState("");
   const [isUpdating, setIsUpdating] = useState(false);
+  const [editError, setEditError] = useState("");
   const [deletingRole, setDeletingRole] = useState<RoleRecord | null>(null);
 
   const load = useCallback(async (signal?: AbortSignal) => {
@@ -237,28 +238,43 @@ export default function PermissoesPage() {
     setEditingRole(role);
     setEditName(role.name);
     setEditDescription(role.description ?? "");
+    setEditError("");
   };
 
+  /** Nome vazio, longo demais ou igual ao de outro cargo (sem diferenciar maiúsculas): mostrado sob o campo. */
+  const editNameProblem = (() => {
+    if (!editingRole) return "";
+    const trimmed = editName.trim();
+    if (!trimmed) return "Informe o nome do cargo.";
+    if (trimmed.length > 60) return "Use até 60 caracteres.";
+    const clash = roles.find((role) => role.id !== editingRole.id && role.name.trim().toLocaleLowerCase("pt-BR") === trimmed.toLocaleLowerCase("pt-BR"));
+    return clash ? `Já existe um cargo chamado "${clash.name}".` : "";
+  })();
+
   const updateRole = async () => {
-    if (!editingRole) return;
-    if (!editName.trim()) {
-      toast.error("Nome do cargo é obrigatório.");
+    if (!editingRole || isUpdating) return;
+    if (editNameProblem) {
+      setEditError(editNameProblem);
       return;
     }
+    const previousName = editingRole.name;
+    const nextName = editName.trim();
     setIsUpdating(true);
+    setEditError("");
     try {
       const res = await fetch("/api/roles", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id: editingRole.id, name: editName.trim(), description: editDescription.trim() || null }),
+        body: JSON.stringify({ id: editingRole.id, name: nextName, description: editDescription.trim() || null }),
       });
       const json = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok) throw new Error(json.error || "Erro ao atualizar cargo.");
-      toast.success("Cargo atualizado.");
+      toast.success(previousName !== nextName ? `Cargo renomeado para "${nextName}".` : "Cargo atualizado.", "Permissões e usuários do cargo continuam os mesmos.");
       setEditingRole(null);
       await load();
     } catch (e: unknown) {
-      toast.error(e instanceof Error ? e.message : "Erro inesperado ao atualizar cargo.");
+      // Erro fica visível no próprio modal (ex.: nome já usado por outro cargo).
+      setEditError(e instanceof Error ? e.message : "Erro inesperado ao atualizar cargo.");
     } finally {
       setIsUpdating(false);
     }
@@ -356,11 +372,11 @@ export default function PermissoesPage() {
             const isSelected = role.id === selectedRoleId;
             const permCount = activePermissionCount(role.id);
             return (
+              <div key={role.id} className="relative h-full min-w-0">
               <button
-                key={role.id}
                 type="button"
                 onClick={() => setSelectedRoleId(role.id)}
-                className={`group relative flex h-full min-w-0 flex-col gap-2 rounded-xl border p-4 text-left transition-all cursor-pointer hover:shadow-md ${
+                className={`group relative flex h-full min-w-0 flex-col w-full gap-2 rounded-xl border p-4 pr-11 text-left transition-all cursor-pointer hover:shadow-md ${
                   isSelected
                     ? "border-[#002187] bg-white shadow-md ring-1 ring-[#002187] dark:border-[#C4D600] dark:bg-[#07194f] dark:ring-[#C4D600]"
                     : "border-slate-200/80 bg-white hover:border-slate-300 dark:border-slate-700/80 dark:bg-[#07194f] dark:hover:border-slate-600"
@@ -383,6 +399,17 @@ export default function PermissoesPage() {
                   {role._count && <span className="inline-flex items-center gap-1.5"><Users className="h-3.5 w-3.5" />{role._count.users} usuário{role._count.users === 1 ? "" : "s"}</span>}
                 </div>
               </button>
+              {/* Editar nome de qualquer cargo (inclusive os de sistema): fora do card para não aninhar botões. */}
+              <button
+                type="button"
+                onClick={() => openEdit(role)}
+                aria-label={`Editar nome do cargo ${role.name}`}
+                title="Editar nome"
+                className="absolute right-2 top-2 grid h-8 w-8 cursor-pointer place-items-center rounded-lg text-slate-400 transition-colors hover:bg-slate-100 hover:text-[#002187] dark:hover:bg-slate-800 dark:hover:text-[#C4D600]"
+              >
+                <Pencil className="h-3.5 w-3.5" />
+              </button>
+              </div>
             );
           })}
 
@@ -517,8 +544,8 @@ export default function PermissoesPage() {
         <EntityDialog
           titleId="edit-role-title"
           title={`Editar cargo: ${editingRole.name}`}
-          description={editingRole.isSystem ? "Cargo de sistema: o nome é fixo, só a descrição pode mudar." : "Altere o nome e a descrição. As permissões continuam iguais."}
-          onClose={() => setEditingRole(null)}
+          description="Altere o nome e a descrição. As permissões e os usuários deste cargo continuam os mesmos."
+          onClose={() => { if (!isUpdating) setEditingRole(null); }}
         >
           <div className="space-y-4">
             <div>
@@ -527,10 +554,17 @@ export default function PermissoesPage() {
                 id="edit-role-name"
                 type="text"
                 value={editName}
-                disabled={editingRole.isSystem}
-                onChange={(e) => setEditName(e.target.value)}
-                className="h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-900 outline-none transition-colors focus:border-[#002187] disabled:cursor-not-allowed disabled:opacity-60 dark:border-slate-700 dark:bg-slate-800 dark:text-white dark:focus:border-[#C4D600]"
+                maxLength={60}
+                autoFocus
+                aria-invalid={Boolean(editError)}
+                aria-describedby="edit-role-name-help"
+                onChange={(e) => { setEditName(e.target.value); setEditError(""); }}
+                onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void updateRole(); } }}
+                className={`h-10 w-full rounded-lg border bg-white px-3 text-sm text-slate-900 outline-none transition-colors focus:border-[#002187] dark:bg-slate-800 dark:text-white dark:focus:border-[#C4D600] ${editError ? "border-red-400 dark:border-red-500" : "border-slate-200 dark:border-slate-700"}`}
               />
+              <p id="edit-role-name-help" role={editError ? "alert" : undefined} className={`mt-1.5 break-words text-[11px] ${editError ? "font-medium text-red-600 dark:text-red-400" : "text-slate-500 dark:text-slate-400"}`}>
+                {editError || (editNameProblem && editName.trim() ? editNameProblem : editingRole.isSystem ? "Cargo padrão do sistema: o nome pode mudar; a exclusão continua bloqueada." : `${editName.trim().length}/60 caracteres`)}
+              </p>
             </div>
             <div>
               <label htmlFor="edit-role-desc" className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-300">Descrição</label>
@@ -544,9 +578,9 @@ export default function PermissoesPage() {
               />
             </div>
             <div className="flex justify-end gap-2 pt-2">
-              <button type="button" onClick={() => setEditingRole(null)} className="inline-flex h-10 cursor-pointer items-center rounded-lg px-4 text-sm font-medium text-slate-600 transition-colors hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800">Cancelar</button>
-              <button type="button" onClick={updateRole} disabled={isUpdating || !editName.trim()} className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-lg bg-[#051647] px-4 text-sm font-semibold text-white transition-colors hover:bg-[#002187] disabled:opacity-60 dark:bg-[#C4D600] dark:text-[#051647] dark:hover:bg-[#b3c400]">
-                {isUpdating ? "Salvando..." : "Salvar cargo"}
+              <button type="button" disabled={isUpdating} onClick={() => setEditingRole(null)} className="inline-flex h-10 cursor-pointer items-center rounded-lg px-4 text-sm font-medium text-slate-600 transition-colors hover:bg-slate-100 disabled:opacity-60 dark:text-slate-300 dark:hover:bg-slate-800">Cancelar</button>
+              <button type="button" onClick={() => void updateRole()} disabled={isUpdating || Boolean(editNameProblem)} className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-lg bg-[#051647] px-4 text-sm font-semibold text-white transition-colors hover:bg-[#002187] disabled:cursor-not-allowed disabled:opacity-60 dark:bg-[#C4D600] dark:text-[#051647] dark:hover:bg-[#b3c400]">
+                {isUpdating ? <><Loader2 className="h-4 w-4 animate-spin" />Salvando...</> : "Salvar cargo"}
               </button>
             </div>
           </div>

@@ -65,11 +65,14 @@ export async function PATCH(request: NextRequest) {
     if (name !== undefined) {
       const trimmed = typeof name === "string" ? name.trim() : "";
       if (!trimmed) return NextResponse.json({ error: "Nome do cargo é obrigatório." }, { status: 400 });
-      const current = await prisma.role.findUnique({ where: { id }, select: { name: true, isSystem: true } });
+      if (trimmed.length > 60) return NextResponse.json({ error: "O nome do cargo pode ter até 60 caracteres." }, { status: 400 });
+      // Qualquer cargo pode ser renomeado (inclusive os de sistema): usuários e permissões ligam pelo id, e o acesso
+      // de administrador vem de User.role ("admin"), nunca do nome do cargo.
+      const current = await prisma.role.findUnique({ where: { id }, select: { id: true } });
       if (!current) return NextResponse.json({ error: "Cargo não encontrado." }, { status: 404 });
-      if (current.isSystem && trimmed !== current.name) return NextResponse.json({ error: "O nome de um cargo de sistema não pode ser alterado." }, { status: 403 });
-      const clash = await prisma.role.findFirst({ where: { name: trimmed, NOT: { id } }, select: { id: true } });
-      if (clash) return NextResponse.json({ error: "Já existe um cargo com este nome." }, { status: 409 });
+      // Duplicado sem diferenciar maiúsculas ("Gerente" x "gerente" confundiria quem atribui o cargo).
+      const clash = await prisma.role.findFirst({ where: { name: { equals: trimmed, mode: "insensitive" }, NOT: { id } }, select: { name: true } });
+      if (clash) return NextResponse.json({ error: `Já existe um cargo chamado "${clash.name}". Escolha outro nome.` }, { status: 409 });
       updateData.name = trimmed;
     }
     if (description !== undefined) updateData.description = description?.trim() || null;
