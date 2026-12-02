@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { usePathname } from "next/navigation";
+import { isBirthdayDispatch } from "@/lib/birthdays";
 import { AlertCircle, BarChart3, CheckCircle2, ChevronDown, ChevronUp, Clock3, Loader2, Send, Users, X } from "lucide-react";
 import { EntityDialog } from "@/components/EntityDialog";
 import { LoadingSpinner } from "@/components/LoadingSpinner";
@@ -215,6 +217,7 @@ export function BulkJobDetailsDialog({ jobId, onClose }: { jobId: string; onClos
 /** Indicador flutuante dos envios em massa: visível em qualquer página até o lote terminar. */
 export function BulkDispatchTracker() {
   const toast = useToast();
+  const pathname = usePathname() ?? "";
   const [jobs, setJobs] = useState<BulkJobView[]>([]);
   // Só é lido na tela depois que os lotes chegam do servidor, então não afeta a hidratação.
   const [dismissed, setDismissed] = useState<Set<string>>(() => (typeof window === "undefined" ? new Set() : readSet(DISMISSED_KEY)));
@@ -279,7 +282,9 @@ export function BulkDispatchTracker() {
     writeSet(DISMISSED_KEY, next);
   };
 
-  const visible = jobs.filter((job) => job.status === "running" || job.status === "paused" || !dismissed.has(job.id));
+  // Em /campanhas o parabéns de /aniversariantes não aparece (não é campanha); nas outras telas o progresso continua.
+  const onCampaigns = pathname === "/campanhas" || pathname.startsWith("/campanhas/");
+  const visible = jobs.filter((job) => (job.status === "running" || job.status === "paused" || !dismissed.has(job.id)) && !(onCampaigns && isBirthdayDispatch(job.stageName)));
   // Sem lotes não há nada a mostrar; com lotes já estamos no navegador (vieram do fetch).
   if (visible.length === 0 && !detailsId) return null;
 

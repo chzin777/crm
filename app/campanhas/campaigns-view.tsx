@@ -64,6 +64,7 @@ import type { CampaignCadence, CampaignFollowUp, CampaignSendWindow } from "@/li
 import { sortCampaignRows, type CampaignSortField } from "@/lib/campaign-sort";
 import { MAX_SCHEDULE_DAYS, PARAM_FIELDS, fieldLabel, fixedText, isFixedParam, outsideSendWindow, parseSchedule, renderPreview, validateWizardStep, type AudienceSummary, type WizardState } from "@/lib/campaign-wizard";
 import { addDays, brDay } from "@/lib/br-time";
+import { isBirthdayDispatch } from "@/lib/birthdays";
 import { AiPopover, AudienceSummaryCard, ChannelCard, ReviewItem, WhatsAppPreview, WizardSection, type PreviewMedia } from "@/components/campaigns/CampaignWizardParts";
 
 type CampaignStatus = "Ativa" | "Pronta para envio" | "Agendada" | "Pausada" | "Rascunho" | "Enviando" | "Envio pausado" | "Enviada" | "Envio parcial" | "Falha no envio" | "Aguardando aprovação Meta" | "Rejeitada pela Meta" | "Falha na submissão" | "Modelo indisponível na Meta";
@@ -553,7 +554,8 @@ export function CampaignsView() {
       fetch("/api/whatsapp/bulk-send", { cache: "no-store" }).then((response) => (response.ok ? response.json() : null)).catch(() => null) as Promise<{ data?: BulkJobView[] } | null>,
     ]);
     if (statsBody?.data) setStats(statsBody.data);
-    if (bulkBody?.data) setBulkJobs(bulkBody.data);
+    // Parabéns de /aniversariantes ("Aniversariantes do dia · 02/12") não é campanha: fica fora da listagem.
+    if (bulkBody?.data) setBulkJobs(bulkBody.data.filter((job) => !isBirthdayDispatch(job.stageName)));
   }, []);
 
   const refreshAll = useCallback(async () => {

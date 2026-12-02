@@ -175,3 +175,5 @@ export const birthdayPeriodLabel = (period: BirthdayPeriod) => (utc(period.from)
 export const birthdayDispatchName = (range: BirthdayRange, today: BirthParts, period?: BirthdayPeriod | null) =>
   range === "periodo" && period ? `Aniversariantes · ${birthdayPeriodLabel(period)}` : `Aniversariantes ${BIRTHDAY_RANGE_LABEL[range === "periodo" ? "dia" : range]} · ${dayMonth(today)}`;
 export const BIRTHDAY_DISPATCH_PREFIX = "Aniversariantes";
+/** Envio de parabéns feito em /aniversariantes (nome de birthdayDispatchName): não entra na listagem de /campanhas. */
+export const isBirthdayDispatch = (name: string | null | undefined) => /^Aniversariantes( d[oa] [^·]+)? · \d{2}\/\d{2}/.test((name ?? "").trim());
