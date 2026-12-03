@@ -189,6 +189,22 @@ export async function POST(request: Request) {
   }
   if (created > 0) await invalidateCache("dashboard", "audience:store:");
 
+  // Prévia dos contatos vinculados (nome, celular, opt-out e se foram cadastrados agora pela planilha).
+  const createdIdSet = new Set(createdIds.values());
+  const linkedIds = [...contactIds];
+  const contacts: { id: string; name: string; phone: string | null; optOut: boolean; created: boolean }[] = [];
+  for (let start = 0; start < linkedIds.length; start += 5000) {
+    const found = await prisma.contact.findMany({
+      where: { id: { in: linkedIds.slice(start, start + 5000) } },
+      select: { id: true, name: true, phone: true, marketingOptOut: true },
+    });
+    for (const contact of found) {
+      contacts.push({ id: contact.id, name: contact.name, phone: contact.phone, optOut: contact.marketingOptOut, created: createdIdSet.has(contact.id) });
+    }
+  }
+  // Linhas da própria planilha que apontam para um contato já contado (repetidas no arquivo).
+  const duplicateRows = Math.max(0, parsed.length - withoutKey - notFound - contactIds.size);
+
   return NextResponse.json({
     fileName: file.name,
     rows: dataRows.length,
@@ -199,6 +215,8 @@ export async function POST(request: Request) {
     created,
     notFound,
     withoutKey,
+    duplicateRows,
+    contacts,
     columns: {
       document: columns.document >= 0 ? rows[headerIndex][columns.document] : null,
       phone: columns.phone >= 0 ? rows[headerIndex][columns.phone] : null,

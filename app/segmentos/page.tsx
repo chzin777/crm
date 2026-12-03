@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import {
   Bell,
@@ -29,7 +29,17 @@ import { useToast } from "@/components/ToastProvider";
 import Link from "next/link";
 import { AudienceCounter, AudiencePreviewList, CriterionBuilder, useAudiencePreview } from "@/components/CriterionBuilder";
 import { FormSelect } from "@/components/FormSelect";
-import { SegmentSpreadsheetImport, segmentNameFromFile, type SpreadsheetImportResult, type SpreadsheetMergeSummary } from "@/components/SegmentSpreadsheetImport";
+import {
+  SegmentSpreadsheetImport,
+  SpreadsheetContactsPreview,
+  mergeImportedPreview,
+  segmentNameFromFile,
+  type ImportedContactPreview,
+  type SpreadsheetImportEntry,
+  type SpreadsheetImportResult,
+  type SpreadsheetMergeSummary,
+} from "@/components/SegmentSpreadsheetImport";
+import { FileSpreadsheet, Filter, ListChecks } from "lucide-react";
 import { describeRule, validateRule, type RuleMatch, type SegmentRule } from "@/lib/segment-rules";
 import { compareStoreNames, storeDisplayName } from "@/lib/stores";
 import type { Contact, ContactCategory } from "@/lib/contacts";
@@ -50,6 +60,8 @@ const generateId = () => {
 type SegmentStatus = "Ativo" | "Rascunho";
 type SegmentFilter = "Todos" | SegmentStatus;
 type AudienceMode = "criterios" | "contatos";
+type AudienceSource = "criterios" | "contatos" | "planilha";
+const subscribeNoop = () => () => undefined;
 type ContactFilter = "Todos" | "Clientes" | "Leads" | "NPS" | "Inativos";
 type CriterionKind = "geral" | "loja";
 type ContactPickerView = "todos" | "selecionados";
@@ -208,6 +220,12 @@ export default function SegmentosPage() {
   const [form, setForm] = useState({ nome: "", descricao: "", criterios: "" });
   const [formError, setFormError] = useState("");
   const [audienceMode, setAudienceMode] = useState<AudienceMode>("criterios");
+  // Origem do público no "Criar segmento" (etapa 2); planilha e contatos salvam como modo "contatos".
+  const [audienceSource, setAudienceSource] = useState<AudienceSource | null>(null);
+  const [spreadsheetImports, setSpreadsheetImports] = useState<SpreadsheetImportEntry[]>([]);
+  const [importedPreview, setImportedPreview] = useState<Record<string, ImportedContactPreview>>({});
+  // Hidratação: os modais só vão para o document.body depois de montar no navegador.
+  const portalReady = useSyncExternalStore(subscribeNoop, () => true, () => false);
   const [selectedContactIds, setSelectedContactIds] = useState<string[]>([]);
     const [contactFilter, setContactFilter] = useState<ContactFilter>("Todos");
   const [isContactPickerOpen, setIsContactPickerOpen] = useState(false);
@@ -528,12 +546,36 @@ export default function SegmentosPage() {
     });
     setFormError("");
   };
+  /** Esvazia a lista de contatos e as planilhas importadas. */
+  const clearImportedContacts = () => {
+    selectedContactIdsRef.current = [];
+    setSelectedContactIds([]);
+    setSpreadsheetImports([]);
+    setImportedPreview({});
+  };
+  const removeImportedContact = (id: string) => {
+    selectedContactIdsRef.current = selectedContactIdsRef.current.filter((item) => item !== id);
+    setSelectedContactIds((current) => current.filter((item) => item !== id));
+    setImportedPreview((current) => {
+      const next = { ...current };
+      delete next[id];
+      return next;
+    });
+  };
+  const resetAudienceDraft = () => {
+    setAudienceSource(null);
+    setSpreadsheetImports([]);
+    setImportedPreview({});
+  };
+  const importedPreviewList = Object.values(importedPreview).filter((contact) => selectedContactIdSet.has(contact.id));
+
   // Refino da lista importada: critérios aplicados somente sobre os contatos da planilha.
   const refineBlock = (
     <div className="space-y-2.5 rounded-lg border border-[#002187]/15 bg-white p-3 dark:border-[#C4D600]/20 dark:bg-[#07194f]">
       {selectedContactIds.length > 0 && (
-        <p className="rounded-md bg-[#002187]/5 px-2.5 py-1.5 text-[11px] text-[#051647] dark:bg-[#C4D600]/10 dark:text-[#C4D600]">
-          📋 Filtrando sobre os <b>{selectedContactIds.length.toLocaleString("pt-BR")} contatos</b> importados da planilha
+        <p className="flex items-start gap-1.5 break-words rounded-md bg-[#002187]/5 px-2.5 py-1.5 text-[11px] text-[#051647] dark:bg-[#C4D600]/10 dark:text-[#C4D600]">
+          <ListChecks className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+          <span className="min-w-0">Filtrando sobre os <b>{selectedContactIds.length.toLocaleString("pt-BR")} contatos</b> {audienceSource === "contatos" ? "escolhidos" : "da lista"}</span>
         </p>
       )}
       <div>
@@ -569,10 +611,11 @@ export default function SegmentosPage() {
         </ul>
       )}
       {selectedCriteria.length > 0 && selectedContactIds.length > 0 && (
-        <p role="status" className="text-xs text-slate-700 dark:text-slate-200">
-          🎯 {draftRefinedCount === undefined
+        <p role="status" className="flex items-start gap-1.5 break-words text-xs text-slate-700 dark:text-slate-200">
+          <Target className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#002187] dark:text-[#C4D600]" />
+          <span className="min-w-0">{draftRefinedCount === undefined
             ? <span className="text-slate-400">Calculando quantos contatos atendem aos critérios...</span>
-            : <><b>{draftRefinedCount.toLocaleString("pt-BR")} de {selectedContactIds.length.toLocaleString("pt-BR")} contatos</b> atendem aos critérios selecionados</>}
+            : <><b>{draftRefinedCount.toLocaleString("pt-BR")} de {selectedContactIds.length.toLocaleString("pt-BR")} contatos</b> atendem aos critérios selecionados</>}</span>
         </p>
       )}
       {(selectedCriteria.length > 0 || selectedContactIds.length > 0) && (
@@ -583,8 +626,8 @@ export default function SegmentosPage() {
             </button>
           )}
           {selectedContactIds.length > 0 && (
-            <button type="button" onClick={() => { setSelectedContactIds([]); if (selectedCriteria.length > 0) setAudienceMode("criterios"); setFormError(""); }} className="inline-flex h-7 items-center rounded-md border border-slate-200 px-2 text-[10px] font-semibold text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800 cursor-pointer">
-              {selectedCriteria.length > 0 ? "Remover planilha (manter critérios)" : "Remover contatos da planilha"}
+            <button type="button" onClick={() => { clearImportedContacts(); if (selectedCriteria.length > 0 && !isCreateOpen) setAudienceMode("criterios"); setFormError(""); }} className="inline-flex h-7 items-center rounded-md border border-slate-200 px-2 text-[10px] font-semibold text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800 cursor-pointer">
+              {selectedCriteria.length > 0 && !isCreateOpen ? "Remover lista (manter critérios)" : "Remover todos os contatos da lista"}
             </button>
           )}
         </div>
@@ -717,33 +760,54 @@ export default function SegmentosPage() {
     { label: "Campanhas vinculadas", value: connectedCampaigns.toString(), detail: "associação pelo público salvo", icon: Target, color: "bg-[#F7915E]/15 text-[#9a3d12] dark:text-[#F7915E]" },
   ];
 
+  /** Etapas do "Criar segmento": 1 identificação, 2 origem do público, 3 público, 4 revisão. Valida tudo até a etapa pedida. */
+  const validateAudience = () => {
+    if (audienceMode === "criterios" && !form.criterios.split("\n").some((criterion) => criterion.trim())) {
+      setFormError("Adicione pelo menos um critério para continuar.");
+      return false;
+    }
+    if (audienceMode === "contatos" && selectedContactIds.length === 0) {
+      setFormError(audienceSource === "planilha" ? "Importe pelo menos uma planilha com contatos válidos para continuar." : "Selecione pelo menos um contato para continuar.");
+      return false;
+    }
+    return true;
+  };
   const validateSegmentStep = (step: number) => {
-    if (step === 1 && (!form.nome.trim() || !form.descricao.trim())) {
+    if (step >= 1 && (!form.nome.trim() || !form.descricao.trim())) {
       setFormError("Preencha o nome e a descrição para continuar.");
       return false;
     }
-    if (step === 2) {
-      if (audienceMode === "criterios" && !form.criterios.split("\n").some((criterion) => criterion.trim())) {
-        setFormError("Adicione pelo menos um critério para continuar.");
-        return false;
-      }
-      if (audienceMode === "contatos" && selectedContactIds.length === 0) {
-        setFormError("Selecione pelo menos um contato para continuar.");
-        return false;
-      }
+    if (step >= 2 && !audienceSource) {
+      setFormError("Escolha como definir o público para continuar.");
+      return false;
     }
+    if (step >= 3 && !validateAudience()) return false;
     setFormError("");
     return true;
   };
 
+  const chooseAudienceSource = (source: AudienceSource) => {
+    setAudienceSource(source);
+    setAudienceMode(source === "criterios" ? "criterios" : "contatos");
+    setIsCriteriaMenuOpen(false);
+    setFormError("");
+  };
+
   /** Soma a planilha aos contatos já escolhidos (união sem repetidos); nunca substitui a lista anterior. */
   const handleSpreadsheetImport = (result: SpreadsheetImportResult): SpreadsheetMergeSummary => {
-    const existing = new Set(selectedContactIds);
-    const added = result.contactIds.filter((id) => !existing.has(id));
-    const merged = Array.from(new Set([...selectedContactIds, ...added]));
+    // Ref, não o estado: várias planilhas enviadas juntas chegam em sequência antes de a tela atualizar.
+    const current = selectedContactIdsRef.current;
+    const existing = new Set(current);
+    const added = Array.from(new Set(result.contactIds.filter((id) => !existing.has(id))));
+    const merged = [...current, ...added];
+    selectedContactIdsRef.current = merged;
     const summary = { added: added.length, alreadyIn: result.contactIds.length - added.length, total: merged.length };
+    const { contacts: _previewContacts, ...entry } = result;
+    void _previewContacts;
+    setSpreadsheetImports((list) => [...list, { ...entry, ...summary }]);
+    setImportedPreview((preview) => mergeImportedPreview(preview, result));
     setAudienceMode("contatos");
-    setSelectedContactIds((current) => Array.from(new Set([...current, ...result.contactIds])));
+    setSelectedContactIds((list) => Array.from(new Set([...list, ...result.contactIds])));
     // Nome e descrição só são preenchidos pelo arquivo quando ainda estão vazios.
     setForm((current) => ({
       ...current,
@@ -782,6 +846,8 @@ export default function SegmentosPage() {
     setFormError("");
     setAudienceMode("criterios");
     setSelectedContactIds([]);
+    selectedContactIdsRef.current = [];
+    resetAudienceDraft();
     setContactSearchQuery("");
     setContactFilter("Todos");
     setIsContactPickerOpen(false);
@@ -798,6 +864,8 @@ export default function SegmentosPage() {
     });
     setAudienceMode(segment.modoPublico);
     setSelectedContactIds([...segment.contatosSelecionados]);
+    selectedContactIdsRef.current = [...segment.contatosSelecionados];
+    resetAudienceDraft();
     setFormError("");
     setIsCriteriaMenuOpen(false);
     setIsEditingSegment(true);
@@ -1015,7 +1083,7 @@ export default function SegmentosPage() {
         </main>
       </div>
 
-      {(selectedSegment || isCreateOpen) && (
+      {(selectedSegment || isCreateOpen) && portalReady && createPortal(
         <div className="fixed inset-0 z-[100] flex items-center justify-center bg-[#051647]/55 p-4 backdrop-blur-sm" onMouseDown={closeOverlay}>
           <section role="dialog" aria-modal="true" aria-labelledby="segment-dialog-title" className={`w-full ${isCreateOpen || isEditingSegment ? "max-w-xl flex h-[min(640px,90vh)] max-h-[90vh] flex-col overflow-hidden" : "max-w-lg"} rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl dark:border-slate-700 dark:bg-[#07194f] sm:p-6`}>
             <div className={`flex items-start justify-between gap-4 ${isCreateOpen || isEditingSegment ? "mb-5 shrink-0" : "mb-5"}`}>
@@ -1034,7 +1102,7 @@ export default function SegmentosPage() {
                   indicator="numbers"
                   orientation="horizontal"
                   transition="slide"
-                  linear={false}
+                  linear
                   disableStepIndicators={false}
                   showFooter
                   theme={isDark ? "dark" : "light"}
@@ -1056,22 +1124,70 @@ export default function SegmentosPage() {
                       {formError && <p role="alert" className="text-xs font-medium text-[#9a3d12] dark:text-[#F7915E]">{formError}</p>}
                     </div>
                   </Step>
-                  <Step title="Público" description="Regras ou contatos existentes">
-                    <div className="space-y-3">
+                  <Step title="Origem" description="Como montar o público">
+                    <div className="min-w-0 space-y-3">
+                      <div>
+                        <h3 className="text-sm font-semibold text-slate-900 dark:text-white">Como você quer definir o público?</h3>
+                        <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Escolha uma opção. Na próxima etapa você monta o público com ela.</p>
+                      </div>
+                      <div role="radiogroup" aria-label="Origem do público" className="grid gap-2">
+                        {([
+                          { value: "criterios", icon: Filter, title: "Usar critérios", text: "Regras automáticas de compra, NPS, loja, faixa etária e outras. O público se atualiza sozinho." },
+                          { value: "contatos", icon: Users, title: "Escolher contatos", text: "Selecione manualmente clientes que já estão na base do CRM." },
+                          { value: "planilha", icon: FileSpreadsheet, title: "Importar planilha", text: "Envie uma ou várias planilhas (.xlsx ou .csv). Os contatos são somados sem repetir e podem ser refinados com critérios." },
+                        ] as const).map((option) => {
+                          const active = audienceSource === option.value;
+                          const Icon = option.icon;
+                          return (
+                            <button
+                              key={option.value}
+                              type="button"
+                              role="radio"
+                              aria-checked={active}
+                              onClick={() => chooseAudienceSource(option.value)}
+                              className={`flex w-full min-w-0 items-start gap-3 rounded-xl border p-3 text-left transition-colors cursor-pointer ${active ? "border-[#002187] bg-[#002187]/5 ring-1 ring-[#002187] dark:border-[#C4D600] dark:bg-[#C4D600]/10 dark:ring-[#C4D600]" : "border-slate-200 bg-white hover:border-[#002187]/50 hover:bg-slate-50 dark:border-slate-700 dark:bg-[#07194f] dark:hover:border-[#C4D600]/60 dark:hover:bg-[#051647]"}`}
+                            >
+                              <span className={`grid h-9 w-9 shrink-0 place-items-center rounded-lg ${active ? "bg-[#051647] text-white dark:bg-[#C4D600] dark:text-[#051647]" : "bg-[#C4D600]/25 text-[#051647] dark:text-[#C4D600]"}`}><Icon className="h-4 w-4" /></span>
+                              <span className="min-w-0 flex-1">
+                                <span className="block text-xs font-semibold text-slate-900 dark:text-white">{option.title}</span>
+                                <span className="mt-0.5 block break-words text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">{option.text}</span>
+                              </span>
+                              <span aria-hidden="true" className={`mt-0.5 grid h-4 w-4 shrink-0 place-items-center rounded-full border ${active ? "border-[#002187] bg-[#002187] text-white dark:border-[#C4D600] dark:bg-[#C4D600] dark:text-[#051647]" : "border-slate-300 dark:border-slate-600"}`}>{active && <Check className="h-3 w-3" />}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                      {formError && <p role="alert" className="text-xs font-medium text-[#9a3d12] dark:text-[#F7915E]">{formError}</p>}
+                    </div>
+                  </Step>
+                  <Step title="Público" description="Monte o público escolhido">
+                    <div className="min-w-0 space-y-3">
                       <div className="flex flex-wrap items-start justify-between gap-2">
-                        <div>
-                          <h3 className="text-sm font-semibold text-slate-900 dark:text-white">Como definir o público?</h3>
-                          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Combine regras de compra, NPS, telefone e loja ou selecione contatos da base.</p>
+                        <div className="min-w-0">
+                          <h3 className="text-sm font-semibold text-slate-900 dark:text-white">{audienceSource === "planilha" ? "Importar planilhas" : audienceSource === "contatos" ? "Escolher contatos" : "Usar critérios"}</h3>
+                          <p className="mt-1 break-words text-xs text-slate-500 dark:text-slate-400">
+                            {audienceSource === "planilha"
+                              ? "Envie uma ou mais planilhas, confira a prévia e, se quiser, refine com critérios."
+                              : audienceSource === "contatos"
+                                ? "Selecione contatos da base e, se quiser, refine com critérios."
+                                : "Combine regras de compra, NPS, telefone e loja."}
+                          </p>
                         </div>
-                        <button type="button" onClick={() => { resetCriterionForm(); setCollapsedKinds(criterionKinds); setIsCriteriaManagerOpen(true); }} className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg border border-slate-200 px-2 text-[10px] font-semibold text-slate-600 transition-colors hover:border-[#002187] hover:bg-[#002187]/5 dark:border-slate-700 dark:text-slate-300 dark:hover:border-[#C4D600] dark:hover:bg-[#C4D600]/10 cursor-pointer hover:cursor-pointer">
-                          <Tags className="h-3 w-3" />Gerenciar critérios
-                        </button>
+                        {audienceSource === "criterios" && (
+                          <button type="button" onClick={() => { resetCriterionForm(); setCollapsedKinds(criterionKinds); setIsCriteriaManagerOpen(true); }} className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg border border-slate-200 px-2 text-[10px] font-semibold text-slate-600 transition-colors hover:border-[#002187] hover:bg-[#002187]/5 dark:border-slate-700 dark:text-slate-300 dark:hover:border-[#C4D600] dark:hover:bg-[#C4D600]/10 cursor-pointer hover:cursor-pointer">
+                            <Tags className="h-3 w-3" />Gerenciar critérios
+                          </button>
+                        )}
                       </div>
-                      <div role="group" aria-label="Origem do público" className="grid grid-cols-2 gap-1 rounded-lg bg-slate-100 p-1 dark:bg-slate-800/80">
-                        <button type="button" aria-pressed={audienceMode === "criterios"} onClick={() => { setAudienceMode("criterios"); setFormError(""); setIsCriteriaMenuOpen(false); }} className={`h-8 rounded-md px-2 text-xs font-semibold transition-colors cursor-pointer hover:cursor-pointer ${audienceMode === "criterios" ? "bg-white text-[#051647] shadow-xs dark:bg-[#051647] dark:text-white" : "text-slate-500 dark:text-slate-400"}`}>Usar critérios</button>
-                        <button type="button" aria-pressed={audienceMode === "contatos"} onClick={() => { setAudienceMode("contatos"); setFormError(""); setIsCriteriaMenuOpen(false); }} className={`h-8 rounded-md px-2 text-xs font-semibold transition-colors cursor-pointer hover:cursor-pointer ${audienceMode === "contatos" ? "bg-white text-[#051647] shadow-xs dark:bg-[#051647] dark:text-white" : "text-slate-500 dark:text-slate-400"}`}>Escolher contatos</button>
-                      </div>
-                      {audienceMode === "criterios" ? (
+                      {!audienceSource ? (
+                        <p className="rounded-xl border border-dashed border-slate-300 p-4 text-center text-xs text-slate-500 dark:border-slate-600 dark:text-slate-400">Volte à etapa anterior e escolha como definir o público.</p>
+                      ) : audienceSource === "planilha" ? (
+                        <div className="min-w-0 space-y-3">
+                          <SegmentSpreadsheetImport imports={spreadsheetImports} onImported={handleSpreadsheetImport} onClear={clearImportedContacts} />
+                          <SpreadsheetContactsPreview contacts={importedPreviewList} onRemove={removeImportedContact} />
+                          {selectedContactIds.length > 0 && refineBlock}
+                        </div>
+                      ) : audienceSource === "criterios" ? (
                         <div className="space-y-2.5">
                           <p className="text-[10px] leading-relaxed text-slate-500 dark:text-slate-400">
                             A contagem usa os campos reais disponíveis: compras, respostas NPS, telefone e loja. Critérios personalizados sem campo correspondente não entram na contagem.
@@ -1215,7 +1331,6 @@ export default function SegmentosPage() {
                               {selectedContactIds.length ? "Gerenciar contatos" : "Selecionar contatos"}
                             </button>
                           </div>
-                          <SegmentSpreadsheetImport onImported={handleSpreadsheetImport} />
                           {selectedContactRecords.length > 0 && (
                             <ul aria-label="Contatos selecionados" className="flex flex-wrap gap-1.5">
                               {selectedContactRecords.slice(0, 4).map((contact) => (
@@ -1246,8 +1361,11 @@ export default function SegmentosPage() {
                       <dl className="divide-y divide-slate-200 rounded-xl border border-slate-200 bg-white px-4 dark:divide-slate-700 dark:border-slate-700 dark:bg-slate-800/50">
                         <div className="py-3"><dt className="text-[10px] font-bold uppercase text-slate-400">Nome</dt><dd className="mt-1 text-sm font-semibold text-slate-900 dark:text-white">{form.nome || "Não informado"}</dd></div>
                         <div className="py-3"><dt className="text-[10px] font-bold uppercase text-slate-400">Descrição</dt><dd className="mt-1 text-xs text-slate-700 dark:text-slate-200">{form.descricao || "Não informada"}</dd></div>
-                        <div className="py-3"><dt className="text-[10px] font-bold uppercase text-slate-400">Público</dt><dd className="mt-1 text-xs font-semibold text-slate-700 dark:text-slate-200">{audienceMode === "criterios" ? "Definido por critérios" : selectedCriteria.length > 0 ? `${draftMemberCount.toLocaleString("pt-BR")} de ${selectedContactIds.length.toLocaleString("pt-BR")} contatos da planilha (refinado por ${selectedCriteria.join(", ")})` : `${selectedContactIds.length} contatos selecionados`}</dd></div>
-                        <div className="py-3"><dt className="text-[10px] font-bold uppercase text-slate-400">{audienceMode === "criterios" ? "Critérios" : "Contatos"}</dt><dd className="mt-1 space-y-1 text-xs text-slate-700 dark:text-slate-200">{audienceMode === "criterios" ? form.criterios.split("\n").filter((criterion) => criterion.trim()).map((criterion) => <p key={criterion}>· {criterion}</p>) : selectedContactRecords.map((contact) => <p key={contact.id}>· {contact.nome}</p>)}</dd></div>
+                        <div className="py-3"><dt className="text-[10px] font-bold uppercase text-slate-400">Público</dt><dd className="mt-1 break-words text-xs font-semibold text-slate-700 dark:text-slate-200">{audienceMode === "criterios" ? "Definido por critérios" : `${audienceSource === "planilha" ? `${spreadsheetImports.length} ${spreadsheetImports.length === 1 ? "planilha" : "planilhas"} · ` : ""}${selectedCriteria.length > 0 ? `${draftMemberCount.toLocaleString("pt-BR")} de ${selectedContactIds.length.toLocaleString("pt-BR")} contatos (refinado por ${selectedCriteria.join(", ")})` : `${selectedContactIds.length.toLocaleString("pt-BR")} contatos`}`}</dd></div>
+                        <div className="py-3"><dt className="text-[10px] font-bold uppercase text-slate-400">{audienceMode === "criterios" ? "Critérios" : "Contatos"}</dt><dd className="mt-1 max-h-40 space-y-1 overflow-y-auto break-words text-xs text-slate-700 dark:text-slate-200">{audienceMode === "criterios" ? form.criterios.split("\n").filter((criterion) => criterion.trim()).map((criterion) => <p key={criterion}>· {criterion}</p>) : (() => {
+                          const names = audienceSource === "planilha" ? importedPreviewList.map((contact) => ({ id: contact.id, nome: contact.name })) : selectedContactRecords;
+                          return <>{names.slice(0, 30).map((contact) => <p key={contact.id}>· {contact.nome}</p>)}{names.length > 30 && <p className="text-slate-400">e mais {(names.length - 30).toLocaleString("pt-BR")}</p>}</>;
+                        })()}</dd></div>
                       </dl>
                     </div>
                   </Step>
@@ -1423,7 +1541,8 @@ export default function SegmentosPage() {
                             {selectedContactIds.length ? "Gerenciar contatos" : "Selecionar contatos"}
                           </button>
                         </div>
-                        <SegmentSpreadsheetImport onImported={handleSpreadsheetImport} />
+                        <SegmentSpreadsheetImport imports={spreadsheetImports} onImported={handleSpreadsheetImport} onClear={clearImportedContacts} />
+                        <SpreadsheetContactsPreview contacts={importedPreviewList} onRemove={removeImportedContact} />
                         {selectedContactRecords.length > 0 && (
                           <ul aria-label="Contatos selecionados" className="flex flex-wrap gap-1.5">
                             {selectedContactRecords.slice(0, 4).map((contact) => (
@@ -1471,7 +1590,7 @@ export default function SegmentosPage() {
                   {selectedSegment.criterios?.length > 0 && (
                     <section className="mt-5">
                       <h3 className="text-[10px] font-bold uppercase text-slate-400">Refinado pelos critérios</h3>
-                      <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">🎯 {(refinedCounts[selectedSegment.id] ?? selectedSegment.membros).toLocaleString("pt-BR")} de {selectedSegment.contatosSelecionados.length.toLocaleString("pt-BR")} contatos da planilha atendem aos critérios.</p>
+                      <p className="mt-1 flex items-start gap-1.5 break-words text-[11px] text-slate-500 dark:text-slate-400"><Target className="mt-0.5 h-3.5 w-3.5 shrink-0" />{(refinedCounts[selectedSegment.id] ?? selectedSegment.membros).toLocaleString("pt-BR")} de {selectedSegment.contatosSelecionados.length.toLocaleString("pt-BR")} contatos da planilha atendem aos critérios.</p>
                       <ul className="mt-2 space-y-1">{selectedSegment.criterios.map((criterion) => <li key={criterion} className="flex items-start gap-2 text-xs text-slate-700 dark:text-slate-200"><CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-300" />{criterion}</li>)}</ul>
                     </section>
                   )}
@@ -1482,9 +1601,10 @@ export default function SegmentosPage() {
               </div>
             )}
           </section>
-        </div>
+        </div>,
+        document.body,
       )}
-      {isContactPickerOpen && (
+      {isContactPickerOpen && portalReady && createPortal(
         <div
           className="fixed inset-0 z-[110] flex items-center justify-center bg-[#051647]/65 p-3 backdrop-blur-sm sm:p-6"
           onMouseDown={(event) => {
@@ -1689,9 +1809,10 @@ export default function SegmentosPage() {
               </div>
             </footer>
           </section>
-        </div>
+        </div>,
+        document.body,
       )}
-      {isCriteriaManagerOpen && (
+      {isCriteriaManagerOpen && portalReady && createPortal(
         <div
           className="fixed inset-0 z-[120] flex items-center justify-center bg-[#051647]/65 p-4 backdrop-blur-sm"
           onMouseDown={(event) => {
@@ -1708,9 +1829,9 @@ export default function SegmentosPage() {
                 <h2 id="criteria-manager-title" className="mt-1 text-xl font-bold text-slate-900 dark:text-white">{editingCriterionId ? "Editar critério" : "Novo critério de segmentação"}</h2>
                 <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">Ligue os filtros que definem o público. O contato entra quando atende a todos eles.</p>
                 {(isCreateOpen || isEditingSegment) && audienceMode === "contatos" && selectedContactIds.length > 0 && (
-                  <p className="mt-2 inline-flex rounded-lg bg-[#C4D600]/20 px-3 py-1.5 text-xs text-[#051647] dark:text-[#C4D600]">
-                    📋 Filtrando sobre os&nbsp;<b>{selectedContactIds.length.toLocaleString("pt-BR")} contatos</b>&nbsp;importados da planilha
-                    {selectedCriteria.length > 0 && draftRefinedCount !== undefined && <> · 🎯&nbsp;<b>{draftRefinedCount.toLocaleString("pt-BR")} de {selectedContactIds.length.toLocaleString("pt-BR")}</b>&nbsp;atendem aos critérios</>}
+                  <p className="mt-2 inline-flex flex-wrap items-center rounded-lg bg-[#C4D600]/20 px-3 py-1.5 text-xs text-[#051647] dark:text-[#C4D600]">
+                    <ListChecks className="mr-1.5 h-3.5 w-3.5 shrink-0" />Filtrando sobre os&nbsp;<b>{selectedContactIds.length.toLocaleString("pt-BR")} contatos</b>&nbsp;da lista
+                    {selectedCriteria.length > 0 && draftRefinedCount !== undefined && <> · <Target className="mx-1 h-3.5 w-3.5 shrink-0" /><b>{draftRefinedCount.toLocaleString("pt-BR")} de {selectedContactIds.length.toLocaleString("pt-BR")}</b>&nbsp;atendem aos critérios</>}
                   </p>
                 )}
               </div>
@@ -1885,9 +2006,10 @@ export default function SegmentosPage() {
               </div>
             </footer>
           </section>
-        </div>
+        </div>,
+        document.body,
       )}
-      {pendingDeleteSegment && (
+      {pendingDeleteSegment && portalReady && createPortal(
         <div
           className="fixed inset-0 z-[120] flex items-center justify-center bg-[#051647]/60 p-4 backdrop-blur-sm"
           onMouseDown={(event) => {
@@ -1930,7 +2052,8 @@ export default function SegmentosPage() {
               </button>
             </footer>
           </section>
-        </div>
+        </div>,
+        document.body,
       )}
     </div>
   );
