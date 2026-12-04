@@ -1,12 +1,12 @@
 "use client";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { prefetchMessages } from "@/lib/chat/message-cache";
-import { AlertCircle, CalendarClock, Check, CheckCheck, ChevronDown, Clock, Crown, Hourglass, Loader2, Megaphone, Timer, MessageSquare, Mic, RotateCw, Search, SearchX, ShieldCheck, ShoppingBag, SlidersHorizontal, Smile, Trash2, X } from "lucide-react";
+import { AlertCircle, Archive, CalendarClock, Check, CheckCheck, ChevronDown, Clock, Crown, Hourglass, Loader2, Megaphone, Timer, MessageSquare, Mic, RotateCw, Search, SearchX, ShieldCheck, ShoppingBag, SlidersHorizontal, Smile, Trash2, X } from "lucide-react";
 import { FloatingMenu } from "@/components/chat/FloatingMenu";
 import { formatPhone } from "@/lib/chat/phone";
 import { AttendantFilter, type Attendant } from "@/components/chat/AttendantFilter";
 import { displayName, initials, relativeTime, waitingLabel } from "@/lib/chat/format";
-import { PRIORITY_LABELS, SLA_BREACH_MINUTES, SLA_WARN_MINUTES, type ChatCounts, type ChatDelivery, type ChatPriority, type ChatTab, type ConversationItem } from "@/lib/chat/types";
+import { PRIORITY_LABELS, RECENT_CLOSED_DAYS, SLA_BREACH_MINUTES, SLA_WARN_MINUTES, type ChatCounts, type ChatDelivery, type ChatPriority, type ChatTab, type ConversationItem } from "@/lib/chat/types";
 
 /** Abas principais sempre visíveis numa linha; as demais ficam no "Mais". */
 const MAIN_TABS: { id: ChatTab; label: string }[] = [
@@ -159,8 +159,8 @@ function ListSkeleton({ label, rows }: { label?: string; rows?: number }) {
       {label && <p className="flex items-center gap-1.5 px-5 pb-1 pt-2 text-xs font-medium text-slate-500 dark:text-slate-400"><Loader2 aria-hidden className="h-3.5 w-3.5 animate-spin" />{label}</p>}
       <div className="animate-pulse">
       {SKELETON_ROWS.slice(0, rows ?? SKELETON_ROWS.length).map((row) => (
-        <div key={row} className="mx-2 my-0.5 flex h-[72px] items-center gap-3 px-3 py-2.5">
-          <div className="h-10 w-10 shrink-0 rounded-full bg-slate-200 dark:bg-slate-800" />
+        <div key={row} className="mx-2 my-0.5 flex h-[60px] items-center gap-2.5 px-3 py-2 2xl:h-[72px] 2xl:gap-3">
+          <div className="h-9 w-9 shrink-0 rounded-full bg-slate-200 2xl:h-10 2xl:w-10 dark:bg-slate-800" />
           <div className="min-w-0 flex-1 space-y-2">
             <div className="flex items-center justify-between gap-6">
               <div className="h-3 w-2/5 rounded bg-slate-200 dark:bg-slate-800" />
@@ -257,6 +257,7 @@ export function ConversationList({ items, counts, tab, onTab, search, onSearch, 
     };
   }, [searching]);
   const showSearching = searching && slowSearch;
+  const sectioned = tab === "all" && !search.trim();
   const [showFilters, setShowFilters] = useState(false);
   const hoverTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const activeFilters = (queueId ? 1 : 0) + (priority ? 1 : 0) + (assigneeId && tab !== "mine" ? 1 : 0);
@@ -284,7 +285,7 @@ export function ConversationList({ items, counts, tab, onTab, search, onSearch, 
 
   return (
     <>
-      <div className="shrink-0 space-y-2.5 border-b border-slate-200/80 px-3 pb-2.5 pt-3 dark:border-slate-800">
+      <div className="shrink-0 space-y-2 border-b border-slate-200/80 px-3 pb-2 pt-2.5 2xl:space-y-2.5 2xl:pb-2.5 2xl:pt-3 dark:border-slate-800">
         <div className="flex items-center gap-2">
           <h2 className="text-base font-bold text-slate-900 dark:text-white">Conversas</h2>
           {silentTriage && (
@@ -444,8 +445,11 @@ export function ConversationList({ items, counts, tab, onTab, search, onSearch, 
             </div>
           )
         ) : (
-          items.map((item) => {
+          items.map((item, index) => {
             const selected = selectedId === item.id;
+            const closed = !!item.closedAt;
+            // "Todas" sem busca: abertas primeiro; as encerradas recentes vêm depois de um divisor.
+            const closedStart = sectioned && closed && (index === 0 || !items[index - 1].closedAt);
             const delivery = item.lastMessage && item.lastMessage.author !== "customer" ? item.lastMessage.delivery : null;
             const waiting = item.status === "waiting" && !!item.waitingSince;
             // Linha 3: um único metadado. Alerta (aprovação financeira / retorno) tem preferência; senão fila · loja; senão a etiqueta.
@@ -459,8 +463,15 @@ export function ConversationList({ items, counts, tab, onTab, search, onSearch, 
             const unread = item.unreadCount > 0;
             const recurring = (item.totalSessions ?? 1) > 1 ? `Cliente recorrente: ${item.totalSessions} atendimentos no histórico` : "";
             return (
+              <Fragment key={item.id}>
+              {closedStart && (
+                <p className="flex items-center gap-2 px-4 pb-1 pt-2 text-[10px] font-semibold uppercase tracking-wide text-slate-400 dark:text-slate-500">
+                  <Archive aria-hidden className="h-3 w-3 shrink-0" />
+                  <span className="shrink-0">Encerradas recentemente</span>
+                  <span aria-hidden className="h-px min-w-0 flex-1 bg-slate-200 dark:bg-slate-800" />
+                </p>
+              )}
               <div
-                key={item.id}
                 className="group relative mx-1.5 my-0.5"
                 onContextMenu={onContextMenu ? (event) => {
                   event.preventDefault();
@@ -480,7 +491,7 @@ export function ConversationList({ items, counts, tab, onTab, search, onSearch, 
                   onPointerDown={() => prefetchMessages(item.id)}
                   onClick={() => onSelect(item.id)}
                   aria-current={selected ? "true" : undefined}
-                  className={`relative flex w-full cursor-pointer items-center gap-3 overflow-hidden rounded-xl border px-2.5 py-2 text-left transition-colors duration-150 ${
+                  className={`relative flex w-full cursor-pointer items-center gap-2.5 overflow-hidden rounded-xl border px-2.5 py-1.5 text-left 2xl:gap-3 2xl:py-2 transition-colors duration-150 ${
                     selected
                       ? "border-transparent bg-[#07163B]/[0.06] dark:bg-white/10"
                       : podium?.card ?? (unread ? "border-transparent bg-sky-50/70 hover:bg-sky-50 dark:bg-white/[0.04] dark:hover:bg-white/[0.07]" : "border-transparent hover:bg-slate-100/70 dark:hover:bg-white/5")
@@ -488,7 +499,7 @@ export function ConversationList({ items, counts, tab, onTab, search, onSearch, 
                 >
                   {selected && <span aria-hidden className="absolute inset-y-2 left-0 w-1 rounded-full bg-[#07163B] dark:bg-[#C4D600]" />}
                   <div className="relative shrink-0">
-                    <div className={`flex h-10 w-10 items-center justify-center rounded-full bg-gradient-to-br text-xs font-bold ${avatarTone(item.contactId || item.id)}`}>
+                    <div className={`flex h-9 w-9 items-center justify-center rounded-full bg-gradient-to-br text-xs font-bold 2xl:h-10 2xl:w-10 ${avatarTone(item.contactId || item.id)} ${closed && !selected ? "opacity-60 saturate-50" : ""}`}>
                       {initials(name)}
                     </div>
                     {item.windowOpen && !item.closedAt && (
@@ -536,8 +547,8 @@ export function ConversationList({ items, counts, tab, onTab, search, onSearch, 
                       )}
                     </div>
                     {/* Linha 3: um metadado discreto em texto suave (campanha vira só um ícone; o nome dela fica no painel do cliente). */}
-                    {(alert || operational.length > 0 || tag || item.campaign) && (
-                      <div className="mt-1 flex h-5 min-w-0 items-center gap-1.5 overflow-hidden text-[11px]">
+                    {(alert || (!closed && (operational.length > 0 || tag || item.campaign))) && (
+                      <div className="mt-0.5 flex h-5 min-w-0 items-center gap-1.5 overflow-hidden text-[11px]">
                         {item.queue && (
                           <span
                             title={[`Fila: ${item.queue.name}`, item.assignee && `Atendente: ${item.assignee.name}`].filter(Boolean).join("\n")}
@@ -581,11 +592,12 @@ export function ConversationList({ items, counts, tab, onTab, search, onSearch, 
                   </button>
                 )}
               </div>
+              </Fragment>
             );
           })
         )}
         {!loading && !(searching && (showSearching || items.length === 0)) && items.length > 0 && (
-          <ListFooter hasMore={hasMore} loadingMore={loadingMore} moreError={moreError} total={items.length} onLoadMore={onEndReached} />
+          <ListFooter hasMore={hasMore} loadingMore={loadingMore} moreError={moreError} total={items.length} onLoadMore={onEndReached} onOlder={sectioned ? () => onTab("closed") : undefined} />
         )}
       </div>
     </>
@@ -596,7 +608,7 @@ export function ConversationList({ items, counts, tab, onTab, search, onSearch, 
  * Fim da lista: a próxima página carrega sozinha quando o rodapé aparece (IntersectionObserver), com o botão
  * "Carregar mais conversas" como alternativa; depois da última página, avisa que tudo já foi carregado.
  */
-function ListFooter({ hasMore, loadingMore, moreError, total, onLoadMore }: { hasMore: boolean; loadingMore: boolean; moreError: boolean; total: number; onLoadMore: () => void }) {
+function ListFooter({ hasMore, loadingMore, moreError, total, onLoadMore, onOlder }: { hasMore: boolean; loadingMore: boolean; moreError: boolean; total: number; onLoadMore: () => void; onOlder?: () => void }) {
   const sentinel = useRef<HTMLDivElement | null>(null);
   const loadRef = useRef(onLoadMore);
   useEffect(() => {
@@ -621,6 +633,11 @@ function ListFooter({ hasMore, loadingMore, moreError, total, onLoadMore }: { ha
         <button type="button" onClick={onLoadMore} className={button}><RotateCw className="h-3.5 w-3.5" />Falhou. Tentar carregar mais</button>
       ) : hasMore ? (
         <button type="button" onClick={onLoadMore} className={button}>Carregar mais conversas</button>
+      ) : onOlder ? (
+        <span className="min-w-0 break-words">
+          {total === 1 ? "1 conversa" : `${total} conversas`} · encerradas há mais de {RECENT_CLOSED_DAYS} dias ficam na busca e em{" "}
+          <button type="button" onClick={onOlder} className="cursor-pointer font-semibold text-[#002187] hover:underline dark:text-[#C4D600]">Encerradas</button>
+        </span>
       ) : (
         <span>{total === 1 ? "1 conversa" : `${total} conversas`} · todas carregadas</span>
       )}

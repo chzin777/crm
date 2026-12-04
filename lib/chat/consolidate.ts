@@ -33,7 +33,14 @@ function latestOf(rows: ConversationCandidate[]) {
  * "closed": 1 por contato cujo atendimento mais recente está encerrado e sem nenhuma conversa aberta (ordem: encerramento).
  * `openContactIds` vem do banco inteiro: conversa aberta em outra fila também tira o cliente das encerradas.
  */
-export function consolidateByContact(rows: ConversationCandidate[], tab: "all" | "closed", openContactIds: ReadonlySet<string>): ConsolidatedEntry[] {
+export type ConsolidateOptions = {
+  /** "all": abertas primeiro (fila operacional), depois as encerradas, cada grupo pela última mensagem. */
+  openFirst?: boolean;
+  /** "all": encerrada com última atividade antes deste instante (ms) sai da lista (segue em "Encerradas" e na busca). */
+  recentSince?: number;
+};
+
+export function consolidateByContact(rows: ConversationCandidate[], tab: "all" | "closed", openContactIds: ReadonlySet<string>, options: ConsolidateOptions = {}): ConsolidatedEntry[] {
   const byContact = new Map<string, ConversationCandidate[]>();
   for (const row of rows) {
     const list = byContact.get(row.contactId);
@@ -54,12 +61,16 @@ export function consolidateByContact(rows: ConversationCandidate[], tab: "all" |
       // Contato que só recebeu campanha (sem resposta) não entra; com conversa aberta, entra sempre.
       const open = list.find((row) => !row.closedAt);
       if (open) entries.push({ row: open, totalSessions });
-      else if (sessions.length) entries.push({ row: latestOf(sessions), totalSessions });
+      else if (sessions.length) {
+        const latest = latestOf(sessions);
+        if (options.recentSince === undefined || recency(latest) >= options.recentSince) entries.push({ row: latest, totalSessions });
+      }
     }
   }
 
   const key = (row: ConversationCandidate) => (tab === "closed" ? time(row.closedAt) : time(row.lastMessageAt));
   entries.sort((a, b) => {
+    if (options.openFirst && tab === "all" && !a.row.closedAt !== !b.row.closedAt) return a.row.closedAt ? 1 : -1;
     const [x, y] = [key(a.row), key(b.row)];
     if (x !== y) return x === null ? 1 : y === null ? -1 : y - x;
     return a.row.id < b.row.id ? -1 : a.row.id > b.row.id ? 1 : 0;

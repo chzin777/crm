@@ -76,3 +76,21 @@ describe("timeline unificada com divisores de atendimento", () => {
     expect(sessionBreak(undefined, { conversationId: "s1" }, sessions)).toBeNull();
   });
 });
+
+describe("Todas sem busca: fila de trabalho enxuta", () => {
+  const open = { id: "eva-aberta", contactId: "eva", status: "in_progress", tags: [], createdAt: day(1, 8), lastMessageAt: day(1, 9), closedAt: null } as Row;
+  const recentClosed = closedSession("fabio", 20);
+  const oldClosed = closedSession("gil", 2);
+  const rows = [open, recentClosed, oldClosed];
+
+  it("abertas primeiro, encerradas recentes depois e antigas fora (seguem em Encerradas)", () => {
+    const all = consolidateByContact(rows, "all", new Set(["eva"]), { openFirst: true, recentSince: day(10).getTime() });
+    expect(all.map((entry) => entry.contactId)).toEqual(["eva", "fabio"]);
+    expect(consolidateByContact(rows, "closed", new Set(["eva"])).map((entry) => entry.contactId)).toEqual(["fabio", "gil"]);
+  });
+
+  it("sem opções (busca), mantém tudo pela última mensagem", () => {
+    expect(consolidateByContact(rows, "all", new Set(["eva"])).map((entry) => entry.contactId)).toEqual(["fabio", "gil", "eva"]);
+  });
+});
+

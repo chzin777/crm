@@ -8,6 +8,8 @@ export type ChatCounts = Record<ChatTab, number> & { followupsOverdue: number; s
 
 /** Espera em "Aguardando": até 10 min normal, até 20 min alerta, acima disso fora do prazo. */
 export const SLA_WARN_MINUTES = 10;
+/** "Todas" sem busca: abertas + encerradas com atividade nos últimos dias; as mais antigas seguem em "Encerradas" e na busca. */
+export const RECENT_CLOSED_DAYS = 30;
 export const SLA_BREACH_MINUTES = 20;
 
 export type FollowUpItem = {

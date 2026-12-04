@@ -10,7 +10,7 @@ import { ChatRuleError, sendAgentMessage } from "@/lib/chat/outbound";
 import { consolidateByContact, firstPerContact, isSession } from "@/lib/chat/consolidate";
 import { conversationIdsMatching } from "@/lib/chat/search-db";
 import { conversationInclude, serializeConversation } from "@/lib/chat/serialize";
-import { SLA_BREACH_MINUTES, type ChatCounts } from "@/lib/chat/types";
+import { RECENT_CLOSED_DAYS, SLA_BREACH_MINUTES, type ChatCounts } from "@/lib/chat/types";
 
 const PAGE_SIZE = 40;
 /** Recarga em tempo real repõe tudo o que já estava na tela (até este teto) numa consulta só. */
@@ -169,9 +169,11 @@ export async function GET(request: Request) {
   // "Todas" e "Encerradas": 1 entrada por contato (o atendimento mais recente), calculada sobre os filtros/busca.
   // Nas demais abas ela só alimenta os contadores, então reaproveita o cálculo recente (é a consulta mais pesada da rota).
   const listsByContact = tab === "all" || tab === "closed";
-  const byContact = listsByContact ? loadByContact(filters) : null;
-  if (byContact) rememberContactTotals(filters, byContact);
-  const contacts: Promise<ContactTotals> = byContact ?? cachedContactTotals(filters);
+  // Sem busca, "Todas" vira a fila de trabalho: abertas primeiro, depois só as encerradas recentes.
+  const recentOnly = !search;
+  const byContact = listsByContact ? loadByContact(filters, recentOnly) : null;
+  if (byContact) rememberContactTotals(filters, recentOnly, byContact);
+  const contacts: Promise<ContactTotals> = byContact ?? cachedContactTotals(filters, recentOnly);
 
   // A aba de lembretes mostra o retorno mais próximo primeiro (1 por contato).
   if (tab === "followups") {
@@ -228,7 +230,7 @@ export async function GET(request: Request) {
 }
 
 /** Conversas que passam nos filtros, consolidadas por contato para "Todas" e "Encerradas". */
-async function loadByContact(filters: Prisma.ChatConversationWhereInput[]) {
+async function loadByContact(filters: Prisma.ChatConversationWhereInput[], recentOnly = false) {
   const [rows, open] = await Promise.all([
     prisma.chatConversation.findMany({
       where: { AND: filters },
@@ -238,7 +240,8 @@ async function loadByContact(filters: Prisma.ChatConversationWhereInput[]) {
     prisma.chatConversation.findMany({ where: { closedAt: null }, select: { contactId: true } }),
   ]);
   const openContactIds = new Set(open.map((row) => row.contactId));
-  return { all: consolidateByContact(rows, "all", openContactIds), closed: consolidateByContact(rows, "closed", openContactIds) };
+  const allOptions = recentOnly ? { openFirst: true, recentSince: Date.now() - RECENT_CLOSED_DAYS * 86_400_000 } : {};
+  return { all: consolidateByContact(rows, "all", openContactIds, allOptions), closed: consolidateByContact(rows, "closed", openContactIds) };
 }
 
 type ConversationRow = Parameters<typeof serializeConversation>[0];
@@ -260,8 +263,8 @@ const CONTACT_TOTALS_TTL_MS = 20_000;
 const CONTACT_TOTALS_MAX = 100;
 const contactTotals = new Map<string, { at: number; value: Promise<ContactTotals> }>();
 
-function rememberContactTotals(filters: Prisma.ChatConversationWhereInput[], value: Promise<ContactTotals>) {
-  const key = JSON.stringify(filters);
+function rememberContactTotals(filters: Prisma.ChatConversationWhereInput[], recentOnly: boolean, value: Promise<ContactTotals>) {
+  const key = JSON.stringify([recentOnly, filters]);
   const totals = value.then(({ all, closed }) => ({ all: { length: all.length }, closed: { length: closed.length } }));
   totals.catch(() => contactTotals.delete(key));
   contactTotals.delete(key);
@@ -269,11 +272,12 @@ function rememberContactTotals(filters: Prisma.ChatConversationWhereInput[], val
   while (contactTotals.size > CONTACT_TOTALS_MAX) contactTotals.delete(contactTotals.keys().next().value!);
 }
 
-function cachedContactTotals(filters: Prisma.ChatConversationWhereInput[]): Promise<ContactTotals> {
-  const hit = contactTotals.get(JSON.stringify(filters));
+function cachedContactTotals(filters: Prisma.ChatConversationWhereInput[], recentOnly: boolean): Promise<ContactTotals> {
+  const hit = contactTotals.get(JSON.stringify([recentOnly, filters]));
   if (hit && Date.now() - hit.at < CONTACT_TOTALS_TTL_MS) return hit.value;
-  const fresh = loadByContact(filters);
-  rememberContactTotals(filters, fresh);
+  // Mesmo recorte da aba "Todas" (sem busca, só abertas + encerradas recentes) para o contador bater com a lista.
+  const fresh = loadByContact(filters, recentOnly);
+  rememberContactTotals(filters, recentOnly, fresh);
   return fresh;
 }
 
