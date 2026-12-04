@@ -16,8 +16,12 @@ describe("parabéns de /aniversariantes fora de /campanhas", () => {
     expect(isBirthdayDispatch(null)).toBe(false);
   });
 
-  it("listagem e aviso flutuante de /campanhas filtram o envio de parabéns", () => {
+  it("listagem de /campanhas filtra o envio de parabéns", () => {
     expect(readFileSync("app/campanhas/campaigns-view.tsx", "utf8")).toContain("!isBirthdayDispatch(job.stageName)");
-    expect(readFileSync("components/BulkDispatchTracker.tsx", "utf8")).toContain("isBirthdayDispatch(job.stageName)");
+  });
+
+  it("aviso flutuante global de Envios em massa não é mais renderizado", () => {
+    expect(readFileSync("components/CrmShell.tsx", "utf8")).not.toContain("BulkDispatchTracker");
+    expect(readFileSync("components/BulkDispatchTracker.tsx", "utf8")).not.toContain("export function BulkDispatchTracker");
   });
 });

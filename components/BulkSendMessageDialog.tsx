@@ -25,7 +25,7 @@ export interface BulkSendResult { contactId: string; nome: string; telefone: str
 type Step = "recipients" | "message" | "progress";
 const fieldClass = "h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm font-normal text-slate-900 outline-none placeholder:text-slate-400 focus:border-[#002187] dark:border-slate-700 dark:bg-slate-800 dark:text-white dark:focus:border-[#C4D600]";
 
-// A conclusão é avisada pelo indicador global (BulkDispatchTracker); onComplete fica opcional.
+// O progresso aparece no próprio diálogo e o histórico em /campanhas; onComplete fica opcional.
 interface Props { stageName: string; recipients: BulkRecipient[]; onClose: () => void; onComplete?: (results: BulkSendResult[]) => void; }
 
 function isAllowed(file: File) { return file.type.startsWith("image/") || file.type.startsWith("video/") || file.type === "application/pdf"; }

@@ -1,41 +1,20 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
-import { usePathname } from "next/navigation";
-import { isBirthdayDispatch } from "@/lib/birthdays";
-import { AlertCircle, BarChart3, CheckCircle2, ChevronDown, ChevronUp, Clock3, Loader2, Send, Users, X } from "lucide-react";
+import { useEffect, useState } from "react";
+import { AlertCircle, BarChart3, CheckCircle2, Clock3, Loader2, Users, X } from "lucide-react";
 import { EntityDialog } from "@/components/EntityDialog";
 import { LoadingSpinner } from "@/components/LoadingSpinner";
 import { CampaignMetricsPanel } from "@/components/CampaignMetricsPanel";
-import { useToast } from "@/components/ToastProvider";
 import type { BulkItemStatus, BulkJobView } from "@/lib/bulk-dispatch";
 
 export type { BulkJobView };
 
-/** Avisa o indicador global que um lote acabou de começar (acelera a atualização). */
+/**
+ * Evento de lote recém-iniciado (acelera a atualização das telas que acompanham o envio).
+ * O antigo aviso flutuante global de "Envios em massa" foi removido: o progresso fica no próprio diálogo e em /campanhas.
+ */
 export const BULK_STARTED_EVENT = "bulk-dispatch:started";
-const POLL_MS = 3_000;
 const DETAILS_POLL_MS = 1_500;
-const NOTIFIED_KEY = "bulk-dispatch:notified";
-const DISMISSED_KEY = "bulk-dispatch:dismissed";
-
-function readSet(key: string) {
-  try {
-    const raw = window.localStorage.getItem(key);
-    return new Set<string>(raw ? (JSON.parse(raw) as string[]) : []);
-  } catch {
-    return new Set<string>();
-  }
-}
-
-function writeSet(key: string, value: Set<string>) {
-  try {
-    window.localStorage.setItem(key, JSON.stringify([...value].slice(-100)));
-  } catch {
-    // Sem armazenamento local: o aviso pode repetir, sem outro efeito.
-  }
-}
 
 const STATUS_CLASS: Record<BulkItemStatus, string> = {
   SENT: "bg-emerald-50 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300",
@@ -211,127 +190,5 @@ export function BulkJobDetailsDialog({ jobId, onClose }: { jobId: string; onClos
         </div>
       </div>
     </EntityDialog>
-  );
-}
-
-/** Indicador flutuante dos envios em massa: visível em qualquer página até o lote terminar. */
-export function BulkDispatchTracker() {
-  const toast = useToast();
-  const pathname = usePathname() ?? "";
-  const [jobs, setJobs] = useState<BulkJobView[]>([]);
-  // Só é lido na tela depois que os lotes chegam do servidor, então não afeta a hidratação.
-  const [dismissed, setDismissed] = useState<Set<string>>(() => (typeof window === "undefined" ? new Set() : readSet(DISMISSED_KEY)));
-  const [detailsId, setDetailsId] = useState<string | null>(null);
-  const [collapsed, setCollapsed] = useState(false);
-  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const loadRef = useRef<() => Promise<void>>(async () => undefined);
-
-  const load = useCallback(async () => {
-    if (timerRef.current) clearTimeout(timerRef.current);
-    timerRef.current = null;
-    let list: BulkJobView[] = [];
-    try {
-      const response = await fetch("/api/whatsapp/bulk-send?recent=1", { cache: "no-store" });
-      if (!response.ok) return;
-      const body = await response.json() as { data?: BulkJobView[] };
-      // Envios individuais já avisam na hora: ficam só na listagem de /campanhas.
-      list = (body.data ?? []).filter((job) => !job.single);
-    } catch {
-      // Falha de rede: tenta de novo no próximo ciclo se houver lote ativo.
-      list = [];
-    }
-    setJobs(list);
-
-    const notified = readSet(NOTIFIED_KEY);
-    let changed = false;
-    for (const job of list) {
-      if (job.status === "completed" && !notified.has(job.id)) {
-        notified.add(job.id);
-        changed = true;
-        if (job.sent > 0) toast.success("Envio em massa concluído", `${job.sent} sucesso(s)${job.failed > 0 ? ` · ${job.failed} falha(s)` : ""} · etapa ${job.stageName}`);
-        else toast.error("Envio em massa concluído com falhas", `${job.failed} falha(s) · etapa ${job.stageName}`);
-      }
-    }
-    if (changed) writeSet(NOTIFIED_KEY, notified);
-
-    const hasRunning = list.some((job) => job.status === "running");
-    if (hasRunning) timerRef.current = setTimeout(() => void loadRef.current(), POLL_MS);
-  }, [toast]);
-
-  useEffect(() => {
-    loadRef.current = load;
-  }, [load]);
-
-  useEffect(() => {
-    void load();
-    const onStarted = () => {
-      setCollapsed(false);
-      void load();
-    };
-    window.addEventListener(BULK_STARTED_EVENT, onStarted);
-    return () => {
-      window.removeEventListener(BULK_STARTED_EVENT, onStarted);
-      if (timerRef.current) clearTimeout(timerRef.current);
-    };
-  }, [load]);
-
-  const dismiss = (id: string) => {
-    const next = new Set(dismissed);
-    next.add(id);
-    setDismissed(next);
-    writeSet(DISMISSED_KEY, next);
-  };
-
-  // Em /campanhas o parabéns de /aniversariantes não aparece (não é campanha); nas outras telas o progresso continua.
-  const onCampaigns = pathname === "/campanhas" || pathname.startsWith("/campanhas/");
-  const visible = jobs.filter((job) => (job.status === "running" || job.status === "paused" || !dismissed.has(job.id)) && !(onCampaigns && isBirthdayDispatch(job.stageName)));
-  // Sem lotes não há nada a mostrar; com lotes já estamos no navegador (vieram do fetch).
-  if (visible.length === 0 && !detailsId) return null;
-
-  return createPortal(
-    <>
-      {visible.length > 0 && (
-        <div className="fixed bottom-4 right-4 z-[90] w-[min(340px,calc(100vw-32px))] overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl dark:border-slate-700 dark:bg-[#07194f]">
-          <button type="button" onClick={() => setCollapsed((value) => !value)} className="flex w-full items-center justify-between gap-2 bg-[#051647] px-3 py-2 text-left text-xs font-semibold text-white cursor-pointer">
-            <span className="flex items-center gap-1.5"><Send className="h-3.5 w-3.5 text-[#C4D600]" />Envios em massa</span>
-            {collapsed ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
-          </button>
-          {!collapsed && (
-            <div className="max-h-[50vh] space-y-3 overflow-y-auto p-3">
-              {visible.map((job) => {
-                const done = job.sent + job.failed;
-                const percent = job.total > 0 ? Math.round((done / job.total) * 100) : 0;
-                const running = job.status === "running" || job.status === "paused";
-                const headline = job.status === "running"
-                  ? `Envio em massa em andamento (${job.sent} de ${job.total} enviados)`
-                  : job.status === "paused"
-                    ? `Envio pausado (${job.sent} de ${job.total} enviados)`
-                    : `${job.status === "cancelled" ? "Envio cancelado" : "Envio concluído"}: ${job.sent} sucesso(s), ${job.failed} falha(s)`;
-                return (
-                  <div key={job.id} className="space-y-1.5">
-                    <div className="flex items-start justify-between gap-2">
-                      <p className="text-xs font-semibold text-slate-900 dark:text-white">{headline}</p>
-                      {!running && (
-                        <button type="button" onClick={() => dismiss(job.id)} aria-label="Dispensar" className="shrink-0 rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-white cursor-pointer"><X className="h-3.5 w-3.5" /></button>
-                      )}
-                    </div>
-                    <p className="text-[10px] text-slate-500 dark:text-slate-400">Etapa {job.stageName}{job.failed > 0 && running ? ` · ${job.failed} falha(s)` : ""}</p>
-                    <div className="flex items-center gap-2">
-                      <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
-                        <div className={`h-full rounded-full transition-all duration-300 ${running ? "bg-[#002187] dark:bg-[#C4D600]" : job.failed > 0 ? "bg-[#F7915E]" : "bg-emerald-500"}`} style={{ width: `${percent}%` }} />
-                      </div>
-                      <span className="w-9 text-right text-[10px] font-semibold text-slate-600 dark:text-slate-300">{percent}%</span>
-                    </div>
-                    <button type="button" onClick={() => setDetailsId(job.id)} className="text-[11px] font-semibold text-[#002187] hover:underline dark:text-[#C4D600] cursor-pointer">Ver detalhes</button>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
-      )}
-      {detailsId && <BulkJobDetailsDialog jobId={detailsId} onClose={() => setDetailsId(null)} />}
-    </>,
-    document.body,
   );
 }

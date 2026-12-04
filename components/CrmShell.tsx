@@ -5,7 +5,6 @@ import { ChevronRight } from "lucide-react";
 import { Sidebar } from "@/components/Sidebar";
 import { TabSystem } from "@/components/TabSystem";
 import { LoadingSpinner } from "@/components/LoadingSpinner";
-import { BulkDispatchTracker } from "@/components/BulkDispatchTracker";
 import { MobileBottomBar, MobileDrawer, MobileHeader, useIsDesktop } from "@/components/MobileNav";
 import { usePermissions } from "@/hooks/usePermissions";
 import { canAccessModule, moduleForPath } from "@/lib/permissions";
@@ -67,7 +66,6 @@ export function CrmShell({ children }: { children: React.ReactNode }) {
         </main>
       </div>
       <MobileBottomBar onMenu={openMenu} />
-      <BulkDispatchTracker />
     </div>
   );
 }
