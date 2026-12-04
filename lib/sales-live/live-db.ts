@@ -1,7 +1,7 @@
 import "server-only";
 import { prisma } from "@/lib/prisma";
 import { addDays, brDay } from "@/lib/br-time";
-import { storeErpCode, storeFriendlyLabel } from "@/lib/stores";
+import { storeErpCode, storeFriendlyLabel, titlePlace } from "@/lib/stores";
 import { getMetaPricing } from "@/lib/meta-pricing";
 import { buildOrders, changedOrders, dayKpis, parseReturns, phoneKey, type LiveEvent, type LiveOrder, type LiveSnapshot, type SaleItem } from "@/lib/sales-live/feed";
 import { orderCampaign, type CampaignTouch } from "@/lib/sales-live/campaign";
@@ -200,13 +200,39 @@ const storesOf = (orders: LiveSnapshot["orders"], rows: StoreRow[]) =>
  * Vendas faturadas de um período (Esta semana, Este mês, Personalizado): mesma fonte e mesma regra do ao vivo
  * (pedido faturado no VMSet, total líquido oficial, dia de Brasília). A API do VMSet guarda cada período em cache.
  */
-async function fetchPeriod(from: string, to: string) {
-  const url = `${API_URL()}/sales/range?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`;
+async function fetchPeriod(from: string, to: string, network: SalesNetwork = "own") {
+  const path = network === "franchise" ? "/franchise/sales/range" : "/sales/range";
+  const url = `${API_URL()}${path}?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`;
   const response = await fetch(url, { headers: { "x-api-key": API_TOKEN() }, signal: AbortSignal.timeout(30_000), cache: "no-store" });
-  if (!response.ok) throw new Error(`API do VMSet respondeu ${response.status}`);
-  const body = (await response.json()) as { items?: SaleItem[]; returns?: unknown };
-  return { items: Array.isArray(body.items) ? body.items : [], returns: body.returns };
+  if (!response.ok) {
+    const body = (await response.json().catch(() => ({}))) as { error?: string };
+    throw new Error(body.error === "franchise_not_configured" ? "franchise_not_configured" : `API do VMSet respondeu ${response.status}`);
+  }
+  const body = (await response.json()) as { items?: SaleItem[]; returns?: unknown; stores?: Record<string, string> };
+  return { items: Array.isArray(body.items) ? body.items : [], returns: body.returns, names: body.stores && typeof body.stores === "object" ? body.stores : {} };
 }
+
+/** Rede própria (banco do VMSet) ou franquias (banco das franquias, mesma estrutura). */
+export type SalesNetwork = "own" | "franchise";
+
+/** Razão social da franquia como rótulo curto: "LJ502 - OTICAS SANCHES E COTRIM LTDA" → "Oticas Sanches e Cotrim". */
+const franchiseName = (name: string | undefined) =>
+  titlePlace(
+    (name ?? "")
+      .replace(/^\s*(LJ\s*)?\d+\s*-\s*/i, "")
+      .replace(/\s*-\s*FILIAL\s+0*(\d+)\s*$/i, " Filial $1")
+      .split(/\s+-\s+/)[0]
+      .replace(/\b(LTDA|EIRELI|ME|EPP|S\/?A)\b\.?/gi, "")
+      .replace(/\s{2,}/g, " ")
+      .trim(),
+  );
+
+const franchiseLabeler = (names: Record<string, string>) => (store: string) => {
+  const code = store.trim().replace(/^0+(?=\d)/, "");
+  if (!code) return "Loja não informada";
+  const name = franchiseName(names[code]);
+  return name ? `Loja ${code} · ${name}` : `Loja ${code}`;
+};
 
 /**
  * Itens faturados crus (mesma fonte e regra do /vendas/ao-vivo) para recortes por vendedor/loja no app:
@@ -224,12 +250,13 @@ export async function soldItems(from: string, to: string): Promise<{ day: string
   return { day: from, items, updatedAt: new Date().toISOString(), storeLabel };
 }
 
-export async function periodSnapshot(from: string, to: string): Promise<LiveSnapshot> {
-  const body = await fetchPeriod(from, to);
+export async function periodSnapshot(from: string, to: string, network: SalesNetwork = "own"): Promise<LiveSnapshot> {
+  const body = await fetchPeriod(from, to, network);
   const items = body.items;
   const returns = parseReturns(body.returns, from);
-  const rows = await storeRows();
-  const storeLabel = labelerFor(rows);
+  // Franquias: o cadastro de lojas do CRM é da rede própria (mesmo número pode ser outra loja); o rótulo vem do banco delas.
+  const rows = network === "franchise" ? [] : await storeRows();
+  const storeLabel = network === "franchise" ? franchiseLabeler(body.names) : labelerFor(rows);
   const draft = buildOrders(items, from, { storeLabel });
   const [matched, campaigns] = await Promise.all([
     matchCrmOrders(items, new Set(draft.map((order) => order.key))).catch((error) => {

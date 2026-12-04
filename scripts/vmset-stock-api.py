@@ -38,10 +38,14 @@ GET /sellers/active?days=60  (cabeçalho x-api-key)  ->  {"at", "days", "items":
   - vendedores ativos com venda no período (cadastro de vendedores e metas do CRM); loja principal = a que mais vendeu;
 GET /orders/credit/customer?order=PEDIDO_SAIDA_ID  (cabeçalho x-api-key)  ->  {"customer", "order", "receivables", "purchases", "requests"}
   - ficha do cliente para decidir o crédito: situação/SPC, plano do pedido, parcelas em aberto/atrasadas, pontualidade, compras;
+GET /franchise/sales/range?from=YYYY-MM-DD&to=YYYY-MM-DD  (cabeçalho x-api-key)  ->  {"at", "from", "to", "items", "returns", "stores"}
+  - vendas faturadas das FRANQUIAS (banco próprio delas, mesma estrutura do VMSet), mesma regra do /sales/range;
+    "stores" = {código: razão social}; 503 "franchise_not_configured" sem o banco das franquias configurado.
 GET /health
 
 Roda no host como serviço (crm-vmset-stock.service). Ambiente: ORACLE_USER, ORACLE_PASSWORD, ORACLE_DSN,
-ORACLE_LIB_DIR (de /etc/crm-vmset-sync.env) e STOCK_API_TOKEN, STOCK_API_PORT (de /etc/crm-vmset-stock.env).
+ORACLE_LIB_DIR, FRANCHISE_ORACLE_USER, FRANCHISE_ORACLE_PASSWORD, FRANCHISE_ORACLE_DSN (de /etc/crm-vmset-sync.env)
+e STOCK_API_TOKEN, STOCK_API_PORT (de /etc/crm-vmset-stock.env).
 """
 import datetime
 import hmac
@@ -133,6 +137,26 @@ pool = oracledb.create_pool(
     min=1, max=4, increment=1, getmode=oracledb.POOL_GETMODE_TIMEDWAIT, wait_timeout=1500, ping_interval=60,
 )
 lock = threading.Lock()
+
+# Banco das franquias (outro Oracle, mesma estrutura): o pool só abre na primeira consulta, para a API subir e seguir
+# respondendo o resto mesmo com o banco das franquias fora do ar ou sem configuração.
+franchise_lock = threading.Lock()
+franchise_state = {"pool": None}
+
+
+def franchise_pool():
+    dsn = os.environ.get("FRANCHISE_ORACLE_DSN", "").strip()
+    password = os.environ.get("FRANCHISE_ORACLE_PASSWORD", "")
+    if not dsn or not password:
+        return None
+    with franchise_lock:
+        if franchise_state["pool"] is None:
+            franchise_state["pool"] = oracledb.create_pool(
+                user=os.environ.get("FRANCHISE_ORACLE_USER", "").strip() or os.environ["ORACLE_USER"], password=password, dsn=dsn,
+                min=0, max=2, increment=1, getmode=oracledb.POOL_GETMODE_TIMEDWAIT, wait_timeout=1500, ping_interval=60,
+                tcp_connect_timeout=8,
+            )
+        return franchise_state["pool"]
 
 
 def log(message):
@@ -750,17 +774,17 @@ def sale_item(row):
     }
 
 
-def sales_between(start, end):
+def sales_between(start, end, source=None):
     """Itens de venda da tab_dados_dinamicos com DATA_NOTA em [start, end) (datas de Brasília)."""
-    with pool.acquire() as conn:
+    with (source or pool).acquire() as conn:
         cur = conn.cursor()
         cur.execute(SALES_SQL, a=datetime.datetime.combine(start, datetime.time()), b=datetime.datetime.combine(end, datetime.time()))
         return [item for item in (sale_item(row) for row in cur.fetchall()) if item["id"]]
 
 
-def returns_between(start, end):
+def returns_between(start, end, source=None):
     """Devoluções de cliente com data em [start, end): [{"store", "order", "date", "amount"}] (amount positivo)."""
-    with pool.acquire() as conn:
+    with (source or pool).acquire() as conn:
         cur = conn.cursor()
         cur.execute(RETURNS_SQL, a=datetime.datetime.combine(start, datetime.time()), b=datetime.datetime.combine(end, datetime.time()))
         rows = cur.fetchall()
@@ -776,9 +800,11 @@ class SalesCache:
     """Vendas por período em memória: o Oracle é consultado no máximo uma vez por janela (hoje a cada 10 s, períodos
     que incluem hoje a cada 60 s, períodos fechados a cada 10 min), não importa quantos navegadores estejam abertos."""
 
-    def __init__(self):
+    def __init__(self, source=None):
         self.lock = threading.Lock()
         self.entries = {}
+        # Sem source: banco do VMSet. Com source (função que devolve o pool ou None): outro banco, ex.: franquias.
+        self.source = source
 
     def get(self, start, end):
         today = br_today()
@@ -787,13 +813,45 @@ class SalesCache:
         with self.lock:
             entry = self.entries.get(key)
             if not entry or time.time() - entry["at"] >= ttl:
-                entry = {"at": time.time(), "items": sales_between(start, end), "returns": returns_between(start, end)}
+                source = self.source() if self.source else None
+                if self.source and source is None:
+                    raise LookupError("franchise_not_configured")
+                entry = {"at": time.time(), "items": sales_between(start, end, source), "returns": returns_between(start, end, source)}
                 self.entries = {k: v for k, v in self.entries.items() if time.time() - v["at"] < 600}
                 self.entries[key] = entry
             return entry
 
 
 sales_cache = SalesCache()
+franchise_sales_cache = SalesCache(franchise_pool)
+
+FRANCHISE_STORES_SQL = """
+SELECT UE.UNEM_CODIGO, MAX(P.PRCR_NOME)
+FROM UNIDADE_EMPRESARIAL UE
+JOIN PARCEIRO P ON P.PARCEIRO_ID = UE.UNIDADE_EMPRESARIAL_ID
+GROUP BY UE.UNEM_CODIGO
+"""
+franchise_store_cache = {"at": 0, "map": {}}
+
+
+def franchise_stores():
+    """{código da loja: razão social} do banco das franquias (relido a cada 1 h)."""
+    if franchise_store_cache["map"] and time.time() - franchise_store_cache["at"] < STORE_PLACE_TTL:
+        return franchise_store_cache["map"]
+    source = franchise_pool()
+    if source is None:
+        return {}
+    with source.acquire() as conn:
+        cur = conn.cursor()
+        cur.execute(FRANCHISE_STORES_SQL)
+        rows = cur.fetchall()
+    names = {}
+    for code, name in rows:
+        key = re.sub(r"^0+(?=\d)", "", text(code) or "")
+        if key and name:
+            names[key] = text(name)
+    franchise_store_cache.update(at=time.time(), map=names)
+    return names
 
 # Vendedores ativos com venda no período (cadastro de vendedores e metas do CRM). Exclui a própria loja lançada
 # como vendedor ("LJ 01 UNILENTES...": VENDEDOR_ID que é uma UNIDADE_EMPRESARIAL).
@@ -860,7 +918,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, {"ok": True, "service": "vmset-stock"})
         if url.path not in ("/stock", "/installments", "/events", "/punctuality", "/orders/pending", "/orders/credit",
                             "/orders/credit/history", "/orders/credit/customer", "/sales/today", "/sales/range", "/sellers/active",
-                            "/receivables", "/lab/customer", *catalog_cache):
+                            "/receivables", "/lab/customer", "/franchise/sales/range", *catalog_cache):
             return self._send(404, {"error": "not_found"})
         if not TOKEN or not hmac.compare_digest(self.headers.get("x-api-key", ""), TOKEN):
             return self._send(401, {"error": "unauthorized"})
@@ -882,7 +940,8 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as error:
                 log(f"ERRO vendas do dia: {str(error)[:200]}")
                 return self._send(503, {"error": "oracle_unavailable"})
-        if url.path == "/sales/range":
+        if url.path in ("/sales/range", "/franchise/sales/range"):
+            franchise = url.path == "/franchise/sales/range"
             query = parse_qs(url.query)
             try:
                 start = datetime.date.fromisoformat(query.get("from", [""])[0])
@@ -892,10 +951,19 @@ class Handler(BaseHTTPRequestHandler):
             if last < start or (last - start).days >= MAX_SALES_DAYS:
                 return self._send(400, {"error": f"período inválido (até {MAX_SALES_DAYS} dias)"})
             try:
-                entry = sales_cache.get(start, last + datetime.timedelta(days=1))
-                return self._send(200, {"at": int(entry["at"] * 1000), "from": start.isoformat(), "to": last.isoformat(), "items": entry["items"], "returns": entry["returns"]})
+                entry = (franchise_sales_cache if franchise else sales_cache).get(start, last + datetime.timedelta(days=1))
+                payload = {"at": int(entry["at"] * 1000), "from": start.isoformat(), "to": last.isoformat(), "items": entry["items"], "returns": entry["returns"]}
+                if franchise:
+                    try:
+                        payload["stores"] = franchise_stores()
+                    except Exception as error:
+                        log(f"ERRO lojas das franquias: {str(error)[:200]}")
+                        payload["stores"] = {}
+                return self._send(200, payload)
+            except LookupError:
+                return self._send(503, {"error": "franchise_not_configured"})
             except Exception as error:
-                log(f"ERRO vendas do período: {str(error)[:200]}")
+                log(f"ERRO vendas do período{' (franquias)' if franchise else ''}: {str(error)[:200]}")
                 return self._send(503, {"error": "oracle_unavailable"})
         if url.path in catalog_cache:
             refresh = parse_qs(url.query).get("refresh", [""])[0] == "1"

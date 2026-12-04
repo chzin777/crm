@@ -5,7 +5,7 @@ import Link from "next/link";
 import { Bar, CartesianGrid, Cell, ComposedChart, Area, AreaChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import {
   Activity, BadgeCheck, BadgeDollarSign, Bell, BellOff, CalendarDays, Check, ChevronLeft, ChevronRight, CreditCard, Expand, Eye, Glasses, Hash, LayoutList, Loader2, MessageCircle, Minimize, Package, Pencil,
-  MapPin, Megaphone, Receipt, RefreshCw, Search, ShoppingBag, Store, Sun, Tags, Target, TrendingUp, Trophy, UserRound, Users, WifiOff, X, Zap, ArrowDownRight, ArrowUpRight, History,
+  Handshake, MapPin, Megaphone, Receipt, RefreshCw, Search, ShoppingBag, Store, Sun, Tags, Target, TrendingUp, Trophy, UserRound, Users, WifiOff, X, Zap, ArrowDownRight, ArrowUpRight, History,
 } from "lucide-react";
 import { clockOf, cutoffGap, formatPct, fullMonthLastYear, monthReachPct, ordersUntil, weekdayOf, yoyChange, yoyLabel, yoyPairsDetail, yoyRange } from "@/lib/sales-live/yoy";
 import { goalTitle } from "@/lib/sales-goals/network";
@@ -27,6 +27,12 @@ import {
 type Status = "connecting" | "live" | "polling" | "offline" | "period";
 type MobileTab = "feed" | "rank" | "chart";
 type Origin = "all" | "crm" | "top";
+/** Rede própria (banco do VMSet, canal ao vivo) ou Franquias (banco das franquias, consulta a cada 15 s em "Hoje"). */
+type Network = "propria" | "franquias";
+const NETWORK_TABS: { value: Network; label: string; icon: React.ElementType }[] = [
+  { value: "propria", label: "Rede própria", icon: Store },
+  { value: "franquias", label: "Franquias", icon: Handshake },
+];
 
 const FLASH_MS = 2_500;
 const POLL_MS = 15_000;
@@ -484,6 +490,8 @@ export default function LiveSalesPage() {
   const [now, setNow] = useState(() => new Date());
   const [fullscreen, setFullscreen] = useState(false);
   const [period, setPeriod] = useState<PeriodPreset>("today");
+  const [network, setNetwork] = useState<Network>("propria");
+  const franchise = network === "franquias";
   const [customFrom, setCustomFrom] = useState("");
   const [customTo, setCustomTo] = useState("");
   const [page, setPage] = useState(1);
@@ -525,7 +533,8 @@ export default function LiveSalesPage() {
 
   useEffect(() => {
     // Ao vivo só em "Hoje": nos períodos históricos o canal fica fechado e a carga é por consulta (efeito abaixo).
-    if (!isLive) return;
+    // Franquias não têm canal ao vivo: o "Hoje" delas também sai pela consulta (efeito abaixo, a cada 15 s).
+    if (!isLive || franchise) return;
     let source: EventSource | null = null;
     let poll: number | null = null;
     let reconnect: number | null = null;
@@ -566,12 +575,15 @@ export default function LiveSalesPage() {
       try {
         const response = await fetch("/api/vendas/ao-vivo", { cache: "no-store" });
         const body = (await response.json().catch(() => ({}))) as { data?: LiveSnapshot; error?: string };
+        // Trocou de aba/período no meio da consulta: a resposta não é mais desta tela.
+        if (closed) return;
         if (!response.ok || !body.data) throw new Error(body.error ?? "Não foi possível carregar as vendas.");
         apply(body.data.orders, true, body.data);
         setStatus((current) => (current === "live" ? current : "polling"));
         // Sem canal ao vivo (rede móvel): a meta acompanha a consulta leve.
         void loadGoalRef.current();
       } catch (cause) {
+        if (closed) return;
         setStatus("offline");
         setError(cause instanceof Error ? cause.message : "Sem conexão.");
       }
@@ -633,19 +645,19 @@ export default function LiveSalesPage() {
       if (reconnect !== null) window.clearTimeout(reconnect);
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [isLive]);
+  }, [isLive, franchise]);
 
   // Esta semana / Este mês / Personalizado: mesma regra de faturamento (pedido faturado no VMSet, total líquido
   // oficial, dia de Brasília), carregada pelo período; se o período inclui hoje, atualiza a cada 1 min.
   const { from: rangeFrom, to: rangeTo } = range;
   useEffect(() => {
-    if (isLive || !rangeValid) return;
+    if ((isLive && !franchise) || !rangeValid) return;
     const controller = new AbortController();
     let timer: number | null = null;
     const load = async (first: boolean) => {
       if (first) setLoadingPeriod(true);
       try {
-        const response = await fetch(`/api/vendas/ao-vivo?from=${rangeFrom}&to=${rangeTo}`, { cache: "no-store", signal: controller.signal });
+        const response = await fetch(`/api/vendas/ao-vivo?from=${rangeFrom}&to=${rangeTo}${franchise ? "&network=franquias" : ""}`, { cache: "no-store", signal: controller.signal });
         const body = (await response.json().catch(() => ({}))) as { data?: LiveSnapshot; error?: string };
         if (!response.ok || !body.data) throw new Error(body.error ?? "Não foi possível carregar as vendas do período.");
         ordersRef.current = body.data.orders;
@@ -653,7 +665,7 @@ export default function LiveSalesPage() {
         setReturns(body.data.returns ?? []);
         setStores(body.data.stores);
         setUpdatedAt(body.data.updatedAt);
-        setStatus("period");
+        setStatus(isLive ? "polling" : "period");
         setError("");
       } catch (cause) {
         if (controller.signal.aborted) return;
@@ -664,26 +676,26 @@ export default function LiveSalesPage() {
       }
     };
     void load(true);
-    if (rangeTo >= dayOfInstant(new Date().toISOString())) timer = window.setInterval(() => void load(false), PERIOD_REFRESH_MS);
+    if (rangeTo >= dayOfInstant(new Date().toISOString())) timer = window.setInterval(() => void load(false), isLive ? POLL_MS : PERIOD_REFRESH_MS);
     return () => {
       controller.abort();
       if (timer !== null) window.clearInterval(timer);
     };
-  }, [isLive, rangeValid, rangeFrom, rangeTo, reloadKey]);
+  }, [isLive, franchise, rangeValid, rangeFrom, rangeTo, reloadKey]);
 
   // Mesmo período do ano passado (YoY): mesma fonte e regra líquida; os filtros de loja e itens são aplicados na tela.
   const lastYear = useMemo(() => (rangeValid ? yoyRange(period, range) : null), [rangeValid, period, range]);
   // "Este mês": busca o mês cheio do ano passado de uma vez (o YoY parcial usa só os dias pareados dele).
   const lastYearMonth = useMemo(() => (lastYear && period === "month" ? fullMonthLastYear(range.from) : null), [lastYear, period, range.from]);
-  const lastYearKey = lastYear ? `${lastYear.from}|${lastYearMonth && lastYearMonth.to > lastYear.to ? lastYearMonth.to : lastYear.to}` : "";
+  const lastYearKey = lastYear ? `${lastYear.from}|${lastYearMonth && lastYearMonth.to > lastYear.to ? lastYearMonth.to : lastYear.to}|${network}` : "";
   const [lastYearData, setLastYearData] = useState<{ key: string; orders: LiveOrder[]; returns: StoreReturn[]; stores: LiveSnapshot["stores"] } | null>(null);
   const [lastYearError, setLastYearError] = useState("");
   useEffect(() => {
     if (!lastYearKey) return;
-    const [from, to] = lastYearKey.split("|");
+    const [from, to, keyNetwork] = lastYearKey.split("|");
     const controller = new AbortController();
     setLastYearError("");
-    fetch(`/api/vendas/ao-vivo?from=${from}&to=${to}`, { cache: "no-store", signal: controller.signal })
+    fetch(`/api/vendas/ao-vivo?from=${from}&to=${to}${keyNetwork === "franquias" ? "&network=franquias" : ""}`, { cache: "no-store", signal: controller.signal })
       .then(async (response) => {
         const body = (await response.json().catch(() => ({}))) as { data?: LiveSnapshot; error?: string };
         if (!response.ok || !body.data) throw new Error(body.error ?? "Comparativo indisponível.");
@@ -712,6 +724,25 @@ export default function LiveSalesPage() {
     setPage(1);
     if (next === "today") setStatus("connecting");
     setPeriod(next);
+  };
+
+  // Troca de aba (Rede própria ↔ Franquias): mesmo período, lojas e vendedor zerados (são outras lojas).
+  const chooseNetwork = (next: Network) => {
+    if (next === network) return;
+    ordersRef.current = [];
+    setOrders([]);
+    setReturns([]);
+    setStores([]);
+    setArrived({});
+    setSelected(null);
+    setSelectedStores([]);
+    setPlace("");
+    setSeller(null);
+    setPage(1);
+    setError("");
+    setUpdatedAt(null);
+    setStatus("connecting");
+    setNetwork(next);
   };
 
   const currentHour = brHour(now);
@@ -906,6 +937,24 @@ export default function LiveSalesPage() {
             </button>
           </div>
         </div>
+        <div role="tablist" aria-label="Rede" className="flex min-w-0 gap-1 border-b border-slate-200 dark:border-white/10">
+          {NETWORK_TABS.map(({ value, label, icon: Icon }) => {
+            const active = network === value;
+            return (
+              <button
+                key={value}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => chooseNetwork(value)}
+                className={`-mb-px inline-flex h-10 min-w-0 cursor-pointer items-center gap-1.5 whitespace-nowrap border-b-2 px-3 text-sm font-semibold transition-colors ${active ? "border-[#C4D600] text-[#051647] dark:text-white" : "border-transparent text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white"}`}
+              >
+                <Icon className={`h-4 w-4 shrink-0 ${active ? "text-[#002187] dark:text-[#C4D600]" : ""}`} />
+                <span className="truncate">{label}</span>
+              </button>
+            );
+          })}
+        </div>
         <div className="sm:hidden"><StatusPill status={status} updatedAt={updatedAt} now={now} /></div>
         <div className="flex min-w-0 flex-col gap-2 lg:flex-row lg:items-center">
           <div className="-mx-3 overflow-x-auto px-3 [scrollbar-width:none] md:mx-0 md:px-0">
@@ -990,7 +1039,7 @@ export default function LiveSalesPage() {
           <div className="pointer-events-none absolute -bottom-24 -left-10 h-56 w-56 rounded-full bg-[radial-gradient(circle,rgba(0,33,135,0.55),transparent_70%)]" aria-hidden />
           <div className="@container relative min-w-0">
             <div className="flex items-center justify-between gap-2">
-              <p className="flex min-w-0 items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-white/70"><BadgeDollarSign className="h-4 w-4 shrink-0 text-[#C4D600]" /><span className="truncate">Faturamento {store ? `${storeLabel} · ` : ""}{suffix}</span></p>
+              <p className="flex min-w-0 items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-white/70"><BadgeDollarSign className="h-4 w-4 shrink-0 text-[#C4D600]" /><span className="truncate">Faturamento {franchise ? "franquias · " : ""}{store ? `${storeLabel} · ` : ""}{suffix}</span></p>
               {newCount > 0 && <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#C4D600] px-2 py-0.5 text-[10px] font-extrabold uppercase text-[#051647]"><Zap className="h-3 w-3" />{newCount} {newCount === 1 ? "nova" : "novas"}</span>}
             </div>
             {/* Fonte pela largura do card (cqw): "R$ 1.500.000,00" cabe numa linha do celular de 360px ao desktop. */}
@@ -1011,7 +1060,8 @@ export default function LiveSalesPage() {
                 </div>
               </div>
             )}
-            {!itemFiltered && rangeValid && (goal !== null || (!store && goalInfo.canEdit)) && (
+            {/* A Meta Geral é da rede própria: não aparece na aba Franquias. */}
+            {!franchise && !itemFiltered && rangeValid && (goal !== null || (!store && goalInfo.canEdit)) && (
               <GoalBar revenue={kpis.revenue} goal={goal} canEdit={goalInfo.canEdit && !store} updatedBy={goalInfo.updatedBy} onChange={saveGoal}
                 title={goalTitle(period, goalInfo.source)} note={goalInfo.label} />
             )}
