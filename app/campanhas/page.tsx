@@ -1,9 +1,8 @@
 "use client";
 
 import { Suspense, useEffect, useState } from "react";
-import { CheckCheck, Eye, MessageCircleReply, Send, ShoppingBag, TrendingUp } from "lucide-react";
+import { CheckCheck, Eye, Loader2, MessageCircleReply, Send, ShoppingBag, TrendingUp } from "lucide-react";
 import { CampaignsView } from "@/app/campanhas/campaigns-view";
-import { LoadingSpinner } from "@/components/LoadingSpinner";
 import { CampaignLeaders } from "@/components/campaigns/CampaignLeaders";
 import type { CampaignLeader, CampaignPerformance } from "@/lib/campaign-leaders";
 
@@ -73,7 +72,14 @@ function CampaignsOverview() {
           </div>
           <div className="absolute inset-0 grid place-items-center rounded-xl bg-white/55 backdrop-blur-[1px]">
             <div className="flex min-w-0 max-w-[90%] flex-col items-center gap-1 rounded-2xl border border-slate-200 bg-white/95 px-5 py-3 text-center shadow-sm">
-              <LoadingSpinner label="Calculando o funil dos disparos..." size={40} className="py-0 text-[#051647]" />
+              {/* Rotação contínua (animate-spin), que segue girando mesmo com "reduzir animações" do sistema ligado. */}
+              <div role="status" aria-label="Calculando o funil dos disparos" className="flex min-w-0 items-center gap-3">
+                <span className="relative grid h-9 w-9 shrink-0 place-items-center" aria-hidden>
+                  <span className="absolute inset-0 animate-spin rounded-full border-[3px] border-slate-200 border-r-[#C4D600] border-t-[#002187] [animation-duration:0.9s]" />
+                  <Loader2 className="h-4 w-4 animate-spin text-[#051647] [animation-direction:reverse] [animation-duration:1.4s]" />
+                </span>
+                <span className="break-words text-xs font-semibold text-[#051647]">Calculando o funil dos disparos...</span>
+              </div>
               <p className="break-words text-[11px] text-slate-400">Somando envios, entregas, leituras e vendas no ERP</p>
             </div>
           </div>
