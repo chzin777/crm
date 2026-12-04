@@ -1,6 +1,7 @@
 @import "tailwindcss";
 
-@custom-variant dark (&:where(.dark, .dark *));
+/* Tema escuro desativado: o CRM é só claro. As classes `dark:` ficam inertes (nenhum elemento recebe este atributo). */
+@custom-variant dark (&:where([data-crm-dark-disabled], [data-crm-dark-disabled] *));
 /* Notebooks (1366x768, 1536x864, 1080p com escala 125%+): pouca altura útil, layout mais denso. */
 @custom-variant compact (@media (max-height: 850px));
 /* Monitor pequeno de 14" (1280x720, 1366x768 e afins): desktop, mas estreito. Celular e telas 2xl não entram. */
@@ -48,6 +49,8 @@ body {
 }
 
 :root {
+  /* Campos nativos, calendários e barras de rolagem sempre claros, mesmo com o sistema no modo escuro. */
+  color-scheme: light only;
   --background: #f4f5f8;
   --foreground: #0f172a;
 }

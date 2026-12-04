@@ -3,7 +3,6 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Bell } from "lucide-react";
-import { ThemeSwitch } from "@/components/ThemeSwitch";
 import { useCrmTheme } from "@/hooks/useCrmTheme";
 
 interface TabItem {
@@ -28,7 +27,7 @@ const TABS: TabItem[] = [
 
 export function TabBar() {
   const pathname = usePathname();
-  const { isDark, toggleTheme } = useCrmTheme();
+  useCrmTheme();
 
   const isActive = (href: string) => {
     if (href === "/") return pathname === "/";
@@ -59,7 +58,6 @@ export function TabBar() {
         })}
       </nav>
       <div className="flex shrink-0 items-center gap-2 border-l border-slate-200 pl-3 dark:border-slate-700">
-        <ThemeSwitch isDark={isDark} onToggle={toggleTheme} />
         <button
           type="button"
           aria-label="Alertas"

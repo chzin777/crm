@@ -709,7 +709,7 @@ export default function Home() {
     <div className="flex flex-col min-w-0 text-slate-800 dark:text-slate-100 transition-colors">
 
         {/* Cabeçalho do Pipeline estilo Dribbble */}
-        <div className="px-6 sm:px-8 pt-8 pb-4">
+        <div className="px-1 pb-4 pt-1 lg:px-0 lg:pt-0">
           <div>
             <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
               {searchActive ? "Resultados da busca" : activePipeline.titulo}
@@ -769,7 +769,7 @@ export default function Home() {
         </div>
 
         {/* Etapas do funil */}
-        <main className="min-w-0 flex-1 px-6 sm:px-8 pb-10 laptop:px-0">
+        <main className="min-w-0 flex-1 px-0 pb-10">
           {cardsError && <p role="alert" className="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{cardsError}</p>}
           {cardsSaving && <LoadingSpinner label="Salvando alterações no banco..." size={32} className="mb-4" />}
           {contactsError && <p role="alert" className="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{contactsError}</p>}
@@ -827,7 +827,7 @@ export default function Home() {
                     key={coluna.id}
                     onDragOver={(e) => handleDragOver(e, coluna.id)}
                     onDrop={(e) => handleDrop(e, coluna.id)}
-                    className={`relative flex min-w-[232px] max-w-[340px] flex-1 basis-0 shrink-0 flex-col rounded-2xl p-3 transition-all duration-200 ${cardsDaColuna.length === 0 ? "min-h-[309px]" : ""} ${coluna.bgColuna} ${isOver ? "ring-2 ring-[#002187] dark:ring-[#C4D600] bg-blue-50/50 dark:bg-blue-950/40" : ""
+                    className={`relative flex min-w-[232px] flex-1 basis-0 shrink-0 flex-col rounded-2xl p-3 transition-all duration-200 ${cardsDaColuna.length === 0 ? "min-h-[309px]" : ""} ${coluna.bgColuna} ${isOver ? "ring-2 ring-[#002187] dark:ring-[#C4D600] bg-blue-50/50 dark:bg-blue-950/40" : ""
                       }`}
                   >
                     {stageIndex < activePipeline.stages.length - 1 && (

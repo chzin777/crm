@@ -152,7 +152,7 @@ export default function ServiceMetricsPage() {
   );
 
   return (
-    <main className="mx-auto w-full max-w-[1600px] min-w-0 space-y-6 px-0 pb-12 pt-1 sm:px-8 sm:pt-8 laptop:space-y-4 laptop:px-0 laptop:pt-1">
+    <main className="w-full min-w-0 space-y-6 px-0 pb-12 pt-1 sm:px-8 sm:pt-8 laptop:space-y-4 laptop:px-0 laptop:pt-1">
       <LoadingBar active={loading && !!data} />
       <header className="flex flex-col justify-between gap-5 xl:flex-row xl:items-end">
         <div>

@@ -16,7 +16,7 @@ export const metadata: Metadata = {
 };
 
 // viewport-fit=cover: o cabeçalho e a barra inferior do celular respeitam o notch e a barra de gestos (safe-area).
-export const viewport: Viewport = { width: "device-width", initialScale: 1, viewportFit: "cover" };
+export const viewport: Viewport = { width: "device-width", initialScale: 1, viewportFit: "cover", colorScheme: "light" };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (

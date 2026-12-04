@@ -219,7 +219,7 @@ export default function ManualPage() {
             <Sub id="abas" number="2.2" title="Abas, tema e menu lateral">
               <Bullets items={[
                 "Cada tela aberta vira uma aba no topo, como em um navegador. Assim dá para alternar entre o atendimento e um segmento sem perder o que estava fazendo.",
-                "O botão de tema no topo alterna entre o modo claro e o modo escuro.",
+                "O CRM usa sempre o tema claro, independente do tema do computador ou do navegador.",
                 "O menu lateral pode ser recolhido para ganhar espaço; passe o mouse sobre um ícone para ver o nome da tela.",
                 "No rodapé do menu fica o seu perfil, com as opções Meu Perfil e Sair.",
               ]} />

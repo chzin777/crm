@@ -1,34 +1,21 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 
+/**
+ * O CRM roda só no tema claro: ignora preferência escura do sistema/navegador e apaga escolha antiga de tema escuro.
+ * `isDark` fica sempre falso e `toggleTheme` não faz nada (mantidos para quem ainda os lê).
+ */
 export function useCrmTheme() {
-  const [isDark, setIsDark] = useState(false);
-
   useEffect(() => {
-    const stored = window.localStorage.getItem("crm-theme");
-    if (stored === "dark") {
-      setIsDark(true);
-      document.documentElement.classList.add("dark");
-    } else if (stored === "light") {
-      setIsDark(false);
-      document.documentElement.classList.remove("dark");
-    } else if (window.matchMedia("(prefers-color-scheme: dark)").matches) {
-      setIsDark(true);
-      document.documentElement.classList.add("dark");
+    document.documentElement.classList.remove("dark");
+    try {
+      window.localStorage.removeItem("crm-theme");
+    } catch {
+      // Armazenamento bloqueado: nada a limpar.
     }
   }, []);
 
-  const toggleTheme = () => {
-    const next = !isDark;
-    setIsDark(next);
-    if (next) {
-      document.documentElement.classList.add("dark");
-      window.localStorage.setItem("crm-theme", "dark");
-    } else {
-      document.documentElement.classList.remove("dark");
-      window.localStorage.setItem("crm-theme", "light");
-    }
-  };
+  const toggleTheme = () => {};
 
-  return { isDark, toggleTheme };
+  return { isDark: false as boolean, toggleTheme };
 }
