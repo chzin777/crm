@@ -694,18 +694,28 @@ export default function LiveSalesPage() {
     if (!lastYearKey) return;
     const [from, to, keyNetwork] = lastYearKey.split("|");
     const controller = new AbortController();
+    let retry: number | null = null;
     setLastYearError("");
-    fetch(`/api/vendas/ao-vivo?from=${from}&to=${to}${keyNetwork === "franquias" ? "&network=franquias" : ""}`, { cache: "no-store", signal: controller.signal })
-      .then(async (response) => {
-        const body = (await response.json().catch(() => ({}))) as { data?: LiveSnapshot; error?: string };
-        if (!response.ok || !body.data) throw new Error(body.error ?? "Comparativo indisponível.");
-        setLastYearData({ key: lastYearKey, orders: body.data.orders, returns: body.data.returns ?? [], stores: body.data.stores ?? [] });
-      })
-      .catch((cause) => {
-        if (!controller.signal.aborted) setLastYearError(cause instanceof Error ? cause.message : "Comparativo indisponível.");
-      });
-    return () => controller.abort();
-  }, [lastYearKey]);
+    // Falhou (banco fora do ar, serviço reiniciando no deploy): tenta de novo sozinho a cada 20 s, sem precisar recarregar.
+    const load = () =>
+      fetch(`/api/vendas/ao-vivo?from=${from}&to=${to}${keyNetwork === "franquias" ? "&network=franquias" : ""}`, { cache: "no-store", signal: controller.signal })
+        .then(async (response) => {
+          const body = (await response.json().catch(() => ({}))) as { data?: LiveSnapshot; error?: string };
+          if (!response.ok || !body.data) throw new Error(body.error ?? "Comparativo indisponível.");
+          setLastYearError("");
+          setLastYearData({ key: lastYearKey, orders: body.data.orders, returns: body.data.returns ?? [], stores: body.data.stores ?? [] });
+        })
+        .catch((cause) => {
+          if (controller.signal.aborted) return;
+          setLastYearError(`${cause instanceof Error ? cause.message : "Comparativo indisponível."} Tentando de novo...`);
+          retry = window.setTimeout(() => void load(), 20_000);
+        });
+    void load();
+    return () => {
+      controller.abort();
+      if (retry !== null) window.clearTimeout(retry);
+    };
+  }, [lastYearKey, reloadKey]);
 
   const choosePeriod = (next: PeriodPreset) => {
     if (next === period) return;
