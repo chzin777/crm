@@ -4,6 +4,7 @@ import { bulkCampaignId, getBulkJob } from "@/lib/bulk-dispatch";
 import { campaignMetrics } from "@/lib/campaign-metrics";
 import { BIRTHDAY_DISPATCH_PREFIX } from "@/lib/birthdays";
 import { listTemplates } from "@/lib/meta-whatsapp";
+import { resolveTemplateCategory } from "@/lib/meta-pricing-shared";
 import { forbidUnless } from "@/lib/api-auth";
 
 /** type=bulk&id=<lote> (envio em massa) ou type=campaign&id=<campanha>. */
@@ -28,22 +29,18 @@ export async function GET(request: Request) {
           ? await getBulkJob(id, user.id, true).then((found) => (found?.stageName.startsWith(BIRTHDAY_DISPATCH_PREFIX) ? found : null))
           : null);
       if (!job) return Response.json({ error: "Envio não encontrado." }, { status: 404 });
-      // Lotes antigos não guardam a categoria do modelo: consulta a Meta.
-      const category = job.template
-        ? job.template.category ?? (await listTemplates().catch(() => [])).find((item) => item.name === job.template?.name && item.language === job.template?.language)?.category ?? null
-        : null;
-      return Response.json({ data: await campaignMetrics(bulkCampaignId(job.id), category) });
+      // Lotes antigos não guardam a categoria do modelo: consulta a Meta (e presume marketing se o modelo sumiu).
+      const resolved = resolveTemplateCategory(job.template, job.template && !job.template.category ? await listTemplates().catch(() => []) : []);
+      return Response.json({ data: await campaignMetrics(bulkCampaignId(job.id), resolved.category, resolved.assumed) });
     }
     if (type === "campaign") {
       if (!access.modules.campanhas) return Response.json({ error: "Sem permissão para campanhas." }, { status: 403 });
       const row = await prisma.crmWorkspaceData.findUnique({ where: { key: "campaigns" }, select: { value: true } });
-      const campaigns = Array.isArray(row?.value) ? (row.value as unknown as { id: string; modelo?: { name: string; language: string } | null }[]) : [];
+      const campaigns = Array.isArray(row?.value) ? (row.value as unknown as { id: string; modelo?: { name: string; language: string; category?: string | null } | null }[]) : [];
       const campaign = campaigns.find((item) => item.id === id);
       if (!campaign) return Response.json({ error: "Campanha não encontrada." }, { status: 404 });
-      const category = campaign.modelo
-        ? (await listTemplates().catch(() => [])).find((item) => item.name === campaign.modelo?.name && item.language === campaign.modelo?.language)?.category ?? null
-        : null;
-      return Response.json({ data: await campaignMetrics(id, category) });
+      const resolved = resolveTemplateCategory(campaign.modelo, campaign.modelo ? await listTemplates().catch(() => []) : []);
+      return Response.json({ data: await campaignMetrics(id, resolved.category, resolved.assumed) });
     }
     return Response.json({ error: "Tipo inválido." }, { status: 400 });
   } catch (error) {

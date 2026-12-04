@@ -466,9 +466,22 @@ function getAccountId() {
 
 export async function listTemplates(): Promise<WhatsAppTemplate[]> {
   const accountId = getAccountId();
-  const data = await graph<{
+  type Page = {
     data: { id: string; name: string; status: string; category: string; previous_category?: string; language: string; rejected_reason?: string; library_template_name?: string; components?: TemplateComponent[] }[];
-  }>(`/${accountId}/message_templates?limit=100&fields=name,status,category,previous_category,language,components,rejected_reason,library_template_name`);
+    paging?: { cursors?: { after?: string }; next?: string };
+  };
+  // A Meta devolve no máximo 100 por página: segue o cursor (até 10 páginas) para não perder modelos — sem eles a
+  // categoria some e o Gasto das campanhas saía R$ 0,00.
+  const base = `/${accountId}/message_templates?limit=100&fields=name,status,category,previous_category,language,components,rejected_reason,library_template_name`;
+  const items: Page["data"] = [];
+  let after: string | undefined;
+  for (let page = 0; page < 10; page += 1) {
+    const result: Page = await graph<Page>(after ? `${base}&after=${encodeURIComponent(after)}` : base);
+    items.push(...result.data);
+    after = result.paging?.next ? result.paging.cursors?.after : undefined;
+    if (!after) break;
+  }
+  const data = { data: items };
   // Amostras da Meta (hello_world, sample_*, biblioteca) nunca chegam às telas: só os modelos da empresa.
   return data.data.filter((item) => !isMetaSampleTemplate(item) && !["DELETED", "PENDING_DELETION"].includes(item.status)).map((item) => ({
     id: item.id,

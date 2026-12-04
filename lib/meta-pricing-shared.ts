@@ -33,3 +33,30 @@ export const usdPrice = (pricing: MetaPricingView, category: PricingCategory) =>
 
 /** Número digitado com vírgula ou ponto; inválido vira NaN. */
 export const parseDecimal = (value: string) => Number(value.replace(/\s/g, "").replace(",", "."));
+
+const BILLED_CATEGORIES = new Set(["MARKETING", "UTILITY", "AUTHENTICATION"]);
+
+/**
+ * Categoria cobrada de um envio por modelo (define o preço do Gasto em /campanhas):
+ * 1) a gravada no próprio envio; 2) a do modelo na Meta (nome + idioma, depois só o nome);
+ * 3) envio com modelo cuja categoria não se acha mais (modelo excluído ou fora da lista): presume MARKETING,
+ *    a categoria dos disparos de campanha, com `assumed` para a tela avisar que é estimativa.
+ * Sem modelo (mensagem livre na janela de 24 h) não há cobrança: categoria null.
+ */
+export function resolveTemplateCategory(
+  template: { name?: string | null; language?: string | null; category?: string | null } | null | undefined,
+  templates: { name: string; language: string; category?: string | null }[],
+): { category: string | null; assumed: boolean } {
+  if (!template?.name) return { category: null, assumed: false };
+  const valid = (value: string | null | undefined) => {
+    const normalized = (value ?? "").toUpperCase();
+    return BILLED_CATEGORIES.has(normalized) ? normalized : null;
+  };
+  const stored = valid(template.category);
+  if (stored) return { category: stored, assumed: false };
+  const exact = templates.find((item) => item.name === template.name && item.language === template.language);
+  const byName = exact ?? templates.find((item) => item.name === template.name);
+  const found = valid(byName?.category);
+  if (found) return { category: found, assumed: false };
+  return { category: "MARKETING", assumed: true };
+}

@@ -91,7 +91,7 @@ function CampaignsOverview() {
           <article className="rounded-xl bg-[#C4D600]/15 p-3 dark:bg-[#C4D600]/10">
             <p className="flex items-center gap-1.5 text-[11px] font-semibold text-[#051647] dark:text-[#C4D600]"><TrendingUp className="h-3.5 w-3.5" />ROI</p>
             <p className="mt-1.5 text-xl font-bold tabular-nums text-[#051647] dark:text-white">
-              {data.roi === null ? "—" : `${(data.roi * 100).toLocaleString("pt-BR", { maximumFractionDigits: 0 })}%`}
+              {`${((data.roi ?? 0) * 100).toLocaleString("pt-BR", { maximumFractionDigits: 0 })}%`}
             </p>
             <p className="mt-1 text-[10px] text-slate-500 dark:text-slate-400">Custo Meta {data.cost.toLocaleString("pt-BR", { style: "currency", currency: "BRL" })}</p>
           </article>

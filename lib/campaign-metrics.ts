@@ -37,6 +37,8 @@ export type ConvertedSale = {
 
 export type CampaignMetrics = {
   category: string | null;
+  /** Categoria presumida (modelo não encontrado na Meta): o Gasto é estimativa pela tarifa de marketing. */
+  categoryAssumed: boolean;
   unitPrice: number;
   windowDays: number;
   cost: { estimated: number; real: number };
@@ -84,7 +86,7 @@ async function attributionWindowOf(campaignId: string): Promise<number | null> {
   return Number.isFinite(days) && days >= 1 ? Math.min(90, Math.round(days)) : null;
 }
 
-export async function campaignMetrics(campaignId: string, category: string | null): Promise<CampaignMetrics> {
+export async function campaignMetrics(campaignId: string, category: string | null, categoryAssumed = false): Promise<CampaignMetrics> {
   const [pricing, messages, stores, followUps, campaignWindow] = await Promise.all([
     getMetaPricing(),
     prisma.campaignMessage.findMany({
@@ -240,6 +242,7 @@ export async function campaignMetrics(campaignId: string, category: string | nul
   const financials = campaignFinancials({ revenue, cost: realCost, buyers: converted.size, recipients: recipients.size, orders: convertedSales.length });
   return {
     category,
+    categoryAssumed: categoryAssumed && unitPrice > 0,
     unitPrice,
     windowDays,
     cost: { estimated: Math.round(messages.length * unitPrice * 100) / 100, real: realCost },

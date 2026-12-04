@@ -151,7 +151,17 @@ export function CampaignMetricsPanel({ type, id }: { type: "bulk" | "campaign"; 
   ];
   const max = Math.max(1, funnel.dispatched);
   const categoryLabel = metrics.category === "MARKETING" ? "marketing" : metrics.category === "UTILITY" ? "utilidade" : metrics.category ? metrics.category.toLowerCase() : null;
-  const roiPositive = metrics.roi !== null && metrics.roi >= 0;
+  // Sem gasto (ou sem retorno calculável) o retorno aparece como 0%, nunca como traço.
+  const roi = metrics.roi ?? 0;
+  const roiPositive = roi >= 0;
+  const costHint = metrics.unitPrice <= 0
+    ? "mensagem livre na janela de 24 h: a Meta não cobra"
+    : metrics.categoryAssumed
+      ? `tarifa de marketing presumida (modelo não achado na Meta) · ${brl(metrics.cost.estimated)} estimado`
+      : `custo Meta das mensagens entregues · ${brl(metrics.cost.estimated)} estimado`;
+  const roiHint = metrics.roas === null
+    ? metrics.cost.real > 0 ? "(vendido − gasto) ÷ gasto" : "sem custo na Meta neste envio"
+    : `(vendido − gasto) ÷ gasto · ROAS ${metrics.roas.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}x`;
   const openSales = () => { setVisibleSales(SALES_PAGE); setShowSales(true); };
   // Um cliente pode fazer mais de um pedido na janela: sempre mostrar os dois números juntos.
   const clientsAndOrders = `${funnel.converted.toLocaleString("pt-BR")} cliente${funnel.converted === 1 ? "" : "s"} (${metrics.orders.toLocaleString("pt-BR")} pedido${metrics.orders === 1 ? "" : "s"})`;
@@ -171,15 +181,15 @@ export function CampaignMetricsPanel({ type, id }: { type: "bulk" | "campaign"; 
   return (
     <div className="space-y-4">
       <section aria-label="Resultado financeiro" className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-        <KpiCard icon={Wallet} label="Gasto (R$)" value={brl(metrics.cost.real)} hint={`custo Meta das mensagens entregues · ${brl(metrics.cost.estimated)} estimado`} />
+        <KpiCard icon={Wallet} label="Gasto (R$)" value={brl(metrics.cost.real)} hint={costHint} />
         <KpiCard icon={CircleDollarSign} label="Vendido (R$)" value={brl(metrics.revenue)} hint={`${clientsAndOrders} no ERP · ver detalhes`} accent onClick={openSales} />
         <KpiCard
           icon={roiPositive ? TrendingUp : TrendingDown}
           label="Retorno financeiro (%)"
-          value={metrics.roi === null ? "—" : `${metrics.roi >= 0 ? "+" : ""}${pct(metrics.roi)}`}
-          hint={metrics.roas === null ? "sem gasto na Meta: retorno não se aplica" : `(vendido − gasto) ÷ gasto · ROAS ${metrics.roas.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}x`}
+          value={`${roi > 0 ? "+" : ""}${pct(roi)}`}
+          hint={roiHint}
         >
-          {metrics.roi !== null && (
+          {metrics.roi !== null && metrics.roi !== 0 && (
             <span className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold ${roiPositive ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-900/25 dark:text-emerald-300" : "bg-[#F7915E]/15 text-[#9a3d12] dark:text-[#F7915E]"}`}>
               {roiPositive ? "Lucro" : "Prejuízo"}
             </span>
@@ -193,7 +203,7 @@ export function CampaignMetricsPanel({ type, id }: { type: "bulk" | "campaign"; 
       </div>
 
       <p className="rounded-xl bg-slate-50 px-3 py-2 text-[11px] text-slate-500 dark:bg-slate-800/40 dark:text-slate-400">
-        {categoryLabel ? `Modelo de ${categoryLabel}: ${brl(metrics.unitPrice)}/msg` : "Mensagem livre: sem cobrança"} · vendas até {metrics.windowDays} dia(s) após o envio · ERP até {dateBr(metrics.lastSaleDate ?? "")}
+        {categoryLabel ? `Modelo de ${categoryLabel}${metrics.categoryAssumed ? " (presumido)" : ""}: ${brl(metrics.unitPrice)}/msg` : "Mensagem livre: sem cobrança"} · vendas até {metrics.windowDays} dia(s) após o envio · ERP até {dateBr(metrics.lastSaleDate ?? "")}
         {metrics.followUp && metrics.followUp.sent + metrics.followUp.failed > 0 && (
           <> · follow-up: {metrics.followUp.sent.toLocaleString("pt-BR")} enviado(s), {metrics.followUp.replied.toLocaleString("pt-BR")} resposta(s){metrics.followUp.failed > 0 ? `, ${metrics.followUp.failed.toLocaleString("pt-BR")} falha(s)` : ""}</>
         )}

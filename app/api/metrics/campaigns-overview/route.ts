@@ -5,6 +5,7 @@ import { bulkCampaignId, listBulkJobs } from "@/lib/bulk-dispatch";
 import { campaignMetrics, type ConvertedSale } from "@/lib/campaign-metrics";
 import { aggregateCampaigns } from "@/lib/campaign-attribution";
 import { listTemplates } from "@/lib/meta-whatsapp";
+import { resolveTemplateCategory } from "@/lib/meta-pricing-shared";
 import { isBirthdayDispatch } from "@/lib/birthdays";
 import { campaignLeaders, type CampaignLeader, type CampaignPerformance } from "@/lib/campaign-leaders";
 
@@ -45,15 +46,16 @@ async function loadOverview(): Promise<CampaignsOverview> {
     ...campaigns.map((campaign) => [campaign.id, campaign.modelo] as const),
     ...bulkJobs.map((job) => [bulkCampaignId(job.id), job.template] as const),
   ]);
-  const categoryOf = (template: Template) =>
-    template ? template.category ?? templates.find((item) => item.name === template.name && item.language === template.language)?.category ?? null : null;
+  // Mesma regra do detalhe (/api/metrics/campaign): gravada no envio > modelo na Meta > marketing presumido.
+  const categoryOf = (template: Template) => resolveTemplateCategory(template, templates);
 
   const total: CampaignsOverview = { campaigns: 0, funnel: { dispatched: 0, delivered: 0, read: 0, replied: 0, converted: 0 }, revenue: 0, orders: 0, cost: 0, roi: null, windowDays: 0, leaders: [], ranking };
   // Mesma fonte do detalhe de cada campanha (campaignMetrics, com last-touch): cada pedido pertence a um só disparo,
   // então o total é a soma exata das campanhas; clientes que compraram via dois disparos contam uma vez.
   const attributed: ConvertedSale[][] = [];
   for (const { campaignId } of ids) {
-    const metrics = await campaignMetrics(campaignId, categoryOf(templateOf.get(campaignId)));
+    const resolved = categoryOf(templateOf.get(campaignId));
+    const metrics = await campaignMetrics(campaignId, resolved.category, resolved.assumed);
     if (metrics.funnel.dispatched === 0) continue;
     total.campaigns += 1;
     total.funnel.dispatched += metrics.funnel.dispatched;
@@ -86,7 +88,7 @@ export async function GET() {
   const guard = await requireModule("campanhas");
   if (guard.response) return guard.response;
   try {
-    const data = await cachedStale("campaigns:overview:v2", 120, 3600, loadOverview);
+    const data = await cachedStale("campaigns:overview:v3", 120, 3600, loadOverview);
     return Response.json({ data });
   } catch (error) {
     console.error("[metrics/campaigns-overview] falha ao calcular:", error);
