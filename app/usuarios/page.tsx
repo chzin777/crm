@@ -9,6 +9,7 @@ import { usePermissions } from "@/hooks/usePermissions";
 import { useToast } from "@/components/ToastProvider";
 import { PresenceDot } from "@/components/PresenceSelector";
 import { StoreLinkSelect } from "@/components/StoreLinkSelect";
+import { Pagination } from "@/components/dashboard/DashboardKit";
 import { PRESENCE_LABELS, type PresenceStatus } from "@/lib/chat/presence-status";
 
 interface RoleOption {
@@ -197,7 +198,9 @@ export default function UsuariosPage() {
   );
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
-  const paged = filtered.slice((page - 1) * pageSize, page * pageSize);
+  // Página fora do intervalo (busca ou exclusão reduziram a lista) cai na última válida.
+  const currentPage = Math.min(page, totalPages);
+  const paged = filtered.slice((currentPage - 1) * pageSize, currentPage * pageSize);
 
   return (
     <div>
@@ -223,7 +226,7 @@ export default function UsuariosPage() {
                 type="text"
                 placeholder="Buscar usuário..."
                 value={search}
-                onChange={(e) => setSearch(e.target.value)}
+                onChange={(e) => { setSearch(e.target.value); setPage(1); }}
                 className="h-10 w-full rounded-lg border border-slate-200 bg-white pl-10 pr-3 text-sm outline-none focus:border-[#002187] dark:border-slate-700 dark:bg-[#051647] dark:text-white"
               />
             </div>
@@ -253,7 +256,7 @@ export default function UsuariosPage() {
                     <th className="px-4 py-2.5 xl:px-6 xl:py-3 cursor-pointer hover:text-[#002187] dark:hover:text-[#C4D600]" onClick={() => handleSort("email")}>
                       <div className="flex items-center gap-1">E-mail <SortIndicator field="email" /></div>
                     </th>
-                    <th className="px-4 py-2.5 xl:px-6 xl:py-3">Cargo</th>
+                    <th className="whitespace-nowrap px-4 py-2.5 xl:px-6 xl:py-3">Cargo</th>
                     <th className="px-4 py-2.5 xl:px-6 xl:py-3">Status</th>
                   </tr>
                 </thead>
@@ -269,18 +272,15 @@ export default function UsuariosPage() {
                           <PresenceDot status={user.presence ?? "OFFLINE"} />
                           <span className="min-w-0 break-words">{user.name}</span>
                         </span>
-                        {(user.stores ?? []).length > 0 && (
-                          <span className="mt-0.5 block pl-[18px] text-[11px] font-normal text-slate-500 dark:text-slate-400">Loja {(user.stores ?? []).join(", ")}</span>
-                        )}
                         {user.seller && (
                           <span className="mt-0.5 block pl-[18px] text-[11px] font-normal text-slate-500 dark:text-slate-400">Vendedor VMSet: {user.seller}</span>
                         )}
                       </td>
                       <td className="px-4 py-2 xl:px-6 xl:py-4 text-slate-500 dark:text-slate-400">{user.email}</td>
-                      <td className="px-4 py-2 xl:px-6 xl:py-4">
-                        <span className="inline-flex items-center gap-1 rounded-full bg-[#051647]/10 px-2.5 py-0.5 text-xs font-medium text-[#051647] dark:bg-[#C4D600]/20 dark:text-[#C4D600]">
-                          <Shield className="h-3 w-3" />
-                          {getRoleName(user.roleId)}
+                      <td className="whitespace-nowrap px-4 py-2 xl:px-6 xl:py-4">
+                        <span title={getRoleName(user.roleId)} className="inline-flex max-w-[220px] items-center gap-1 whitespace-nowrap rounded-full bg-[#051647]/10 px-2.5 py-0.5 text-xs font-medium text-[#051647] dark:bg-[#C4D600]/20 dark:text-[#C4D600]">
+                          <Shield className="h-3 w-3 shrink-0" />
+                          <span className="min-w-0 truncate">{getRoleName(user.roleId)}</span>
                         </span>
                       </td>
                       <td className="px-4 py-2 xl:px-6 xl:py-4">
@@ -296,15 +296,17 @@ export default function UsuariosPage() {
               </table>
             )}
           </div>
-          {totalPages > 1 && (
-            <div className="mt-4 flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
-              <span>Mostrando {(page - 1) * pageSize + 1}-{Math.min(page * pageSize, filtered.length)} de {filtered.length}</span>
-              <div className="flex gap-1">
-                <button disabled={page <= 1} onClick={() => setPage((p) => p - 1)} className="rounded px-2 py-1 hover:bg-slate-100 disabled:opacity-40 dark:hover:bg-white/10">Anterior</button>
-                <span className="px-2 py-1">Página {page} de {totalPages}</span>
-                <button disabled={page >= totalPages} onClick={() => setPage((p) => p + 1)} className="rounded px-2 py-1 hover:bg-slate-100 disabled:opacity-40 dark:hover:bg-white/10">Próxima</button>
-              </div>
-            </div>
+          {!isLoading && filtered.length > 0 && (
+            <Pagination
+              page={currentPage - 1}
+              pageSize={pageSize}
+              total={filtered.length}
+              noun={filtered.length === 1 ? "usuário" : "usuários"}
+              onChange={(next) => setPage(next + 1)}
+              pageSizes={[10, 15, 25, 50]}
+              onPageSizeChange={(size) => { setPageSize(size); setPage(1); }}
+              className="mt-4"
+            />
           )}
         </div>
       </main>
