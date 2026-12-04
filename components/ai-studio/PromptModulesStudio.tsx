@@ -274,8 +274,8 @@ export function PromptModulesStudio() {
                         <span className={`absolute top-0.5 h-4 w-4 rounded-full bg-white shadow transition ${module.isActive ? "left-[18px]" : "left-0.5"}`} />
                       </button>
                       <span className="flex">
-                        <button type="button" aria-label="Subir prioridade" disabled={index === 0} onClick={() => void move(module.id, -1)} className="cursor-pointer rounded p-0.5 text-slate-400 hover:text-slate-700 disabled:opacity-30 dark:hover:text-white"><ArrowUp className="h-3.5 w-3.5" /></button>
-                        <button type="button" aria-label="Descer prioridade" disabled={index === modules.length - 1} onClick={() => void move(module.id, 1)} className="cursor-pointer rounded p-0.5 text-slate-400 hover:text-slate-700 disabled:opacity-30 dark:hover:text-white"><ArrowDown className="h-3.5 w-3.5" /></button>
+                        <button type="button" aria-label="Subir prioridade" disabled={index === 0} onClick={() => void move(module.id, -1)} className="grid h-8 w-8 cursor-pointer place-items-center rounded sm:h-auto sm:w-auto sm:p-0.5 text-slate-400 hover:text-slate-700 disabled:opacity-30 dark:hover:text-white"><ArrowUp className="h-3.5 w-3.5" /></button>
+                        <button type="button" aria-label="Descer prioridade" disabled={index === modules.length - 1} onClick={() => void move(module.id, 1)} className="grid h-8 w-8 cursor-pointer place-items-center rounded sm:h-auto sm:w-auto sm:p-0.5 text-slate-400 hover:text-slate-700 disabled:opacity-30 dark:hover:text-white"><ArrowDown className="h-3.5 w-3.5" /></button>
                       </span>
                     </div>
                   </div>

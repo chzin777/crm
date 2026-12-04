@@ -61,7 +61,8 @@ export function Bullets({ items }: { items: ReactNode[] }) {
 export function Table({ head, rows }: { head: string[]; rows: ReactNode[][] }) {
   return (
     <div className="-mx-1 overflow-x-auto px-1">
-      <table className="w-full min-w-[480px] text-left text-sm">
+      {/* Celular: o texto quebra dentro da célula (sem largura mínima), para não cortar a descrição na borda. */}
+      <table className="w-full text-left text-sm sm:min-w-[480px] [&_td]:break-words [&_td:first-child]:w-[34%] sm:[&_td:first-child]:w-auto">
         <thead>
           <tr className="border-b border-slate-200 dark:border-slate-700">
             {head.map((cell) => <th key={cell} className="py-2.5 pr-4 text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">{cell}</th>)}

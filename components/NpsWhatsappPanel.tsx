@@ -148,7 +148,7 @@ function AnswerContext({ item, showSegment }: { item: Answer; showSegment: boole
         <span className="inline-flex min-w-0 items-center gap-1 break-words text-slate-500 dark:text-slate-400">{item.attendant?.isAi && <Bot aria-label="Inteligência artificial" className="h-3 w-3 shrink-0" />}{[item.store, person].filter(Boolean).join(" · ")}</span>
       )}
       {item.conversationId && (
-        <Link href={`/chat?c=${item.conversationId}`} className="inline-flex cursor-pointer items-center gap-0.5 font-semibold text-[#002187] hover:underline dark:text-[#C4D600]">Ver conversa<ArrowUpRight className="h-3 w-3" /></Link>
+        <Link href={`/chat?c=${item.conversationId}`} className="inline-flex min-h-8 cursor-pointer items-center gap-0.5 font-semibold text-[#002187] hover:underline sm:min-h-0 dark:text-[#C4D600]">Ver conversa<ArrowUpRight className="h-3 w-3" /></Link>
       )}
     </div>
   );

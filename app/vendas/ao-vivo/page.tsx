@@ -301,9 +301,10 @@ function SaleCard({ order, now, today, arrivedAt, onOpen }: { order: LiveOrder; 
       <button type="button" onClick={onOpen} className={`group relative flex w-full min-w-0 cursor-pointer items-stretch gap-3 rounded-2xl border bg-white p-3.5 text-left shadow-sm transition-all duration-500 hover:-translate-y-0.5 hover:shadow-md active:scale-[0.99] dark:bg-white/[0.03] ${isNew ? "border-[#C4D600] ring-2 ring-[#C4D600]/40" : "border-slate-200/80 hover:border-slate-300 dark:border-white/[0.07]"}`}>
         <span className={`w-1 shrink-0 rounded-full ${order.fromCrm ? "bg-[#C4D600]" : "bg-[#002187]/20 dark:bg-white/10"}`} aria-hidden />
         <span className="min-w-0 flex-1">
-          <span className="flex items-start justify-between gap-2">
-            <span className="flex min-w-0 flex-wrap items-center gap-2">
-              <span className="text-xl font-bold tabular-nums tracking-tight text-[#051647] dark:text-white">{formatMoney(order.amount)}</span>
+          {/* Valor nunca encolhe: com data longa ("03/11 · 11:44 · nota hoje 17:40") a hora desce de linha em vez de sobrepor. */}
+          <span className="flex flex-wrap items-start justify-between gap-x-2 gap-y-0.5">
+            <span className="flex shrink-0 flex-wrap items-center gap-2">
+              <span className="whitespace-nowrap text-xl font-bold tabular-nums tracking-tight text-[#051647] dark:text-white">{formatMoney(order.amount)}</span>
               {isNew && <span className="inline-flex items-center gap-1 rounded-full bg-[#C4D600] px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-[#051647] shadow animate-pulse"><Zap className="h-3 w-3" />Nova venda</span>}
             </span>
             <span className="shrink-0 pt-1 text-[11px] tabular-nums text-slate-500 dark:text-slate-400">{saleWhen(order, now, today)}</span>

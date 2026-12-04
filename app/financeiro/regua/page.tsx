@@ -557,7 +557,8 @@ function ReguaFlow({ timeline, stages, savedStages, templates, templatesLoaded, 
               </div>
               <article className={`mb-4 min-w-0 rounded-2xl border p-4 transition-colors ${open ? "border-[#002187] ring-1 ring-[#002187]/20 dark:border-[#C4D600] dark:ring-[#C4D600]/20" : "border-slate-200 dark:border-slate-700"}`}>
                 <div className="flex min-w-0 flex-wrap items-start justify-between gap-x-3 gap-y-2">
-                  <div className="min-w-0 flex-1">
+                  {/* basis-48: no celular o texto fica com a largura do cartão e o interruptor/editar descem de linha. */}
+                  <div className="min-w-0 flex-1 basis-48">
                     <h3 className="flex min-w-0 flex-wrap items-center gap-2 text-sm font-bold text-slate-900 dark:text-white">
                       <span className="min-w-0 break-words">{stage.name || `${stage.callNumber}ª Chamada`}</span>
                       <span className="rounded-full bg-[#002187]/10 px-2 py-0.5 text-[10px] font-bold tabular-nums text-[#002187] dark:bg-[#C4D600]/15 dark:text-[#C4D600]">{dayLabel(mark.day)}</span>
