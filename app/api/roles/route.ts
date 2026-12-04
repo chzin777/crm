@@ -105,9 +105,11 @@ export async function DELETE(request: NextRequest) {
       return NextResponse.json({ error: "ID do cargo é obrigatório." }, { status: 400 });
     }
 
-    const role = await prisma.role.findUnique({ where: { id } });
-    if (role?.isSystem) {
-      return NextResponse.json({ error: "Cargos de sistema não podem ser excluídos." }, { status: 403 });
+    // Qualquer cargo pode ser excluído, inclusive os de sistema: o acesso de administrador vem de User.role ("admin"),
+    // e os usuários do cargo ficam sem cargo (roleId nulo) até receberem outro em /usuarios.
+    const role = await prisma.role.findUnique({ where: { id }, select: { id: true } });
+    if (!role) {
+      return NextResponse.json({ error: "Cargo não encontrado." }, { status: 404 });
     }
 
     await prisma.role.delete({ where: { id } });

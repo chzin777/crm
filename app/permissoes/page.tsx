@@ -446,6 +446,15 @@ export default function PermissoesPage() {
               >
                 <Pencil className="h-3.5 w-3.5" />
               </button>
+              <button
+                type="button"
+                onClick={() => setDeletingRole(role)}
+                aria-label={`Excluir o cargo ${role.name}`}
+                title="Excluir cargo"
+                className="absolute bottom-2 right-2 grid h-8 w-8 cursor-pointer place-items-center rounded-lg text-slate-400 transition-colors hover:bg-red-50 hover:text-red-600"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+              </button>
               </div>
             );
           })}
@@ -483,15 +492,13 @@ export default function PermissoesPage() {
               >
                 <Pencil className="h-3.5 w-3.5" /> Editar cargo
               </button>
-              {!selectedRole.isSystem && (
-                <button
+              <button
                   type="button"
                   onClick={() => setDeletingRole(selectedRole)}
                   className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-red-200 px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-50 dark:border-red-900/60 dark:text-red-300 dark:hover:bg-red-950/30"
                 >
                   <Trash2 className="h-3.5 w-3.5" /> Excluir
                 </button>
-              )}
               <span aria-hidden="true" className="mx-1 hidden h-5 w-px bg-slate-200 sm:block dark:bg-slate-700" />
               <button
                 type="button"
@@ -603,7 +610,7 @@ export default function PermissoesPage() {
                 className={`h-10 w-full rounded-lg border bg-white px-3 text-sm text-slate-900 outline-none transition-colors focus:border-[#002187] dark:bg-slate-800 dark:text-white dark:focus:border-[#C4D600] ${editError ? "border-red-400 dark:border-red-500" : "border-slate-200 dark:border-slate-700"}`}
               />
               <p id="edit-role-name-help" role={editError ? "alert" : undefined} className={`mt-1.5 break-words text-[11px] ${editError ? "font-medium text-red-600 dark:text-red-400" : "text-slate-500 dark:text-slate-400"}`}>
-                {editError || (editNameProblem && editName.trim() ? editNameProblem : editingRole.isSystem ? "Cargo padrão do sistema: o nome pode mudar; a exclusão continua bloqueada." : `${editName.trim().length}/60 caracteres`)}
+                {editError || (editNameProblem && editName.trim() ? editNameProblem : editingRole.isSystem ? "Cargo padrão do sistema: o nome pode mudar e o cargo pode ser excluído." : `${editName.trim().length}/60 caracteres`)}
               </p>
             </div>
             <div>
@@ -630,7 +637,11 @@ export default function PermissoesPage() {
       {deletingRole && (
         <ConfirmDialog
           title={`Excluir o cargo "${deletingRole.name}"?`}
-          description={deletingRole._count?.users ? `${deletingRole._count.users} usuário(s) deste cargo ficarão sem cargo e perderão o acesso às telas até receberem outro.` : "Nenhum usuário usa este cargo. Esta ação não pode ser desfeita."}
+          description={[
+            deletingRole.isSystem ? "Este é um cargo padrão do sistema." : "",
+            deletingRole._count?.users ? `${deletingRole._count.users} usuário(s) deste cargo ficarão sem cargo e perderão o acesso às telas até receberem outro em Usuários.` : "Nenhum usuário usa este cargo.",
+            "Esta ação não pode ser desfeita.",
+          ].filter(Boolean).join(" ")}
           confirmLabel="Excluir cargo"
           variant="destructive"
           onConfirm={deleteRole}
