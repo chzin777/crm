@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { Clock, Hourglass, Inbox, MessageSquare } from "lucide-react";
 import { LoadingSpinner } from "@/components/LoadingSpinner";
 import { elapsedLabel, initials } from "@/lib/chat/format";
-import { formatPhone } from "@/lib/chat/phone";
+import { usePhoneDisplay } from "@/hooks/usePhoneDisplay";
 import { usePulse } from "@/lib/chat/use-pulse";
 
 type Waiting = {
@@ -25,6 +25,7 @@ const minutesSince = (value: string, now: number) => Math.max(0, Math.floor((now
 export function QueueWaitingList({ queueId, act }: { queueId: string; act: (url: string, method: string, body?: unknown, success?: string) => Promise<boolean> }) {
   const router = useRouter();
   const tick = usePulse();
+  const phoneDisplay = usePhoneDisplay();
   const [loaded, setLoaded] = useState<{ queueId: string; items: Waiting[] } | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const [taking, setTaking] = useState<string | null>(null);
@@ -82,7 +83,7 @@ export function QueueWaitingList({ queueId, act }: { queueId: string; act: (url:
                 )}
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-semibold text-slate-900 dark:text-white">{item.name}</p>
-                  <p className="truncate text-xs text-slate-500 dark:text-slate-400">{formatPhone(item.phone)}</p>
+                  <p className="truncate text-xs text-slate-500 dark:text-slate-400">{phoneDisplay.show(item.phone)}</p>
                   {item.lastMessage && <p className="mt-0.5 flex items-center gap-1 truncate text-xs text-slate-600 dark:text-slate-300"><MessageSquare className="h-3 w-3 shrink-0" /><span className="truncate">{item.lastMessage}</span></p>}
                 </div>
                 <div className="flex shrink-0 flex-col items-end gap-1">

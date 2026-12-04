@@ -29,7 +29,7 @@ import type { TemplateChoice } from "@/components/chat/TemplatePicker";
 import { TransferDialog } from "@/components/chat/TransferDialog";
 import { alertsEnabled, disableAlerts, enableAlerts } from "@/lib/chat/alerts";
 import { displayName, initials, relativeTime, waitingLabel } from "@/lib/chat/format";
-import { formatPhone } from "@/lib/chat/phone";
+import { usePhoneDisplay } from "@/hooks/usePhoneDisplay";
 import { STATUS_LABELS, type ChatCounts, type ChatMessageItem, type ChatTab, type ConversationDetail, type ConversationItem, type ScheduledMessageItem } from "@/lib/chat/types";
 import { usePulse } from "@/lib/chat/use-pulse";
 
@@ -74,6 +74,7 @@ function ChatWorkspace() {
   const [capabilities, setCapabilities] = useState<Record<string, boolean>>({});
   const [agentName, setAgentName] = useState("");
   const [isAdmin, setIsAdmin] = useState(false);
+  const phoneDisplay = usePhoneDisplay();
   const [deleteTarget, setDeleteTarget] = useState<{ id: string; name: string; campaign: string | null } | null>(null);
   // Conversas excluídas aguardando o prazo do Desfazer: ocultas da lista mesmo se o recarregamento as trouxer.
   const [hiddenIds, setHiddenIds] = useState<Set<string>>(() => new Set());
@@ -571,7 +572,7 @@ function ChatWorkspace() {
   const waiting = open?.status === "waiting" ? waitingLabel(open.waitingSince).text : "";
   const lastContact = open?.lastMessageAt ? `último contato: ${relativeTime(open.lastMessageAt).toLowerCase()}` : "";
   const headerInfo = open
-    ? [formatPhone(open.phone), STATUS_LABELS[open.status], open.assignee?.name, open.queue?.name, waiting ? `esperando há ${waiting}` : lastContact].filter(Boolean).join(" · ")
+    ? [phoneDisplay.show(open.phone), STATUS_LABELS[open.status], open.assignee?.name, open.queue?.name, waiting ? `esperando há ${waiting}` : lastContact].filter(Boolean).join(" · ")
     : "";
   /** Gerente marca o atendimento como exemplo (anonimizado) para a IA conduzir conversas parecidas. */
   const saveGoldConversation = async (conversationId: string) => {
@@ -697,7 +698,7 @@ function ChatWorkspace() {
                 </div>
                 <div className="min-w-0 flex-1">
                   <div className="flex min-w-0 items-center gap-2">
-                    <h3 title={open.name} className="truncate text-sm font-semibold text-slate-900 dark:text-white">{displayName(open.name)}</h3>
+                    <h3 title={phoneDisplay.name(open.name)} className="truncate text-sm font-semibold text-slate-900 dark:text-white">{displayName(phoneDisplay.name(open.name))}</h3>
                     <ChatTierBadge tier={open.tier ?? null} />
                     <ReferralBadge key={`${open.contactId}-ref`} contactId={open.contactId} />
                     <PriorityPill key={`${open.id}-priority`} priority={open.priority} onChange={canWrite && !open.closedAt ? (value) => void updateConversation({ priority: value }) : undefined} />

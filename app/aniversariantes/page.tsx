@@ -11,6 +11,7 @@ import { BirthdayDispatchHistory } from "@/components/birthdays/BirthdayDispatch
 import { LoadingSpinner } from "@/components/LoadingSpinner";
 import { formatBrazilianPhone } from "@/components/contacts/ContactDetailModal";
 import { useToast } from "@/components/ToastProvider";
+import { usePhoneDisplay } from "@/hooks/usePhoneDisplay";
 import { BIRTHDAY_PERIOD_MAX_DAYS, BIRTHDAY_RANGE_LABEL, BIRTHDAY_STATUS_LABEL, birthdayDispatchName, birthdayPeriodLabel, parseBirthdayPeriod, type BirthdayKpi, type BirthdayRange, type BirthdayStatus, type BirthdayStatusFilter } from "@/lib/birthdays";
 
 type Row = { id: string; nome: string; telefone: string; aniversario: string; idade: number | null; loja: string; status: BirthdayStatus; enviadoEm: string | null };
@@ -57,6 +58,7 @@ const dateInput = "h-10 w-full min-w-0 cursor-pointer rounded-xl border border-s
 /** /aniversariantes: abas Aniversariantes (KPIs, filtros de data/período, lista e envio em stepper) e Disparos (histórico). */
 export default function BirthdaysPage() {
   const toast = useToast();
+  const phoneDisplay = usePhoneDisplay();
   const [tab, setTab] = useState<Tab>("aniversariantes");
   const [historyKey, setHistoryKey] = useState(0);
   const [periodMode, setPeriodMode] = useState<PeriodMode>("data");
@@ -318,7 +320,7 @@ export default function BirthdaysPage() {
                   <input type="checkbox" className={`${checkbox} mt-1`} checked={selected.has(row.id)} disabled={row.status !== "apto"} onChange={() => toggle(row)} aria-label={`Selecionar ${row.nome}`} />
                   <div className="min-w-0 flex-1">
                     <p className="break-words text-sm font-semibold text-slate-900 dark:text-white">{row.nome}</p>
-                    <p className="mt-0.5 text-xs tabular-nums text-slate-500 dark:text-slate-400">{row.telefone ? formatBrazilianPhone(row.telefone) : "Sem telefone"}</p>
+                    <p className="mt-0.5 text-xs tabular-nums text-slate-500 dark:text-slate-400">{row.telefone ? phoneDisplay.show(row.telefone, formatBrazilianPhone) : "Sem telefone"}</p>
                     <p className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400">
                       <span className="inline-flex items-center gap-1 font-semibold text-[#051647] dark:text-white"><Cake className="h-3 w-3 text-[#F7915E]" />{row.aniversario}{row.idade !== null ? ` · ${row.idade} anos` : ""}</span>
                       {row.loja && <span>· {row.loja}</span>}
@@ -345,7 +347,7 @@ export default function BirthdaysPage() {
                       <td className="px-4 py-2.5"><input type="checkbox" className={checkbox} checked={selected.has(row.id)} disabled={row.status !== "apto"} onChange={() => toggle(row)} aria-label={`Selecionar ${row.nome}`} /></td>
                       <td className="px-2 py-2.5">
                         <p className="max-w-[320px] truncate text-xs font-semibold text-slate-900 dark:text-white" title={row.nome}>{row.nome}</p>
-                        <p className="text-[11px] tabular-nums text-slate-500 dark:text-slate-400">{row.telefone ? formatBrazilianPhone(row.telefone) : "Sem telefone"}</p>
+                        <p className="text-[11px] tabular-nums text-slate-500 dark:text-slate-400">{row.telefone ? phoneDisplay.show(row.telefone, formatBrazilianPhone) : "Sem telefone"}</p>
                       </td>
                       <td className="whitespace-nowrap px-3 py-2.5 text-xs font-semibold tabular-nums text-[#051647] dark:text-white">{row.aniversario}{row.idade !== null ? <span className="font-normal text-slate-500 dark:text-slate-400"> · {row.idade} anos</span> : null}</td>
                       <td className="px-3 py-2.5 text-xs text-slate-600 dark:text-slate-300">{row.loja || "—"}</td>

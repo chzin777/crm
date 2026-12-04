@@ -2,12 +2,13 @@
 import { useCallback, useEffect, useState } from "react";
 import { Trash2 } from "lucide-react";
 import { useToast } from "@/components/ToastProvider";
-import { formatPhone } from "@/lib/chat/phone";
+import { usePhoneDisplay } from "@/hooks/usePhoneDisplay";
 
 type Blocked = { phone: string; reason: string };
 
 export function BlockedPanel({ onChange }: { onChange?: () => void } = {}) {
   const toast = useToast();
+  const phoneDisplay = usePhoneDisplay();
   const [items, setItems] = useState<Blocked[]>([]);
   const [phone, setPhone] = useState("");
   const [reason, setReason] = useState("");
@@ -52,8 +53,8 @@ export function BlockedPanel({ onChange }: { onChange?: () => void } = {}) {
       <ul className="space-y-2">
         {items.map((item) => (
           <li key={item.phone} className="flex items-center gap-3 rounded-xl border border-slate-200/80 bg-white p-3 dark:border-slate-700/80 dark:bg-[#07194f]">
-            <span className="min-w-0 flex-1 truncate text-sm text-slate-900 dark:text-white">{formatPhone(item.phone)}{item.reason ? ` · ${item.reason}` : ""}</span>
-            <button type="button" title="Desbloquear" aria-label={`Desbloquear ${item.phone}`} onClick={() => void remove(item.phone)} className="cursor-pointer rounded-lg p-2 text-slate-500 hover:text-red-600"><Trash2 className="h-4 w-4" /></button>
+            <span className="min-w-0 flex-1 truncate text-sm text-slate-900 dark:text-white">{phoneDisplay.show(item.phone)}{item.reason ? ` · ${item.reason}` : ""}</span>
+            <button type="button" title="Desbloquear" aria-label={`Desbloquear ${phoneDisplay.show(item.phone)}`} onClick={() => void remove(item.phone)} className="cursor-pointer rounded-lg p-2 text-slate-500 hover:text-red-600"><Trash2 className="h-4 w-4" /></button>
           </li>
         ))}
       </ul>

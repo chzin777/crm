@@ -3,6 +3,7 @@
 import { ATTENDANT_FIELDS } from "@/lib/attendant-variables";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Activity, ArrowLeft, ArrowRight, Check, CheckCircle2, FileText, Image as ImageIcon, Loader2, MessageSquareText, Paperclip, Receipt, Send, Users, Video, X, XCircle } from "lucide-react";
+import { usePhoneDisplay } from "@/hooks/usePhoneDisplay";
 import { EntityDialog } from "@/components/EntityDialog";
 import { LoadingSpinner } from "@/components/LoadingSpinner";
 import { ChatPreview, formatFileSize } from "@/components/WhatsAppPreview";
@@ -53,6 +54,7 @@ function resolveParam(param: TemplateParam, recipient?: BulkRecipient) {
 }
 
 export function BulkSendMessageDialog({ stageName, recipients, onClose, onComplete }: Props) {
+  const phoneDisplay = usePhoneDisplay();
   const [step, setStep] = useState<Step>("recipients");
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set(recipients.map((r) => r.contactId)));
   const [text, setText] = useState("");
@@ -230,7 +232,7 @@ export function BulkSendMessageDialog({ stageName, recipients, onClose, onComple
                   <label key={r.contactId} className={`flex cursor-pointer items-center gap-3 px-3 py-2.5 transition-colors hover:bg-slate-50 dark:hover:bg-slate-800/50 ${selectedIds.has(r.contactId) ? "" : "opacity-60"}`}>
                     <input type="checkbox" checked={selectedIds.has(r.contactId)} onChange={() => toggleSelect(r.contactId)} className="h-4 w-4 cursor-pointer rounded border-slate-300 accent-[#002187] dark:accent-[#C4D600]" />
                     <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-[#002187]/10 text-[11px] font-bold text-[#002187] dark:bg-[#C4D600]/15 dark:text-[#C4D600]">{r.nome.trim().split(/\s+/).slice(0, 2).map((part) => part[0] ?? "").join("").toUpperCase() || "?"}</span>
-                    <div className="min-w-0 flex-1"><p className="truncate text-sm font-semibold text-slate-900 dark:text-white">{r.nome}</p><p className="truncate text-[11px] text-slate-500 dark:text-slate-400">{r.telefone}</p></div>
+                    <div className="min-w-0 flex-1"><p className="truncate text-sm font-semibold text-slate-900 dark:text-white">{r.nome}</p><p className="truncate text-[11px] text-slate-500 dark:text-slate-400">{phoneDisplay.show(r.telefone)}</p></div>
                   </label>
                 ))}
               </div>

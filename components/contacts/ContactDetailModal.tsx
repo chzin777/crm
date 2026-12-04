@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ArrowUpRight, Check, Paperclip } from "lucide-react";
+import { ArrowUpRight, Check, Lock, Paperclip } from "lucide-react";
+import { usePhoneDisplay } from "@/hooks/usePhoneDisplay";
 import { EntityDialog } from "@/components/EntityDialog";
 import { ContactPrescriptionsTab } from "@/components/ContactPrescriptionsTab";
 import { ContactCustomFields } from "@/components/ContactCustomFields";
@@ -129,6 +130,7 @@ export function ContactEditTabs({
   onScoreChanged?: () => void;
 }) {
   const [activeTab, setActiveTab] = useState<ContactTab>(initialTab);
+  const phoneDisplay = usePhoneDisplay();
   const initialFormRef = useRef(form);
   const [saving, setSaving] = useState(false);
   const cpfError = cpfProblem(form.cpf);
@@ -215,7 +217,7 @@ export function ContactEditTabs({
                 <span className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-semibold ${categoryStyles[form.categoria]}`}>
                   {form.segmento.length > 0 ? form.segmento.join(", ") : contactCategoryNames[form.categoria]}
                 </span>
-                <p className="mt-1 truncate text-xs text-slate-500 dark:text-slate-400">{formatBrazilianPhone(form.telefone)}{selectedContact.cpf ? <span className="tabular-nums"> · CPF {selectedContact.cpf}</span> : null}</p>
+                <p className="mt-1 truncate text-xs text-slate-500 dark:text-slate-400">{phoneDisplay.show(form.telefone, formatBrazilianPhone)}{selectedContact.cpf ? <span className="tabular-nums"> · CPF {selectedContact.cpf}</span> : null}</p>
                 <div className="mt-1"><MarketingOptOutBadge contactId={selectedContact.id} /></div>
               </div>
             </div>
@@ -226,7 +228,14 @@ export function ContactEditTabs({
             <div className="grid gap-4 sm:grid-cols-2">
               <label className={labelClass}>
                 <span>Telefone <span aria-hidden="true" className="text-red-600 dark:text-red-400">*</span></span>
-                <input type="tel" value={form.telefone} onChange={(event) => { setForm({ ...form, telefone: event.target.value }); setFormError(""); }} className={infoFieldClass} />
+                {phoneDisplay.canSeeFull ? (
+                  <input type="tel" value={form.telefone} onChange={(event) => { setForm({ ...form, telefone: event.target.value }); setFormError(""); }} className={infoFieldClass} />
+                ) : (
+                  <span title="Sem permissão para ver o número completo do cliente" className="relative block min-w-0">
+                    <input type="text" value={phoneDisplay.show(form.telefone)} readOnly aria-readonly="true" className={`${infoFieldClass} cursor-not-allowed pr-9`} />
+                    <Lock aria-hidden className="pointer-events-none absolute right-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+                  </span>
+                )}
               </label>
               <label className={labelClass}>
                 E-mail
@@ -356,7 +365,7 @@ export function ContactEditTabs({
                 <div>
                   <div className="flex items-center justify-between">
                     <h3 className="text-sm font-semibold text-slate-900 dark:text-white">WhatsApp</h3>
-                    <a
+                    {phoneDisplay.canSeeFull && <a
                       href={`https://wa.me/55${communications.contactPhone.replace(/\D/g, "") || form.telefone.replace(/\D/g, "")}`}
                       target="_blank"
                       rel="noreferrer"
@@ -365,7 +374,7 @@ export function ContactEditTabs({
                       <WhatsAppIcon className="h-3 w-3 fill-current" />
                       Abrir conversa
                       <ArrowUpRight className="h-2.5 w-2.5" />
-                    </a>
+                    </a>}
                   </div>
                   <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Mensagens enviadas via campanhas do CRM.</p>
                 </div>

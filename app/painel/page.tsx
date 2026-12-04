@@ -6,6 +6,7 @@ import { motion } from "motion/react";
 import { Bar, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { AlertTriangle, CalendarClock, Check, HeartPulse, Inbox, Moon, Receipt, RotateCcw, ShieldAlert, ShoppingBag, Smile, Sparkles, Store, TrendingUp, UserRound, UserRoundX, Users } from "lucide-react";
 import { useCrmTheme } from "@/hooks/useCrmTheme";
+import { usePhoneDisplay } from "@/hooks/usePhoneDisplay";
 import { NewConversationDialog } from "@/components/chat/NewConversationDialog";
 import { ContactDetailModal, type ContactTab } from "@/components/contacts/ContactDetailModal";
 import { WhatsAppIcon } from "@/components/WhatsAppIcon";
@@ -126,6 +127,7 @@ const actionButton = "inline-flex h-9 cursor-pointer items-center gap-1.5 rounde
 export default function PainelPage() {
   const router = useRouter();
   const { isDark } = useCrmTheme();
+  const phoneDisplay = usePhoneDisplay();
   const [filters, setFilters] = useState<Filters>(() => ({ preset: "30d", start: todayBrt(), end: todayBrt(), compare: "prev", store: "", seller: "", inactiveDays: 90 }));
   const [reloadToken, setReloadToken] = useState(0);
   const [result, setResult] = useState<{ key: string; data?: CustomerDashboard; options?: Options; error?: string } | null>(null);
@@ -379,7 +381,7 @@ export default function PainelPage() {
                             <Avatar name={row.name} tone={meta.tone} />
                             <span className="min-w-0">
                               <span className="block truncate font-medium text-slate-900 dark:text-white">{row.name}</span>
-                              <span className="block truncate text-xs tabular-nums text-slate-500 dark:text-slate-400">{formatPhone(row.phone) || "sem telefone"}</span>
+                              <span className="block truncate text-xs tabular-nums text-slate-500 dark:text-slate-400">{(row.phone ? phoneDisplay.show(row.phone, formatPhone) : "") || "sem telefone"}</span>
                             </span>
                           </div>
                           <span><span className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-semibold ring-1 ring-inset ${TONES[meta.tone].badge}`}><meta.icon className="h-3 w-3" />{row.segment === "risco" ? "Em risco" : "Insatisfeito"}</span></span>

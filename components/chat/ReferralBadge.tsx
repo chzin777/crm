@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Gift } from "lucide-react";
 import { STATUS_LABELS, type ReferralStatus } from "@/lib/referrals/shared";
-import { formatPhone } from "@/lib/chat/phone";
+import { usePhoneDisplay } from "@/hooks/usePhoneDisplay";
 
 type Info = {
   id: string; status: string; statusReason: string | null; campaignName: string;
@@ -19,6 +19,7 @@ const date = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString("pt
 /** Selo "Indicação Premiada" no cabeçalho do /chat: quem indicou e o prêmio a que o indicado tem direito. */
 export function ReferralBadge({ contactId }: { contactId: string }) {
   const [info, setInfo] = useState<Info | null>(null);
+  const phoneDisplay = usePhoneDisplay();
   const [open, setOpen] = useState(false);
   const [position, setPosition] = useState<{ top: number; left: number } | null>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
@@ -67,7 +68,7 @@ export function ReferralBadge({ contactId }: { contactId: string }) {
       {open && position && createPortal(
         <div data-referral-pop style={{ top: position.top, left: position.left }} className="fixed z-[120] w-[min(320px,calc(100vw-16px))] min-w-0 space-y-2 rounded-2xl border border-slate-200 bg-white p-3 text-xs shadow-2xl dark:border-white/10 dark:bg-[#07194f]">
           <p className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-[#F7915E]"><Gift className="h-3.5 w-3.5" />Indicação Premiada</p>
-          <p className="break-words text-slate-700 dark:text-slate-200">Indicado por <b>{info.referrer?.name ?? "cliente"}</b>{info.referrer?.phone ? ` (${formatPhone(info.referrer.phone)})` : ""}</p>
+          <p className="break-words text-slate-700 dark:text-slate-200">Indicado por <b>{info.referrer?.name ?? "cliente"}</b>{info.referrer?.phone ? ` (${phoneDisplay.show(info.referrer.phone)})` : ""}</p>
           <p className="break-words text-slate-500 dark:text-slate-400">{info.campaignName} · {STATUS_LABELS[info.status as ReferralStatus] ?? info.status}</p>
           {info.statusReason && <p className="break-words rounded-lg bg-amber-50 px-2 py-1 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300">{info.statusReason}</p>}
           <div className="rounded-xl bg-[#C4D600]/15 p-2">

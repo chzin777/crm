@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { AlertTriangle, CheckCircle2, ClipboardCheck, FileText, Receipt, Smartphone, Users, XCircle } from "lucide-react";
+import { usePhoneDisplay } from "@/hooks/usePhoneDisplay";
 import Stepper, { Step } from "@/components/Stepper";
 import { EntityDialog } from "@/components/EntityDialog";
 import { LoadingSpinner } from "@/components/LoadingSpinner";
@@ -72,6 +73,7 @@ function Section({ icon: Icon, title, hint, children }: { icon: typeof Users; ti
  */
 export function BirthdaySendWizard({ dispatchName, recipients, onClose }: { dispatchName: string; recipients: BulkRecipient[]; onClose: (sent: boolean) => void }) {
   const { isDark } = useCrmTheme();
+  const phoneDisplay = usePhoneDisplay();
   const { pricing, loaded: pricingLoaded } = useMetaPricing();
   const [step, setStep] = useState(1);
   const valid = useMemo(() => recipients.filter((recipient) => validPhone(recipient.telefone)), [recipients]);
@@ -241,7 +243,7 @@ export function BirthdaySendWizard({ dispatchName, recipients, onClose }: { disp
                   <li key={recipient.contactId}>
                     <label className={`flex min-w-0 cursor-pointer items-center gap-3 px-3 py-2.5 hover:bg-slate-50 dark:hover:bg-slate-800/50 ${selectedIds.has(recipient.contactId) ? "" : "opacity-60"}`}>
                       <input type="checkbox" checked={selectedIds.has(recipient.contactId)} onChange={() => toggle(recipient.contactId)} className="h-4 w-4 shrink-0 cursor-pointer rounded accent-[#002187] dark:accent-[#C4D600]" />
-                      <span className="min-w-0 flex-1"><span className="block truncate text-sm font-semibold text-slate-900 dark:text-white">{recipient.nome}</span><span className="block truncate text-[11px] text-slate-500 dark:text-slate-400">{recipient.telefone}</span></span>
+                      <span className="min-w-0 flex-1"><span className="block truncate text-sm font-semibold text-slate-900 dark:text-white">{recipient.nome}</span><span className="block truncate text-[11px] text-slate-500 dark:text-slate-400">{phoneDisplay.show(recipient.telefone)}</span></span>
                     </label>
                   </li>
                 ))}

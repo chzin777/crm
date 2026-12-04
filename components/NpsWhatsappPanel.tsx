@@ -8,7 +8,7 @@ import { NPS_BANDS, NPS_BAND_BADGE, npsBand, type NpsBand, type NpsMetrics } fro
 import { type FailureReason, type FunnelCounts, type ScoreView } from "@/lib/nps-funnel";
 import { NpsFailuresDialog } from "@/components/nps/NpsFailuresDialog";
 import { NPS_SEGMENTS, type NpsSegmentId } from "@/lib/nps-segments";
-import { formatPhone } from "@/lib/chat/phone";
+import { usePhoneDisplay } from "@/hooks/usePhoneDisplay";
 
 type Period = "today" | "7d" | "30d" | "90d";
 type Tab = "geral" | NpsSegmentId;
@@ -163,6 +163,7 @@ const BAND_FILTERS: { id: "" | NpsBand; label: string }[] = [
 
 /** Respostas do recorte com filtro por faixa e busca; tabela no desktop e cartões no celular. */
 function AnswersList({ items, showSegment }: { items: Answer[]; showSegment: boolean }) {
+  const phoneDisplay = usePhoneDisplay();
   const [band, setBand] = useState<"" | NpsBand>("");
   const [term, setTerm] = useState("");
   const filtered = useMemo(() => {
@@ -205,7 +206,7 @@ function AnswersList({ items, showSegment }: { items: Answer[]; showSegment: boo
                 <div className="flex min-w-0 items-start justify-between gap-2">
                   <div className="min-w-0">
                     <p className="break-words text-sm font-semibold text-slate-900 dark:text-white">{item.contact.name}</p>
-                    <p className="text-[10px] tabular-nums text-slate-400">{when(item.answeredAt)}{item.phone ? ` · ${formatPhone(item.phone)}` : ""}</p>
+                    <p className="text-[10px] tabular-nums text-slate-400">{when(item.answeredAt)}{item.phone ? ` · ${phoneDisplay.show(item.phone)}` : ""}</p>
                   </div>
                   <NpsScoreBadge score={item.score} />
                 </div>
@@ -223,7 +224,7 @@ function AnswersList({ items, showSegment }: { items: Answer[]; showSegment: boo
                 {filtered.map((item) => (
                   <tr key={item.id} className="align-top text-slate-700 dark:text-slate-200">
                     <td className="whitespace-nowrap px-4 py-2 tabular-nums">{when(item.answeredAt)}</td>
-                    <td className="px-4 py-2"><p className="font-medium">{item.contact.name}</p>{item.phone && <p className="text-[10px] tabular-nums text-slate-400">{formatPhone(item.phone)}</p>}</td>
+                    <td className="px-4 py-2"><p className="font-medium">{item.contact.name}</p>{item.phone && <p className="text-[10px] tabular-nums text-slate-400">{phoneDisplay.show(item.phone)}</p>}</td>
                     <td className="px-4 py-2"><NpsScoreBadge score={item.score} /></td>
                     <td className="max-w-xs whitespace-pre-line break-words px-4 py-2">{item.comment ?? "—"}</td>
                     <td className="max-w-[18rem] px-4 py-2"><AnswerContext item={item} showSegment={showSegment} /></td>

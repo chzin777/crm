@@ -9,7 +9,7 @@ import { useToast } from "@/components/ToastProvider";
 import { usePermissions } from "@/hooks/usePermissions";
 import { EmptyState, FilterSelect, Pagination, cardClass } from "@/components/dashboard/DashboardKit";
 import { api, ghostButton, inputClass, labelClass, primaryButton } from "@/components/brasil-points/shared";
-import { formatPhone } from "@/lib/chat/phone";
+import { usePhoneDisplay } from "@/hooks/usePhoneDisplay";
 import { FUNNEL_STEPS, REFERRAL_STATUSES, STATUS_LABELS, stepIndex, type ReferralStatus } from "@/lib/referrals/shared";
 import { brl, fmtDateTime, type Campaign, type ReferralItem } from "@/components/referrals/types";
 
@@ -65,6 +65,7 @@ function RewardLine({ label, prize, code, note, redeemedAt, redeemedBy, canRedee
 export function ReferralsTab({ campaigns }: { campaigns: Campaign[] }) {
   const toast = useToast();
   const { can } = usePermissions();
+  const phoneDisplay = usePhoneDisplay();
   const canManage = can("indicacoes.resgates");
   const [campaignId, setCampaignId] = useState("");
   const [status, setStatus] = useState("");
@@ -142,7 +143,7 @@ export function ReferralsTab({ campaigns }: { campaigns: Campaign[] }) {
       ) : (
         <ul className="grid min-w-0 gap-3 xl:grid-cols-2">
           {data.items.map((item) => {
-            const referredName = item.referred?.name || item.referredName || (item.referredPhone ? formatPhone(item.referredPhone) : "Indicado sem cadastro");
+            const referredName = item.referred?.name || item.referredName || (item.referredPhone ? phoneDisplay.show(item.referredPhone) : "Indicado sem cadastro");
             const open = ["CLICADO", "LEAD_ATENDIDO", "AGUARDANDO_COMPRA"].includes(item.status);
             const showRewards = ["PREMIO_LIBERADO", "PREMIO_RESGATADO", "CONVERTIDO_VALIDADO"].includes(item.status);
             return (

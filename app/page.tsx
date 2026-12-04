@@ -12,6 +12,7 @@ import { LoadingSpinner } from "@/components/LoadingSpinner";
 import { CustomSelect } from "@/components/CustomSelect";
 import { useCrmData } from "@/hooks/useCrmData";
 import { useCrmTheme } from "@/hooks/useCrmTheme";
+import { usePhoneDisplay } from "@/hooks/usePhoneDisplay";
 
 const generateId = () => {
   if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
@@ -52,6 +53,7 @@ import {
   RefreshCw,
   ArrowRight,
   CalendarDays,
+  Lock,
   Mail,
   Phone,
   ShoppingBag,
@@ -187,6 +189,7 @@ const normalizeSearchText = (value: string) =>
 export default function Home() {
   const { isDark, toggleTheme } = useCrmTheme();
   const toast = useToast();
+  const phoneDisplay = usePhoneDisplay();
   const [periodo, setPeriodo] = useState<"mes" | "tri" | "ano">("tri");
   const [activePipelineId, setActivePipelineIdState] = useState<PipelineId>("novos");
   const setActivePipelineId = (id: PipelineId) => {
@@ -796,7 +799,7 @@ export default function Home() {
                     </span>
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-sm font-semibold text-slate-900 dark:text-white">{card.cliente}</span>
-                      <span className="block truncate text-xs text-slate-500 dark:text-slate-400">{card.titulo} · {card.telefone}</span>
+                      <span className="block truncate text-xs text-slate-500 dark:text-slate-400">{card.titulo} · {phoneDisplay.show(card.telefone, formatPhone)}</span>
                       <span className="mt-1 block text-[10px] text-slate-400 sm:hidden">{pipelinesConfig[card.pipelineId].titulo} · {stageTitle(card.coluna)}</span>
                     </span>
                     <span className="hidden shrink-0 text-right sm:block">
@@ -1069,7 +1072,7 @@ export default function Home() {
       {messageCard && (
         <SendMessageDialog
           recipientName={messageCard.cliente}
-          recipientPhone={formatPhone(messageCard.telefone)}
+          recipientPhone={phoneDisplay.show(messageCard.telefone, formatPhone)}
           onClose={() => setMessageCard(null)}
           onSend={async ({ text, files, template }) => {
             const body = new FormData();
@@ -1232,7 +1235,7 @@ export default function Home() {
                                   {contact.nome}
                                 </span>
                                 <span className="text-xs text-slate-500 dark:text-slate-400">
-                                  {contact.telefone}
+                                  {phoneDisplay.show(contact.telefone, formatPhone)}
                                   {contact.email ? ` · ${contact.email}` : ""}
                                 </span>
                               </li>
@@ -1585,7 +1588,7 @@ export default function Home() {
                   <section className="rounded-xl border border-slate-200 p-3 dark:border-slate-700">
                     <h3 className="mb-2 px-1 text-[10px] font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400">Dados do cliente</h3>
                     <dl className="space-y-1 text-sm">
-                      <InlineField label="Telefone" value={formatPhone(selectedCard.telefone)} onSave={(v) => updateSelectedCardField("telefone", v)} icon={<Phone className="h-3.5 w-3.5" />} />
+                      <InlineField label="Telefone" value={phoneDisplay.show(selectedCard.telefone, formatPhone)} readOnly={!phoneDisplay.canSeeFull} onSave={(v) => updateSelectedCardField("telefone", v)} icon={<Phone className="h-3.5 w-3.5" />} />
                       <InlineField label="E-mail" value={selectedCard.email} onSave={(v) => updateSelectedCardField("email", v)} icon={<Mail className="h-3.5 w-3.5" />} />
                       <InlineField label="Data de nascimento" value={selectedCard.dataNascimento} onSave={(v) => updateSelectedCardField("dataNascimento", v)} icon={<CalendarDays className="h-3.5 w-3.5" />} />
                     </dl>
@@ -1740,9 +1743,23 @@ export default function Home() {
   );
 }
 
-function InlineField({ label, value, onSave, icon, type = "text" }: { label: string; value: string; onSave: (v: string) => void; icon?: React.ReactNode; type?: string }) {
+function InlineField({ label, value, onSave, icon, type = "text", readOnly = false }: { label: string; value: string; onSave: (v: string) => void; icon?: React.ReactNode; type?: string; readOnly?: boolean }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(value);
+
+  // Sem permissão para o dado completo (ex.: telefone oculto): só leitura, sem abrir edição.
+  if (readOnly) {
+    return (
+      <div title="Sem permissão para ver o número completo do cliente" className="flex items-center gap-2.5 rounded-lg px-2 py-1.5">
+        {icon && <span className="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-slate-100 text-[#002187] dark:bg-slate-800 dark:text-[#C4D600]">{icon}</span>}
+        <div className="min-w-0 flex-1">
+          <dt className="text-[10px] text-slate-500 dark:text-slate-400">{label}</dt>
+          <dd className="truncate font-medium tabular-nums text-slate-900 dark:text-white">{value || "—"}</dd>
+        </div>
+        <Lock aria-hidden className="h-3 w-3 shrink-0 text-slate-400" />
+      </div>
+    );
+  }
 
   if (!editing) {
     return (

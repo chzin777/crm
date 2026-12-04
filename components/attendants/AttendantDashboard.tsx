@@ -15,6 +15,7 @@ import { remainingLabel, type GoalStatus, type ItemCategory } from "@/lib/attend
 import { goalFormErrors, goalNumber } from "@/lib/attendants/goal-input";
 import { buildAttendantPipeline, dashboardSections, orderHeadline, rankLabel, SECTION_LABELS, type DashboardSection, type TeamRow } from "@/lib/attendants/board";
 import { formatPhoneIntl } from "@/lib/chat/phone";
+import { usePhoneDisplay } from "@/hooks/usePhoneDisplay";
 
 type RewardRule = { mode: "sale" | "percentage"; value: number };
 type Settings = { attributionWindowDays: 7 | 15; commissionMode: "sale" | "percentage"; commissionValue: number };
@@ -157,6 +158,7 @@ const VERDICT_CLASS = {
 
 export function AttendantDashboard() {
   const { isDark } = useCrmTheme();
+  const phoneDisplay = usePhoneDisplay();
   const [preset, setPreset] = useState<RangePreset>("month");
   const [range, setRange] = useState(() => presetRange("month"));
   const [attendantId, setAttendantId] = useState("");
@@ -495,7 +497,7 @@ export function AttendantDashboard() {
       ) : null}
 
       {detail && (
-        <EntityDialog titleId="attendance-detail-title" title={detail.customerName} description={detail.saleKey ? `Pedido ${detail.orderNumber ? `#${detail.orderNumber}` : "—"} · Loja ${detail.store ?? "—"}${detail.phone ? ` · ${formatPhoneIntl(detail.phone)}` : ""}` : `Atendimento sem compra registrada${detail.phone ? ` · ${formatPhoneIntl(detail.phone)}` : ""}`} size="center" fixedHeight onClose={() => setDetail(null)}>
+        <EntityDialog titleId="attendance-detail-title" title={detail.customerName} description={detail.saleKey ? `Pedido ${detail.orderNumber ? `#${detail.orderNumber}` : "—"} · Loja ${detail.store ?? "—"}${detail.phone ? ` · ${phoneDisplay.show(detail.phone, formatPhoneIntl)}` : ""}` : `Atendimento sem compra registrada${detail.phone ? ` · ${phoneDisplay.show(detail.phone, formatPhoneIntl)}` : ""}`} size="center" fixedHeight onClose={() => setDetail(null)}>
           {/* Modal centralizado com altura e largura fixas: abas no topo, conteúdo rolável e ações do gestor sempre visíveis no rodapé. */}
           <DetailTabs key={detail.id} detail={detail} />
           {canReview && detail.saleKey && (
@@ -782,11 +784,12 @@ function DetailField({ label, value, strong = false }: { label: string; value: R
 
 function DetailSummary({ detail, onOpen }: { detail: Detail; onOpen: (tab: DetailTab) => void }) {
   const state = verdict(detail);
+  const phoneDisplay = usePhoneDisplay();
   return (
     <div className="space-y-4">
       <dl className="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-2">
         <DetailField label="Situação" value={<span className={`inline-block rounded-full px-2 py-0.5 text-xs font-semibold ring-1 ${VERDICT_CLASS[state.tone]}`}>{state.label}{detail.aiConfidence !== null ? ` · ${detail.aiConfidence}%` : ""}</span>} />
-        <DetailField label="Telefone" value={formatPhoneIntl(detail.phone) || "—"} />
+        <DetailField label="Telefone" value={phoneDisplay.show(detail.phone, formatPhoneIntl) || "—"} />
         <DetailField label="Atendido em" value={dateTime(detail.attendanceAt)} />
         <DetailField label={detail.saleKey ? "Valor da venda" : "Compra"} value={detail.saleKey ? money(detail.netAmount) : "Sem compra registrada"} strong={!!detail.saleKey} />
         {detail.saleKey && <DetailField label="Pedido" value={`${detail.orderNumber ? `#${detail.orderNumber}` : "—"}${detail.saleDate ? ` · nota ${shortDay(detail.saleDate)}` : ""}`} />}
@@ -833,10 +836,11 @@ function DetailOrder({ detail }: { detail: Detail }) {
 }
 
 function DetailConversation({ detail }: { detail: Detail }) {
+  const phoneDisplay = usePhoneDisplay();
   return (
     <div>
       <section>
-        <h3 className="mb-2 text-sm font-bold text-[#051647] dark:text-white">Conversa no WhatsApp · {formatPhoneIntl(detail.phone) || "sem telefone"}</h3>
+        <h3 className="mb-2 text-sm font-bold text-[#051647] dark:text-white">Conversa no WhatsApp · {phoneDisplay.show(detail.phone, formatPhoneIntl) || "sem telefone"}</h3>
         <div className="space-y-2 rounded-xl bg-slate-50/70 p-3 dark:bg-slate-950/30">
           {detail.messages.map((message) => (
             <article key={message.id} className={`max-w-[92%] rounded-xl border p-2.5 text-xs leading-relaxed ${message.attendant ? "ml-auto border-[#002187]/20 bg-[#002187]/[0.06] text-[#051647] dark:border-[#C4D600]/20 dark:bg-[#C4D600]/10 dark:text-slate-100" : "border-slate-200 bg-white text-slate-700 dark:border-slate-700 dark:bg-[#07194f] dark:text-slate-200"}`}>

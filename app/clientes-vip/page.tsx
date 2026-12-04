@@ -11,6 +11,7 @@ import { RfvpBadge, RfvpSegmentChip } from "@/components/RfvpBadge";
 import { ScoringSettingsDialog } from "@/components/ScoringSettingsDialog";
 import { ContactDetailModal } from "@/components/contacts/ContactDetailModal";
 import { useToast } from "@/components/ToastProvider";
+import { usePhoneDisplay } from "@/hooks/usePhoneDisplay";
 import { PILLARS, segmentLabel } from "@/lib/rfvp";
 import { TIER_META, TIERS, tierRangeLabel, type Tier, type TierThresholds } from "@/lib/scoring";
 
@@ -49,6 +50,7 @@ function pageList(page: number, pages: number): (number | "…")[] {
  */
 export default function ClientesVipPage() {
   const toast = useToast();
+  const phoneDisplay = usePhoneDisplay();
   const [data, setData] = useState<Data | null>(null);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
@@ -223,7 +225,7 @@ export default function ClientesVipPage() {
                       <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-[#051647] text-[10px] font-bold text-white dark:bg-[#C4D600] dark:text-[#051647]">{initials(row.name)}</span>
                       <div className="min-w-0">
                         <p className="max-w-[240px] truncate font-semibold text-[#051647] dark:text-white">{row.name}</p>
-                        <p className="max-w-[240px] truncate text-[11px] text-slate-500 dark:text-slate-400">{[row.phone, row.city].filter(Boolean).join(" · ") || "—"}</p>
+                        <p className="max-w-[240px] truncate text-[11px] text-slate-500 dark:text-slate-400">{[phoneDisplay.show(row.phone), row.city].filter(Boolean).join(" · ") || "—"}</p>
                       </div>
                     </div>
                   </td>

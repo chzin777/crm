@@ -4,6 +4,7 @@ import { compactCount, percent, type FlowMetrics, type NodeMetrics } from "@/lib
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
+import { usePhoneDisplay } from "@/hooks/usePhoneDisplay";
 import {
   addEdge,
   Background,
@@ -631,6 +632,7 @@ function FiltersEditor({ kind, filters, onChange, options }: { kind: NodeType; f
 
 /** Testar fluxo: simula para um contato real, sem enviar mensagens nem gravar nada. */
 function TestDialog({ flowId, graph, triggers, onClose }: { flowId: string; graph: { nodes: FlowNode[]; edges: FlowEdge[] }; triggers: CanvasNode[]; onClose: () => void }) {
+  const phoneDisplay = usePhoneDisplay();
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<{ id: string; nome: string; telefone: string }[]>([]);
   const [contact, setContact] = useState<{ id: string; nome: string; telefone: string } | null>(null);
@@ -673,7 +675,7 @@ function TestDialog({ flowId, graph, triggers, onClose }: { flowId: string; grap
         <label className="block space-y-1"><span className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300">Contato</span>
           {contact ? (
             <div className="flex items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-xs dark:border-slate-700">
-              <span className="min-w-0 flex-1 truncate font-semibold text-[#051647] dark:text-white">{contact.nome} · {contact.telefone}</span>
+              <span className="min-w-0 flex-1 truncate font-semibold text-[#051647] dark:text-white">{contact.nome} · {phoneDisplay.show(contact.telefone)}</span>
               <button type="button" onClick={() => { setContact(null); setOutcome(null); }} className="cursor-pointer text-[11px] font-semibold text-[#002187] hover:underline dark:text-[#C4D600]">Trocar</button>
             </div>
           ) : (
@@ -686,7 +688,7 @@ function TestDialog({ flowId, graph, triggers, onClose }: { flowId: string; grap
         {!contact && results.length > 0 && (
           <ul className="divide-y divide-slate-100 overflow-hidden rounded-lg border border-slate-200 dark:divide-slate-800 dark:border-slate-700">
             {results.map((item) => (
-              <li key={item.id}><button type="button" onClick={() => { setContact(item); setResults([]); }} className="w-full cursor-pointer px-3 py-2 text-left text-xs hover:bg-slate-50 dark:hover:bg-white/5"><span className="font-semibold text-[#051647] dark:text-white">{item.nome}</span> <span className="text-slate-500">{item.telefone}</span></button></li>
+              <li key={item.id}><button type="button" onClick={() => { setContact(item); setResults([]); }} className="w-full cursor-pointer px-3 py-2 text-left text-xs hover:bg-slate-50 dark:hover:bg-white/5"><span className="font-semibold text-[#051647] dark:text-white">{item.nome}</span> <span className="text-slate-500">{phoneDisplay.show(item.telefone)}</span></button></li>
             ))}
           </ul>
         )}
@@ -720,6 +722,7 @@ function TestDialog({ flowId, graph, triggers, onClose }: { flowId: string; grap
 }
 
 function Executions({ flowId, nodes }: { flowId: string; nodes: CanvasNode[] }) {
+  const phoneDisplay = usePhoneDisplay();
   const [filter, setFilter] = useState("");
   const [rows, setRows] = useState<Execution[] | null>(null);
   const [open, setOpen] = useState<string | null>(null);
@@ -749,7 +752,7 @@ function Executions({ flowId, nodes }: { flowId: string; nodes: CanvasNode[] }) 
                 <button type="button" onClick={() => setOpen(expanded ? null : row.id)} className="flex w-full cursor-pointer items-center gap-3 px-3 py-2.5 text-left hover:bg-slate-50 dark:hover:bg-white/5">
                   <ChevronRight className={`h-4 w-4 shrink-0 text-slate-400 transition-transform ${expanded ? "rotate-90" : ""}`} />
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-xs font-semibold text-[#051647] dark:text-white">{row.contact.name}{row.contact.phone ? ` · ${row.contact.phone}` : ""}</span>
+                    <span className="block truncate text-xs font-semibold text-[#051647] dark:text-white">{row.contact.name}{row.contact.phone ? ` · ${phoneDisplay.show(row.contact.phone)}` : ""}</span>
                     <span className="block truncate text-[10px] text-slate-500 dark:text-slate-400">Início {when(row.startedAt)}{row.status === "waiting" && row.resumeAt ? ` · retoma ${when(row.resumeAt)}` : ""}{row.finishedAt ? ` · fim ${when(row.finishedAt)}` : ""}{row.error ? ` · ${row.error}` : ""}</span>
                   </span>
                   <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold ${status.cls}`}>{status.label}</span>

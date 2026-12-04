@@ -6,6 +6,7 @@ import { EntityDialog } from "@/components/EntityDialog";
 import { LoadingSpinner } from "@/components/LoadingSpinner";
 import { useToast } from "@/components/ToastProvider";
 import { formatPhoneIntl } from "@/lib/chat/phone";
+import { usePhoneDisplay } from "@/hooks/usePhoneDisplay";
 import { NPS_SEGMENTS, type NpsSegmentId } from "@/lib/nps-segments";
 
 type FailedItem = {
@@ -24,6 +25,7 @@ export function NpsFailuresDialog({ period, segment, group, onClose }: {
   onClose: () => void;
 }) {
   const toast = useToast();
+  const phoneDisplay = usePhoneDisplay();
   const [items, setItems] = useState<FailedItem[] | null>(null);
   const [total, setTotal] = useState(0);
   const [error, setError] = useState("");
@@ -98,11 +100,11 @@ export function NpsFailuresDialog({ period, segment, group, onClose }: {
                     <div className="min-w-0">
                       <p className="break-words text-sm font-semibold text-slate-900 dark:text-white">{item.name ?? "Contato não identificado"}</p>
                       <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs tabular-nums text-slate-600 dark:text-slate-300">
-                        {item.phone ? formatPhoneIntl(item.phone) : "Sem número"}
+                        {item.phone ? phoneDisplay.show(item.phone, formatPhoneIntl) : "Sem número"}
                         <span className="text-[10px] text-slate-400">{when(item.at)}</span>
                       </p>
                     </div>
-                    {item.phone && (
+                    {item.phone && phoneDisplay.canSeeFull && (
                       <button type="button" onClick={() => void copy(item.phone!)} aria-label={`Copiar número ${formatPhoneIntl(item.phone)}`} title="Copiar número" className="grid h-9 w-9 shrink-0 cursor-pointer place-items-center rounded-lg border border-slate-200 text-slate-500 hover:border-[#002187] hover:text-[#002187] dark:border-slate-700 dark:text-slate-300 dark:hover:border-[#C4D600] dark:hover:text-[#C4D600]">
                         <Copy className="h-4 w-4" />
                       </button>

@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowUpRight, CircleDollarSign, Percent, Receipt, Send, ShoppingBag, Store, TrendingDown, TrendingUp, Wallet } from "lucide-react";
 import { EntityDialog } from "@/components/EntityDialog";
-import { formatPhone } from "@/lib/chat/phone";
+import { usePhoneDisplay } from "@/hooks/usePhoneDisplay";
 import type { CampaignMetrics, ConvertedSale } from "@/lib/campaign-metrics";
 
 const brl = (value: number) => value.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
@@ -30,6 +30,7 @@ const SALES_PAGE = 20;
 
 /** Uma venda atribuída: cliente, pedido no ERP, linha do tempo envio → registro e atalho para a conversa. */
 function SaleItem({ sale }: { sale: ConvertedSale }) {
+  const phoneDisplay = usePhoneDisplay();
   const gap = elapsed(sale.enviadoEm, sale.registradoEm);
   const details = [
     sale.notaFiscal ? `Faturado · NF ${sale.notaFiscal}` : "Aguardando faturamento",
@@ -42,7 +43,7 @@ function SaleItem({ sale }: { sale: ConvertedSale }) {
       <div className="flex items-center justify-between gap-3">
         <p className="flex min-w-0 items-baseline gap-2">
           <span className="truncate text-sm font-medium text-slate-900 dark:text-white">{sale.nome}</span>
-          <span className="shrink-0 text-xs tabular-nums text-slate-400 dark:text-slate-500">{formatPhone(sale.telefone)}</span>
+          <span className="shrink-0 text-xs tabular-nums text-slate-400 dark:text-slate-500">{phoneDisplay.show(sale.telefone)}</span>
         </p>
         <p className="flex shrink-0 items-center gap-2">
           <span className="text-sm font-semibold tabular-nums text-emerald-600 dark:text-emerald-400">{brl(sale.valor)}</span>

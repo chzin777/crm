@@ -6,7 +6,7 @@ import { EntityDialog } from "@/components/EntityDialog";
 import { LoadingSpinner } from "@/components/LoadingSpinner";
 import Stepper, { Step } from "@/components/Stepper";
 import { WhatsAppBubble } from "@/components/WhatsAppBubble";
-import { formatPhone } from "@/lib/chat/phone";
+import { usePhoneDisplay } from "@/hooks/usePhoneDisplay";
 import { VARIABLE_SOURCES, suggestVariable, templateVariableCount, type TemplateContact } from "@/lib/chat/template-variables";
 import { ownTemplates } from "@/lib/meta-sample-templates";
 
@@ -74,6 +74,7 @@ function VariableField({ id, label, value, contact, onChange }: { id: string; la
 
 export function NewConversationDialog({ onClose, onOpened, initialSearch = "" }: { onClose: () => void; onOpened: (id: string) => void; initialSearch?: string }) {
   const { isDark } = useCrmTheme();
+  const phoneDisplay = usePhoneDisplay();
   const [search, setSearch] = useState(initialSearch);
   const [result, setResult] = useState<SearchResult | null>(null);
   const defaultContacts = useRef<Contact[] | null>(null);
@@ -307,7 +308,7 @@ export function NewConversationDialog({ onClose, onOpened, initialSearch = "" }:
                   result.contacts.map((item) => (
                     <button key={item.id} type="button" aria-pressed={selectedId === item.id} onClick={() => void selectContact(item.id)} className={`shrink-0 cursor-pointer rounded-lg border px-3 py-1.5 text-left transition-colors ${selectedId === item.id ? "border-[#002187] bg-[#002187]/5 dark:border-[#C4D600] dark:bg-[#C4D600]/10" : "border-slate-100 hover:bg-slate-50 dark:border-slate-800 dark:hover:bg-white/5"}`}>
                       <span className="block truncate text-sm font-medium text-slate-900 dark:text-white">{item.nome}</span>
-                      <span className="block text-xs text-slate-500 dark:text-slate-400">{formatPhone(item.telefone)}</span>
+                      <span className="block text-xs text-slate-500 dark:text-slate-400">{phoneDisplay.show(item.telefone)}</span>
                     </button>
                   ))
                 )}
@@ -318,7 +319,7 @@ export function NewConversationDialog({ onClose, onOpened, initialSearch = "" }:
                 <>
                   <dl className="divide-y divide-slate-100 rounded-xl border border-slate-200 px-3 py-1 dark:divide-slate-800 dark:border-slate-700">
                     <Detail label="Nome" value={contact.nome} />
-                    <Detail label="Telefone" value={contact.telefone ? formatPhone(contact.telefone) : ""} />
+                    <Detail label="Telefone" value={phoneDisplay.show(contact.telefone)} />
                     <Detail label="Documento" value={contact.cpf} />
                     <Detail label="Loja" value={contact.loja} />
                     {preview?.open && <Detail label="Responsável" value={preview.open.assignee ?? preview.open.queue ?? ""} />}

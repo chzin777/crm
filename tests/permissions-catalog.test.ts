@@ -92,6 +92,14 @@ describe("catálogo de permissões", () => {
     expect(presenceSettingsChanged({}, { operatorInactivitySeconds: 900 })).toBe(false);
     expect(presenceSettingsChanged({ operatorInactivitySeconds: 900 }, { operatorInactivitySeconds: 60 })).toBe(true);
   });
+
+  it("número completo do cliente: desligado para atendente, ligado para supervisão e admin, e o marcado no cargo vale", () => {
+    expect(normalizePermissions({ chat: true, "chat.assume": true })["contatos.verTelefone"]).toBe(false);
+    expect(normalizePermissions({ chat: true, "chat.viewAll": true })["contatos.verTelefone"]).toBe(true);
+    expect(normalizePermissions({ chat: true, "contatos.verTelefone": true })["contatos.verTelefone"]).toBe(true);
+    expect(normalizePermissions({ "chat.viewAll": true, "contatos.verTelefone": false })["contatos.verTelefone"]).toBe(false);
+    expect(resolvePermissions("admin", {})["contatos.verTelefone"]).toBe(true);
+  });
 });
 
 describe("guarda de permissão nas APIs", () => {

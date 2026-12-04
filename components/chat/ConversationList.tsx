@@ -3,7 +3,7 @@ import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { prefetchMessages } from "@/lib/chat/message-cache";
 import { AlertCircle, Archive, CalendarClock, Check, CheckCheck, ChevronDown, Clock, Crown, Hourglass, Loader2, Megaphone, Timer, MessageSquare, Mic, RotateCw, Search, SearchX, ShieldCheck, ShoppingBag, SlidersHorizontal, Smile, Trash2, X } from "lucide-react";
 import { FloatingMenu } from "@/components/chat/FloatingMenu";
-import { formatPhone } from "@/lib/chat/phone";
+import { usePhoneDisplay } from "@/hooks/usePhoneDisplay";
 import { AttendantFilter, type Attendant } from "@/components/chat/AttendantFilter";
 import { displayName, initials, relativeTime, waitingLabel } from "@/lib/chat/format";
 import { PRIORITY_LABELS, RECENT_CLOSED_DAYS, SLA_BREACH_MINUTES, SLA_WARN_MINUTES, type ChatCounts, type ChatDelivery, type ChatPriority, type ChatTab, type ConversationItem } from "@/lib/chat/types";
@@ -246,6 +246,7 @@ function FilterSelect({ label, value, placeholder, options, onChange }: FilterSe
 }
 
 export function ConversationList({ items, counts, tab, onTab, search, onSearch, queueId, onQueue, priority, onPriority, queues, assigneeId, onAssignee, attendants, silentTriage, loading, searching = false, onRetry, error, selectedId, onSelect, onDelete, onContextMenu, onEndReached, hasMore = false, onSearchContacts, loadingMore = false, moreError = false, actions }: Props) {
+  const phoneDisplay = usePhoneDisplay();
   // Lista só troca para "Buscando..." se a busca demorar: resposta rápida não pisca carregamento.
   const [slowSearch, setSlowSearch] = useState(false);
   useEffect(() => {
@@ -459,7 +460,7 @@ export function ConversationList({ items, counts, tab, onTab, search, onSearch, 
             const priorityDot = PRIORITY_DOTS[item.priority];
             const operational = [item.queue?.name, item.store ? storeLabel(item.store) : null].filter((value): value is string => !!value);
             const podium = item.queuePosition ? PODIUM[item.queuePosition] ?? null : null;
-            const name = displayName(item.name);
+            const name = displayName(phoneDisplay.name(item.name));
             const unread = item.unreadCount > 0;
             const recurring = (item.totalSessions ?? 1) > 1 ? `Cliente recorrente: ${item.totalSessions} atendimentos no histórico` : "";
             return (
@@ -522,14 +523,14 @@ export function ConversationList({ items, counts, tab, onTab, search, onSearch, 
                         ) : item.queuePosition ? (
                           <span title={`${item.queuePosition}º na fila`} className="shrink-0 rounded-md bg-slate-100 px-1.5 py-px text-[10px] font-semibold tabular-nums text-slate-500 dark:bg-white/10 dark:text-slate-400">#{item.queuePosition}</span>
                         ) : null}
-                        <span title={[item.name, recurring].filter(Boolean).join("\n")} className={`truncate text-sm ${unread ? "font-bold text-[#051647] dark:text-white" : "font-medium text-slate-800 dark:text-slate-100"}`}>{name}</span>
+                        <span title={[phoneDisplay.name(item.name), recurring].filter(Boolean).join("\n")} className={`truncate text-sm ${unread ? "font-bold text-[#051647] dark:text-white" : "font-medium text-slate-800 dark:text-slate-100"}`}>{name}</span>
                       </span>
                       <span title={corner.title} className={`shrink-0 text-xs tabular-nums ${corner.tone}`}>{corner.text}</span>
                     </div>
                     {/* Na busca, telefone e CPF mascarado diferenciam clientes com o mesmo nome. */}
                     {search.trim() && (
                       <p className="mt-0.5 truncate text-[11px] tabular-nums text-slate-500 dark:text-slate-400">
-                        {[formatPhone(item.phone), item.cpfMasked ? `CPF ${item.cpfMasked}` : null].filter(Boolean).join(" · ")}
+                        {[phoneDisplay.show(item.phone), item.cpfMasked ? `CPF ${item.cpfMasked}` : null].filter(Boolean).join(" · ")}
                       </p>
                     )}
                     {/* Com lixeira, a linha da prévia reserva o canto dela ao passar o mouse. */}

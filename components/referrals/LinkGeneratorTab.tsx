@@ -8,7 +8,7 @@ import { WhatsAppIcon } from "@/components/WhatsAppIcon";
 import { EmptyState, cardClass } from "@/components/dashboard/DashboardKit";
 import { CustomSelect } from "@/components/CustomSelect";
 import { api, ghostButton, inputClass, labelClass, primaryButton } from "@/components/brasil-points/shared";
-import { formatPhone } from "@/lib/chat/phone";
+import { usePhoneDisplay } from "@/hooks/usePhoneDisplay";
 import { fmtDateTime, type Campaign } from "@/components/referrals/types";
 
 type ContactHit = { id: string; name: string; phone: string | null; cpf: string | null; store: string | null; purchases: number; marketingOptOut: boolean };
@@ -25,6 +25,7 @@ const waLink = (phone: string | null, text: string) => {
 /** Gerador de link por cliente: busca, gera/copia o link curto e envia pelo WhatsApp. */
 export function LinkGeneratorTab({ campaigns }: { campaigns: Campaign[] }) {
   const toast = useToast();
+  const phoneDisplay = usePhoneDisplay();
   const live = campaigns.filter((item) => item.isActive);
   const [campaignId, setCampaignId] = useState("");
   const [search, setSearch] = useState("");
@@ -123,7 +124,7 @@ export function LinkGeneratorTab({ campaigns }: { campaigns: Campaign[] }) {
                 <UserRound className="h-4 w-4 shrink-0 text-slate-400" />
                 <div className="min-w-0 flex-1">
                   <p className="break-words text-sm font-semibold text-slate-800 dark:text-slate-100">{contact.name}</p>
-                  <p className="break-words text-[11px] text-slate-500 dark:text-slate-400">{contact.phone ? formatPhone(contact.phone) : "sem telefone"}{contact.store ? ` · loja ${contact.store}` : ""} · {contact.purchases} compra(s){contact.marketingOptOut ? " · opt-out" : ""}</p>
+                  <p className="break-words text-[11px] text-slate-500 dark:text-slate-400">{contact.phone ? phoneDisplay.show(contact.phone) : "sem telefone"}{contact.store ? ` · loja ${contact.store}` : ""} · {contact.purchases} compra(s){contact.marketingOptOut ? " · opt-out" : ""}</p>
                 </div>
                 <button type="button" disabled={busy || !campaignId} onClick={() => void generate(contact)} className={ghostButton}>Gerar</button>
               </li>

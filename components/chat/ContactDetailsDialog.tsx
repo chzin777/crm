@@ -12,7 +12,7 @@ import { CampaignBadge } from "@/components/chat/CampaignBadge";
 import { fieldClass } from "@/components/chat/MenuFormParts";
 import { clockTime, formatCpf, initials, waitingLabel } from "@/lib/chat/format";
 import { cpfProblem, displayBirthDate, maskCpf } from "@/lib/contact-form";
-import { formatPhone } from "@/lib/chat/phone";
+import { usePhoneDisplay } from "@/hooks/usePhoneDisplay";
 import { ContactCustomFields } from "@/components/ContactCustomFields";
 import { ContactScoreTab } from "@/components/ContactScoreTab";
 import { ContactPurchaseHistory } from "@/components/contacts/ContactPurchaseHistory";
@@ -180,6 +180,7 @@ export function ContactDetailsDialog({ conversation, canWrite, onClose, onTagsCh
   const photoInput = useRef<HTMLInputElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const { id, phone, tags } = conversation;
+  const phoneDisplay = usePhoneDisplay();
 
   useEffect(() => {
     let active = true;
@@ -281,7 +282,7 @@ export function ContactDetailsDialog({ conversation, canWrite, onClose, onTagsCh
   const attendance = [STATUS_LABELS[conversation.status], conversation.assignee?.name].filter(Boolean).join(" · ");
   const waiting = conversation.status === "waiting" ? waitingLabel(conversation.waitingSince).text : "";
   const firstToday = profile?.firstMessageToday ?? null;
-  const displayName = savedForm?.name || conversation.name;
+  const displayName = phoneDisplay.name(savedForm?.name || conversation.name);
   const fullRecordHref = `/contatos?busca=${encodeURIComponent(phone.replace(/^55/, ""))}`;
 
   const header = (
@@ -308,7 +309,7 @@ export function ContactDetailsDialog({ conversation, canWrite, onClose, onTagsCh
           {recurrence && <span className={`shrink-0 whitespace-nowrap rounded-full px-2 py-0.5 text-[10px] font-bold ${CUSTOMER_TYPE_COLOR[recurrence]}`}>{CUSTOMER_TYPE_LABEL[recurrence]}</span>}
         </div>
         <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-slate-500 dark:text-slate-400">
-          <span className="inline-flex items-center gap-0.5">{formatPhone(phone)}<CopyButton value={phone} label="telefone" /></span>
+          <span className="inline-flex items-center gap-0.5">{phoneDisplay.show(phone)}{phoneDisplay.canSeeFull && <CopyButton value={phone} label="telefone" />}</span>
           <Link href={fullRecordHref} target="_blank" rel="noopener noreferrer" className="inline-flex cursor-pointer items-center gap-1 font-medium text-[#002187] hover:underline dark:text-[#C4D600]">
             Abrir ficha completa<ExternalLink className="h-3 w-3" aria-hidden />
           </Link>

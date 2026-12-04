@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { AlertCircle, BarChart3, CheckCircle2, Clock3, Loader2, Users, X } from "lucide-react";
+import { usePhoneDisplay } from "@/hooks/usePhoneDisplay";
 import { EntityDialog } from "@/components/EntityDialog";
 import { LoadingSpinner } from "@/components/LoadingSpinner";
 import { CampaignMetricsPanel } from "@/components/CampaignMetricsPanel";
@@ -60,6 +61,7 @@ function MetricTile({ label, value, tone }: { label: string; value: number; tone
 
 /** Barra de progresso, contadores e lista de destinatários com o status de cada um (atualiza ao vivo). */
 export function BulkJobProgress({ job }: { job: BulkJobView }) {
+  const phoneDisplay = usePhoneDisplay();
   const done = job.sent + job.failed;
   const percent = job.total > 0 ? Math.round((done / job.total) * 100) : 0;
   const isFinished = job.status === "completed" || job.status === "cancelled";
@@ -108,7 +110,7 @@ export function BulkJobProgress({ job }: { job: BulkJobView }) {
             <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-[#002187]/10 text-[11px] font-bold text-[#002187] dark:bg-[#C4D600]/15 dark:text-[#C4D600]">{initials(item.nome)}</span>
             <div className="min-w-0 flex-1">
               <p className="truncate text-sm font-semibold text-slate-900 dark:text-white">{item.nome}</p>
-              <p className="truncate text-[11px] text-slate-500 dark:text-slate-400">{item.telefone}</p>
+              <p className="truncate text-[11px] text-slate-500 dark:text-slate-400">{phoneDisplay.show(item.telefone)}</p>
               {item.error && item.status === "FAILED" && <p className="mt-0.5 line-clamp-2 text-[11px] text-[#9a3d12] dark:text-[#F7915E]">{item.error}</p>}
             </div>
             <StatusBadge status={item.status} error={item.error} />

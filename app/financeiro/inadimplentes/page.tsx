@@ -6,6 +6,7 @@ import { DEFAULT_PAGE_SIZE, PAGE_SIZES } from "@/lib/billing/rules";
 import { AlertTriangle, CheckCircle2, ChevronDown, Phone, PhoneOff, RefreshCw, Search, TrendingUp, Users, Wallet } from "lucide-react";
 import { formatBrazilianPhone } from "@/components/contacts/ContactDetailModal";
 import { useToast } from "@/components/ToastProvider";
+import { usePhoneDisplay } from "@/hooks/usePhoneDisplay";
 import { LoadingSpinner } from "@/components/LoadingSpinner";
 import {
   BillingFiltersForm, FilterToggle, PageHeader, filtersFromQuery, StageBadge, StatusBadge, brDate, cardClass, defaultFilters, filtersBody, ghostButton, money, primaryButton, readJson, titleName,
@@ -24,6 +25,7 @@ type Result = {
 
 export default function InadimplentesPage() {
   const toast = useToast();
+  const phoneDisplay = usePhoneDisplay();
   const [filters, setFilters] = useState<FilterState>(defaultFilters);
   // Filtros aplicados (a paginação navega sobre eles; o formulário pode estar sendo editado).
   const [applied, setApplied] = useState<FilterState>(defaultFilters);
@@ -169,7 +171,7 @@ export default function InadimplentesPage() {
                     {/* Telefone */}
                     <span className={`col-span-2 inline-flex min-w-0 items-center gap-1.5 text-xs lg:col-span-1 ${customer.phoneValid ? "text-slate-600 dark:text-slate-300" : "text-[#b4521f] dark:text-[#F7915E]"}`}>
                       {customer.phoneValid ? <Phone className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" /> : <PhoneOff className="h-3.5 w-3.5 shrink-0" />}
-                      <span className="min-w-0 truncate tabular-nums" title={customer.phoneValid ? undefined : customer.phoneReason ?? undefined}>{customer.phone ? formatBrazilianPhone(customer.phone) : "Sem telefone"}{customer.phoneValid ? "" : ` · ${customer.phoneReason ?? "inválido"}`}</span>
+                      <span className="min-w-0 truncate tabular-nums" title={customer.phoneValid ? undefined : customer.phoneReason ?? undefined}>{customer.phone ? phoneDisplay.show(customer.phone, formatBrazilianPhone) : "Sem telefone"}{customer.phoneValid ? "" : ` · ${customer.phoneReason ?? "inválido"}`}</span>
                     </span>
                     {/* Valor (desktop) */}
                     <span className="hidden text-right lg:block">

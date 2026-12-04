@@ -29,7 +29,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { getRuleField, splitRuleList, validateRule, type RuleMatch, type SegmentRule } from "@/lib/segment-rules";
-import { formatPhone } from "@/lib/chat/phone";
+import { usePhoneDisplay } from "@/hooks/usePhoneDisplay";
 import { MONTH_NAMES } from "@/lib/birthday";
 
 type FieldId =
@@ -711,6 +711,7 @@ const brl = (value: number) => value.toLocaleString("pt-BR", { style: "currency"
 
 /** Primeiros contatos do público, para conferir na hora se o filtro pegou as pessoas certas. */
 export function AudiencePreviewList({ preview }: { preview: AudiencePreview }): ReactNode {
+  const phoneDisplay = usePhoneDisplay();
   if (preview.count === null && !preview.loading) return null;
   return (
     <section aria-label="Prévia do público" className="rounded-2xl border border-slate-200 bg-white dark:border-slate-700 dark:bg-[#07194f]">
@@ -728,7 +729,7 @@ export function AudiencePreviewList({ preview }: { preview: AudiencePreview }): 
             <li key={contact.id} className="flex items-center justify-between gap-3 px-4 py-2.5">
               <p className="flex min-w-0 items-baseline gap-2">
                 <span className="truncate text-sm font-medium text-slate-900 dark:text-white">{contact.nome}</span>
-                <span className="shrink-0 text-xs tabular-nums text-slate-400">{contact.telefone ? formatPhone(contact.telefone) : "sem telefone"}</span>
+                <span className="shrink-0 text-xs tabular-nums text-slate-400">{contact.telefone ? phoneDisplay.show(contact.telefone) : "sem telefone"}</span>
               </p>
               <p className="shrink-0 text-right text-xs tabular-nums text-slate-500 dark:text-slate-400">
                 {contact.ultimaCompra ? <>Última compra {dayBr(contact.ultimaCompra)}{contact.valorUltimaCompra ? <> · <span className="font-semibold text-emerald-600 dark:text-emerald-400">{brl(contact.valorUltimaCompra)}</span></> : null}</> : "Sem compra no ERP"}

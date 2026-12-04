@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useCrmTheme } from "@/hooks/useCrmTheme";
+import { usePhoneDisplay } from "@/hooks/usePhoneDisplay";
 import { EntityDialog } from "@/components/EntityDialog";
 import { FormSelect } from "@/components/FormSelect";
 import { FormMultiSelect } from "@/components/FormMultiSelect";
@@ -86,6 +87,7 @@ const isValidBrazilianPhone = (value: string) => {
 export default function ContatosPage() {
   const { isDark } = useCrmTheme();
   const toast = useToast();
+  const phoneDisplay = usePhoneDisplay();
   const [searchTerm, setSearchTerm] = useState("");
   useEffect(() => {
     const term = new URLSearchParams(window.location.search).get("busca");
@@ -433,7 +435,7 @@ export default function ContatosPage() {
                     <span className={`grid h-10 w-10 shrink-0 place-items-center rounded-full text-[11px] font-bold ${categoryStyles[contact.categoria]}`}>{contact.iniciais}</span>
                     <span className="min-w-0 flex-1">
                       <span className="flex min-w-0 items-center gap-1.5"><span className="truncate text-sm font-semibold text-slate-900 dark:text-white">{contact.nome}</span>{contact.bloqueado && <BlockedBadge />}</span>
-                      <span className="mt-0.5 block truncate text-xs text-slate-500 dark:text-slate-400">{formatBrazilianPhone(contact.telefone)} · último contato {formatDateBR(contact.ultimoContato)}</span>
+                      <span className="mt-0.5 block truncate text-xs text-slate-500 dark:text-slate-400">{phoneDisplay.show(contact.telefone, formatBrazilianPhone)} · último contato {formatDateBR(contact.ultimoContato)}</span>
                       <span className="mt-1 flex flex-wrap items-center gap-1.5">
                         <span className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-semibold ${categoryStyles[contact.categoria]}`}>{contact.segmento}</span>
                         <span className="text-[11px] tabular-nums text-slate-500 dark:text-slate-400">{contact.compras} compra{contact.compras === 1 ? "" : "s"}</span>
@@ -492,7 +494,7 @@ export default function ContatosPage() {
                           <span className={`grid h-9 w-9 shrink-0 place-items-center rounded-full text-[10px] font-bold ${categoryStyles[contact.categoria]}`}>{contact.iniciais}</span>
                           <div className="min-w-0">
                             <p className="flex min-w-0 items-center gap-1.5"><span className="truncate text-xs font-semibold text-slate-900 group-hover:text-[#002187] dark:text-white dark:group-hover:text-[#C4D600]">{contact.nome}</span>{contact.bloqueado && <BlockedBadge />}</p>
-                            <p className="mt-0.5 truncate text-[11px] text-slate-500 dark:text-slate-400">{formatBrazilianPhone(contact.telefone)}{contact.cpf ? <span className="tabular-nums"> · CPF {contact.cpf}</span> : null}</p>
+                            <p className="mt-0.5 truncate text-[11px] text-slate-500 dark:text-slate-400">{phoneDisplay.show(contact.telefone, formatBrazilianPhone)}{contact.cpf ? <span className="tabular-nums"> · CPF {contact.cpf}</span> : null}</p>
                           </div>
                         </div>
                       </td>
@@ -676,8 +678,8 @@ export default function ContatosPage() {
         <ConfirmDialog
           title={blockTarget.bloqueado ? `Desbloquear ${blockTarget.nome}?` : `Bloquear ${blockTarget.nome}?`}
           description={blockTarget.bloqueado
-            ? `${formatBrazilianPhone(blockTarget.telefone)} volta a receber mensagens do atendimento (equipe, IA e automações).`
-            : `${formatBrazilianPhone(blockTarget.telefone)} para de receber mensagens do atendimento (equipe, IA e automações) até ser desbloqueado.`}
+            ? `${phoneDisplay.show(blockTarget.telefone, formatBrazilianPhone)} volta a receber mensagens do atendimento (equipe, IA e automações).`
+            : `${phoneDisplay.show(blockTarget.telefone, formatBrazilianPhone)} para de receber mensagens do atendimento (equipe, IA e automações) até ser desbloqueado.`}
           confirmLabel={blockTarget.bloqueado ? "Desbloquear" : "Bloquear"}
           variant={blockTarget.bloqueado ? "default" : "destructive"}
           onConfirm={() => toggleBlock(blockTarget)}

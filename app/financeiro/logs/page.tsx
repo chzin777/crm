@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { ChevronLeft, ChevronRight, RefreshCw, Search } from "lucide-react";
 import { LoadingSpinner } from "@/components/LoadingSpinner";
 import { useToast } from "@/components/ToastProvider";
+import { usePhoneDisplay } from "@/hooks/usePhoneDisplay";
 import { DISPATCH_STATUS_LABEL } from "@/lib/billing/rules";
 import { PageHeader, StatusBadge, brDateTime, cardClass, ghostButton, inputClass, labelClass, money, readJson, titleName } from "@/components/financeiro/shared";
 
@@ -20,6 +21,7 @@ const maskCpf = (cpf: string) => (cpf.length === 11 ? `***.${cpf.slice(3, 6)}.${
 
 export default function LogsCobrancaPage() {
   const toast = useToast();
+  const phoneDisplay = usePhoneDisplay();
   const [status, setStatus] = useState("");
   const [campaign, setCampaign] = useState("");
   const [call, setCall] = useState("");
@@ -103,7 +105,7 @@ export default function LogsCobrancaPage() {
                   <StatusBadge status={item.status} />
                 </div>
                 <p className="min-w-0 truncate text-[11px] text-slate-500">{item.callNumber}ª chamada · {item.campaign}</p>
-                <p className="min-w-0 break-words text-[11px] text-slate-500">{item.phone || "Sem telefone"} · {money(item.amount)} · {brDateTime(item.readAt ?? item.deliveredAt ?? item.sentAt ?? item.failedAt ?? item.createdAt)}</p>
+                <p className="min-w-0 break-words text-[11px] text-slate-500">{phoneDisplay.show(item.phone) || "Sem telefone"} · {money(item.amount)} · {brDateTime(item.readAt ?? item.deliveredAt ?? item.sentAt ?? item.failedAt ?? item.createdAt)}</p>
                 {item.reason && <p className="min-w-0 break-words text-[11px] text-[#b4521f] dark:text-[#F7915E]">{item.reason}</p>}
               </li>
             ))}
@@ -127,7 +129,7 @@ export default function LogsCobrancaPage() {
                   <tr key={item.id} className="align-top">
                     <td className="max-w-[220px] px-4 py-2.5"><p className="truncate font-semibold text-slate-900 dark:text-white">{titleName(item.customerName)}</p><p className="text-[11px] text-slate-400">{maskCpf(item.cpf)}</p></td>
                     <td className="max-w-[200px] px-3 py-2.5"><p className="truncate text-slate-700 dark:text-slate-200">{item.campaign}</p><p className="text-[11px] text-slate-400">{item.callNumber}ª chamada</p></td>
-                    <td className="px-3 py-2.5 text-slate-600 dark:text-slate-300">{item.phone || "-"}</td>
+                    <td className="px-3 py-2.5 text-slate-600 dark:text-slate-300">{phoneDisplay.show(item.phone) || "-"}</td>
                     <td className="max-w-[160px] px-3 py-2.5"><p className="truncate font-mono text-[11px] text-slate-500">{item.titleRefs || "-"}</p></td>
                     <td className="px-3 py-2.5 text-right font-semibold text-slate-800 dark:text-white">{money(item.amount)}</td>
                     <td className="max-w-[240px] px-3 py-2.5"><StatusBadge status={item.status} />{item.reason && <p className="mt-1 line-clamp-2 break-words text-[11px] text-slate-400">{item.reason}</p>}</td>

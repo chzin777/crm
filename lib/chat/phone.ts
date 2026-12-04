@@ -19,6 +19,17 @@ export function formatPhone(phone: string) {
 }
 
 /**
+ * Telefone oculto (sem a permissão "Ver número completo do cliente"): só os 4 primeiros dígitos, sem o DDI 55.
+ * "+55 (62) 99999-9999" → "6299****".
+ */
+export function maskPhone(phone: string | null | undefined) {
+  const digits = (phone ?? "").replace(/\D/g, "");
+  if (!digits) return "";
+  const local = digits.startsWith("55") && (digits.length === 12 || digits.length === 13) ? digits.slice(2) : digits;
+  return `${local.slice(0, 4)}****`;
+}
+
+/**
  * Telefone legível com DDI: 556696193228 → "+55 (66) 9619-3228"; 5566996193228 → "+55 (66) 99619-3228";
  * sem DDI (10/11 dígitos) assume +55. Número fora do padrão brasileiro volta como veio.
  */
