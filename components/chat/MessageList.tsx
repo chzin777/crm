@@ -240,7 +240,13 @@ export function Attachment({ message, onOpen }: { message: ChatMessageItem; onOp
   if (attachment.kind === "image") return <BubbleImage src={mediaUrl(message)} name={attachment.name} onOpen={onOpen} />;
   if (attachment.kind === "video") return <video src={mediaUrl(message)} controls preload="metadata" className="mb-1 block max-h-[380px] w-full rounded-lg bg-black" />;
   if (attachment.kind === "audio") {
-    return <AudioPlayer src={mediaUrl(message)} footer={message.transcription ? <Transcription value={message.transcription} /> : undefined} />;
+    return (
+      <AudioPlayer
+        src={mediaUrl(message)}
+        download={{ name: attachment.name, mime: attachment.mime, date: message.createdAt }}
+        footer={message.transcription ? <Transcription value={message.transcription} /> : undefined}
+      />
+    );
   }
   return (
     <a href={mediaUrl(message)} target="_blank" rel="noreferrer" className="mb-1 flex cursor-pointer items-center gap-2 rounded-lg bg-black/10 p-2 dark:bg-white/10">
@@ -629,6 +635,7 @@ export function MessageList({ conversationId, tick, onReply, listRef, scheduled,
                         <AudioPlayer
                           src={mediaUrl(message)}
                           tone={fromUs ? "dark" : "light"}
+                          download={{ name: message.attachment?.name, mime: message.attachment?.mime, date: message.createdAt }}
                           footer={message.transcription ? <Transcription value={message.transcription} /> : undefined}
                           meta={
                             <>

@@ -1,6 +1,7 @@
 "use client";
 import { useRef, useState, type ReactNode } from "react";
-import { Loader2, Pause, Play, RotateCcw, RotateCw, Volume2, VolumeX } from "lucide-react";
+import { Download, Loader2, Pause, Play, RotateCcw, RotateCw, Volume2, VolumeX } from "lucide-react";
+import { audioDownloadName } from "@/lib/chat/audio-download";
 
 const JUMP = 15;
 const SPEEDS = [1, 1.5, 2];
@@ -26,7 +27,20 @@ function JumpIcon({ forward }: { forward?: boolean }) {
  * `meta` (hora e status de entrega) fecha a linha do player. `footer` (transcrição) entra no mesmo balão, abaixo de
  * uma divisória, com a largura exata do player. `tone="dark"`: balão azul-marinho dos áudios enviados pela equipe.
  */
-export function AudioPlayer({ src, meta, footer, tone = "light" }: { src: string; meta?: ReactNode; footer?: ReactNode; tone?: "light" | "dark" }) {
+export function AudioPlayer({
+  src,
+  meta,
+  footer,
+  tone = "light",
+  download,
+}: {
+  src: string;
+  meta?: ReactNode;
+  footer?: ReactNode;
+  tone?: "light" | "dark";
+  /** Nome e mime do anexo, para baixar o áudio com nome legível e extensão certa. */
+  download?: { name?: string | null; mime?: string | null; date?: Date | string | null };
+}) {
   const audio = useRef<HTMLAudioElement>(null);
   const track = useRef<HTMLDivElement>(null);
   const [playing, setPlaying] = useState(false);
@@ -37,6 +51,8 @@ export function AudioPlayer({ src, meta, footer, tone = "light" }: { src: string
   const [duration, setDuration] = useState(0);
   const [muted, setMuted] = useState(false);
   const [speed, setSpeed] = useState(1);
+  const [saving, setSaving] = useState(false);
+  const [saveFailed, setSaveFailed] = useState(false);
   const progress = duration > 0 ? Math.min(current / duration, 1) : 0;
 
   const toggle = () => {
@@ -74,6 +90,31 @@ export function AudioPlayer({ src, meta, footer, tone = "light" }: { src: string
     const next = SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length];
     setSpeed(next);
     if (audio.current) audio.current.playbackRate = next;
+  };
+
+  // Baixa pelo próprio app (sessão, blob local ou rota de mídia) e salva com nome legível, sem abrir outra aba.
+  const save = async () => {
+    if (saving) return;
+    setSaving(true);
+    setSaveFailed(false);
+    try {
+      const response = await fetch(src, { credentials: "same-origin" });
+      if (!response.ok) throw new Error(String(response.status));
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = audioDownloadName(download?.name, download?.mime, blob.type, download?.date);
+      link.rel = "noopener";
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    } catch {
+      setSaveFailed(true);
+    } finally {
+      setSaving(false);
+    }
   };
 
   const updateDuration =(element: HTMLAudioElement) => {
@@ -173,8 +214,18 @@ export function AudioPlayer({ src, meta, footer, tone = "light" }: { src: string
       >
         {String(speed).replace(".", ",")}x
       </button>
-      <button type="button" onClick={() => setMuted((value) => !value)} aria-label={muted ? "Ativar som" : "Silenciar"} title={muted ? "Ativar som" : "Silenciar"} className={side}>
+      <button type="button" onClick={() => setMuted((value) => !value)} aria-label={muted ? "Ativar som" : "Silenciar"} title={muted ? "Ativar som" : "Silenciar"} className={`${side} hidden sm:inline-flex`}>
         {muted ? <VolumeX className="size-4" /> : <Volume2 className="size-4" />}
+      </button>
+      <button
+        type="button"
+        onClick={save}
+        disabled={saving}
+        aria-label="Baixar áudio"
+        title={saveFailed ? "Não foi possível baixar o áudio. Clique para tentar de novo." : "Baixar áudio"}
+        className={`${side} disabled:cursor-wait ${saveFailed ? "!text-red-500" : ""}`}
+      >
+        {saving ? <Loader2 className="size-4 animate-spin" /> : <Download className="size-4" />}
       </button>
       {meta && <span className={`ml-1 flex shrink-0 select-none items-center gap-1 text-[10px] ${dark ? "text-white/70" : "text-slate-500 dark:text-slate-400"}`}>{meta}</span>}
     </div>
