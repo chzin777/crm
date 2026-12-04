@@ -3,6 +3,8 @@
 import { Suspense, useEffect, useState } from "react";
 import { CheckCheck, Eye, MessageCircleReply, Send, ShoppingBag, TrendingUp } from "lucide-react";
 import { CampaignsView } from "@/app/campanhas/campaigns-view";
+import { CampaignLeaders } from "@/components/campaigns/CampaignLeaders";
+import type { CampaignLeader, CampaignPerformance } from "@/lib/campaign-leaders";
 
 type Overview = {
   campaigns: number;
@@ -12,6 +14,8 @@ type Overview = {
   cost: number;
   roi: number | null;
   windowDays: number;
+  leaders?: CampaignLeader[];
+  ranking?: CampaignPerformance[];
 };
 
 const brl = (value: number) => value.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
@@ -48,6 +52,7 @@ function CampaignsOverview() {
   const top = Math.max(1, data?.funnel.dispatched ?? 1);
 
   return (
+    <>
     <section aria-label="Funil consolidado" className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-[#07194f]">
       <div className="mb-4 flex flex-wrap items-start justify-between gap-2">
         <div>
@@ -93,6 +98,8 @@ function CampaignsOverview() {
         </div>
       )}
     </section>
+    {data && <CampaignLeaders leaders={data.leaders ?? []} ranking={data.ranking ?? []} windowDays={data.windowDays} />}
+    </>
   );
 }
 
