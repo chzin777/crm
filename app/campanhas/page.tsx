@@ -3,6 +3,7 @@
 import { Suspense, useEffect, useState } from "react";
 import { CheckCheck, Eye, MessageCircleReply, Send, ShoppingBag, TrendingUp } from "lucide-react";
 import { CampaignsView } from "@/app/campanhas/campaigns-view";
+import { LoadingSpinner } from "@/components/LoadingSpinner";
 import { CampaignLeaders } from "@/components/campaigns/CampaignLeaders";
 import type { CampaignLeader, CampaignPerformance } from "@/lib/campaign-leaders";
 
@@ -58,15 +59,24 @@ function CampaignsOverview() {
         <div>
           <h2 className="text-sm font-bold text-slate-900 dark:text-white">Funil de todos os disparos</h2>
           <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-            Campanhas e envios pelo pipeline somados. Vendas do ERP contam quando o cliente compra até {data?.windowDays || "—"} dias depois de receber.
+            Campanhas e envios pelo pipeline somados. Vendas do ERP contam quando o cliente compra {data?.windowDays ? `até ${data.windowDays} dias depois de receber` : "dentro da janela de conversão"}.
           </p>
         </div>
       </div>
       {error ? (
         <p role="alert" className="text-xs font-medium text-[#9a3d12] dark:text-[#F7915E]">{error}</p>
       ) : !data ? (
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-6" aria-busy="true">
-          {Array.from({ length: 6 }, (_, index) => <div key={index} className="h-20 animate-pulse rounded-xl bg-slate-100 dark:bg-slate-800/60" />)}
+        // Carregando: as caixas do funil seguram a altura (sem pulo de layout) e o spinner do CRM fica por cima, centralizado.
+        <div className="relative min-w-0" aria-busy="true">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6" aria-hidden>
+            {Array.from({ length: 6 }, (_, index) => <div key={index} className="h-20 animate-pulse rounded-xl bg-slate-100/80 sm:h-[6.5rem]" />)}
+          </div>
+          <div className="absolute inset-0 grid place-items-center rounded-xl bg-white/55 backdrop-blur-[1px]">
+            <div className="flex min-w-0 max-w-[90%] flex-col items-center gap-1 rounded-2xl border border-slate-200 bg-white/95 px-5 py-3 text-center shadow-sm">
+              <LoadingSpinner label="Calculando o funil dos disparos..." size={40} className="py-0 text-[#051647]" />
+              <p className="break-words text-[11px] text-slate-400">Somando envios, entregas, leituras e vendas no ERP</p>
+            </div>
+          </div>
         </div>
       ) : (
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-6">
