@@ -247,7 +247,34 @@ export default function UsuariosPage() {
                 <p className="text-sm">Nenhum usuário encontrado.</p>
               </div>
             ) : (
-              <table className="table-sticky-first w-full min-w-[600px] text-left text-sm">
+              <>
+              {/* Celular: um cartão por usuário (nome, e-mail, cargo e status sem rolar para o lado). */}
+              <ul className="divide-y divide-slate-100 md:hidden dark:divide-slate-800">
+                {paged.map((user) => (
+                  <li key={user.id}>
+                    <button type="button" onClick={() => openForm(user)} className="flex w-full min-w-0 cursor-pointer flex-col gap-1.5 px-4 py-3 text-left transition-colors hover:bg-slate-50/80 active:bg-slate-100 dark:hover:bg-slate-800/30">
+                      <span className="flex min-w-0 items-center gap-2">
+                        <PresenceDot status={user.presence ?? "OFFLINE"} />
+                        <span className="min-w-0 flex-1 break-words text-sm font-semibold text-slate-900 dark:text-white">{user.name}</span>
+                        {user.banned ? (
+                          <span className="shrink-0 rounded-full bg-red-100 px-2 py-0.5 text-[11px] font-medium text-red-700 dark:bg-red-900/30 dark:text-red-400">Bloqueado</span>
+                        ) : (
+                          <span className="shrink-0 rounded-full bg-green-100 px-2 py-0.5 text-[11px] font-medium text-green-700 dark:bg-green-900/30 dark:text-green-400">Ativo</span>
+                        )}
+                      </span>
+                      <span className="min-w-0 break-all pl-[18px] text-xs text-slate-500 dark:text-slate-400">{user.email}</span>
+                      <span className="flex min-w-0 flex-wrap items-center gap-1.5 pl-[18px]">
+                        <span className="inline-flex min-w-0 max-w-full items-center gap-1 rounded-full bg-[#051647]/10 px-2.5 py-0.5 text-xs font-medium text-[#051647] dark:bg-[#C4D600]/20 dark:text-[#C4D600]">
+                          <Shield className="h-3 w-3 shrink-0" />
+                          <span className="min-w-0 truncate">{getRoleName(user.roleId)}</span>
+                        </span>
+                        {user.seller && <span className="min-w-0 break-words text-[11px] text-slate-500 dark:text-slate-400">Vendedor VMSet: {user.seller}</span>}
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              <table className="table-sticky-first w-full min-w-[600px] text-left text-sm max-md:hidden">
                 <thead className="sticky top-0 z-10 border-b border-slate-200 bg-slate-50 text-xs uppercase tracking-wide text-slate-500 dark:border-slate-800 dark:bg-[#07194f] dark:text-slate-400">
                   <tr>
                     <th className="px-4 py-2.5 xl:px-6 xl:py-3 cursor-pointer hover:text-[#002187] dark:hover:text-[#C4D600]" onClick={() => handleSort("name")}>
@@ -294,6 +321,7 @@ export default function UsuariosPage() {
                   ))}
                 </tbody>
               </table>
+              </>
             )}
           </div>
           {!isLoading && filtered.length > 0 && (

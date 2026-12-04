@@ -5,7 +5,7 @@ import Link from "next/link";
 import { Bar, CartesianGrid, Cell, ComposedChart, Area, AreaChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import {
   Activity, BadgeCheck, BadgeDollarSign, Bell, BellOff, CalendarDays, Check, ChevronLeft, ChevronRight, CreditCard, Expand, Eye, Glasses, Hash, LayoutList, Loader2, MessageCircle, Minimize, Package, Pencil,
-  Handshake, MapPin, Megaphone, Receipt, RefreshCw, Search, ShoppingBag, Store, Sun, Tags, Target, TrendingUp, Trophy, UserRound, Users, WifiOff, X, Zap, ArrowDownRight, ArrowUpRight, History,
+  ChevronDown, Handshake, MapPin, Megaphone, Receipt, SlidersHorizontal, RefreshCw, Search, ShoppingBag, Store, Sun, Tags, Target, TrendingUp, Trophy, UserRound, Users, WifiOff, X, Zap, ArrowDownRight, ArrowUpRight, History,
 } from "lucide-react";
 import { clockOf, cutoffGap, formatPct, fullMonthLastYear, monthReachPct, ordersUntil, weekdayOf, yoyChange, yoyLabel, yoyPairsDetail, yoyRange } from "@/lib/sales-live/yoy";
 import { goalTitle } from "@/lib/sales-goals/network";
@@ -491,6 +491,7 @@ export default function LiveSalesPage() {
   const [fullscreen, setFullscreen] = useState(false);
   const [period, setPeriod] = useState<PeriodPreset>("today");
   const [network, setNetwork] = useState<Network>("propria");
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const franchise = network === "franquias";
   const [customFrom, setCustomFrom] = useState("");
   const [customTo, setCustomTo] = useState("");
@@ -892,6 +893,7 @@ export default function LiveSalesPage() {
     ...selectedStores.map((code) => ({ key: `s-${code}`, label: stores.find((item) => item.store === code)?.storeLabel ?? `Loja ${code}`, remove: () => pickStores(selectedStores.filter((item) => item !== code)) })),
     ...(["categories", "brands", "products"] as const).flatMap((key) => itemFilter[key].map((value) => ({ key: `${key}-${value}`, label: value, remove: () => pickItems(key, itemFilter[key].filter((item) => item !== value)) }))),
   ];
+  const extraFilterCount = (place ? 1 : 0) + itemFilter.categories.length + itemFilter.brands.length + itemFilter.products.length;
   const pickSeller = (next: string | null) => {
     setSeller(next);
     setPage(1);
@@ -931,7 +933,8 @@ export default function LiveSalesPage() {
 
   return (
     <main className="w-full min-w-0 space-y-4 px-3 pb-16 md:px-6 md:pb-10">
-      <header className="sticky top-0 z-30 -mx-3 space-y-2.5 border-b border-slate-200/60 bg-white/85 px-3 pb-2.5 pt-3 backdrop-blur-xl dark:border-white/5 dark:bg-[#051647]/85 md:static md:mx-0 md:border-0 md:bg-transparent md:px-0 md:pt-5 md:backdrop-blur-none md:dark:bg-transparent">
+      {/* Sem fixar no topo no celular: com abas e filtros o cabeçalho ocupava metade da tela ao rolar o feed. */}
+      <header className="relative -mx-3 space-y-2.5 border-b border-slate-200/60 bg-white/85 px-3 pb-2.5 pt-3 dark:border-white/5 dark:bg-[#051647]/85 md:static md:mx-0 md:border-0 md:bg-transparent md:px-0 md:pt-5 md:backdrop-blur-none md:dark:bg-transparent">
         <div className="flex items-center justify-between gap-2">
           <div className="min-w-0">
             <p className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.14em] text-[#F7915E]">WAR MAP</p>
@@ -993,7 +996,14 @@ export default function LiveSalesPage() {
             </label>
           </div>
         </div>
-        <div className="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-4">
+        {/* Celular: estado, categoria, marca e produto ficam atrás de um botão para o faturamento aparecer logo na tela. */}
+        <button type="button" onClick={() => setFiltersOpen((open) => !open)} aria-expanded={filtersOpen} className="flex h-10 w-full cursor-pointer items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-700 sm:hidden dark:border-white/10 dark:bg-white/[0.04] dark:text-slate-200">
+          <span className="flex min-w-0 items-center gap-2"><SlidersHorizontal className="h-4 w-4 shrink-0 text-slate-400" /><span className="truncate">Mais filtros</span>
+            {extraFilterCount > 0 && <span className="grid h-5 min-w-5 place-items-center rounded-full bg-[#051647] px-1.5 text-[11px] font-bold text-white dark:bg-[#C4D600] dark:text-[#051647]">{extraFilterCount}</span>}
+          </span>
+          <ChevronDown className={`h-4 w-4 shrink-0 text-slate-400 transition-transform ${filtersOpen ? "rotate-180" : ""}`} />
+        </button>
+        <div className={`grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-4 ${filtersOpen ? "" : "max-sm:hidden"}`}>
           {places.length > 0 && (
             <div className="min-w-0 [&>button]:w-full [&>button]:max-w-none">
               <FilterSelect icon={MapPin} label="Estado ou região" allLabel="Todos os estados" value={place} options={places} onChange={pickPlace} />

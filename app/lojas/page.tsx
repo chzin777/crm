@@ -414,7 +414,31 @@ export default function LojasPage() {
           </label>
 
           <section aria-label="Lojas cadastradas" className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-[#07194f]">
-            <div className="overflow-x-auto">
+            {/* Celular: um cartão por loja (nome inteiro, cidade, bairro, status e contatos sem rolar para o lado). */}
+            <ul className="divide-y divide-slate-100 md:hidden dark:divide-slate-800">
+              {isLoading && <li className="px-4 py-8"><LoadingSpinner label="Carregando lojas..." className="w-full justify-center" /></li>}
+              {!isLoading && pagedStores.map((store) => (
+                <li key={store.id}>
+                  <button type="button" onClick={() => openForm(store)} aria-label={`Abrir detalhes da loja ${storeDisplayName(store)}`} className="flex w-full min-w-0 cursor-pointer items-start gap-3 px-4 py-3 text-left transition-colors hover:bg-slate-50/80 active:bg-slate-100 dark:hover:bg-slate-800/30">
+                    <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-[#C4D600]/20 text-[#051647] dark:bg-[#C4D600]/15 dark:text-[#C4D600]"><StoreIcon className="h-4 w-4" /></span>
+                    <span className="min-w-0 flex-1">
+                      <span className="flex min-w-0 items-start justify-between gap-2">
+                        <span className="min-w-0 break-words text-xs font-semibold text-slate-900 dark:text-white">{storeDisplayName(store)}</span>
+                        <span className={`shrink-0 whitespace-nowrap rounded-full px-2 py-0.5 text-[10px] font-semibold ${store.active ? "bg-[#C4D600]/20 text-[#051647] dark:text-[#C4D600]" : "bg-slate-100 text-slate-500 dark:bg-slate-800"}`}>{store.active ? "Ativa" : "Inativa"}</span>
+                      </span>
+                      <span className="mt-0.5 block break-words text-[11px] text-slate-500 dark:text-slate-400">
+                        {[store.city ? `${store.city}${store.state ? `/${store.state}` : ""}` : null, store.neighborhoods.length > 0 ? `${store.neighborhoods[0]}${store.radiusKm > 0 ? ` · raio ${store.radiusKm} km` : ""}` : null].filter(Boolean).join(" · ") || (store.kind || "Loja")}
+                      </span>
+                      <span className="mt-0.5 block text-[11px] text-slate-400">
+                        Contatos: {countsLoading && counts[String(store.number)] === undefined ? "..." : counts[String(store.number)] === undefined ? "—" : counts[String(store.number)].toLocaleString("pt-BR")}
+                      </span>
+                    </span>
+                  </button>
+                </li>
+              ))}
+              {!isLoading && visibleStores.length === 0 && <li className="px-4 py-14 text-center text-sm text-slate-500">Nenhuma loja encontrada.</li>}
+            </ul>
+            <div className="overflow-x-auto max-md:hidden">
               <table className="table-sticky-first w-full min-w-[820px] border-collapse text-left">
                 <thead className="bg-slate-50/80 text-[10px] font-bold uppercase text-slate-400 dark:bg-slate-800/40">
                   <tr>
@@ -483,7 +507,7 @@ export default function LojasPage() {
                   {[15, 30, 50, 100].map((size) => <option key={size} value={size}>{size}</option>)}
                 </select>
               </label>
-              <div className="flex items-center gap-3">
+              <div className="flex flex-wrap items-center gap-3">
                 <button type="button" disabled={currentPage <= 1} onClick={() => setPage(currentPage - 1)} className="cursor-pointer rounded-lg border border-slate-200 px-3 py-1 text-xs font-semibold text-slate-600 hover:cursor-pointer hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800">Anterior</button>
                 <span>Página {currentPage} de {totalPages} ({visibleStores.length} lojas)</span>
                 <button type="button" disabled={currentPage >= totalPages} onClick={() => setPage(currentPage + 1)} className="cursor-pointer rounded-lg border border-slate-200 px-3 py-1 text-xs font-semibold text-slate-600 hover:cursor-pointer hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800">Próxima</button>

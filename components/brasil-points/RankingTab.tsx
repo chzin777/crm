@@ -74,7 +74,30 @@ export function RankingTab() {
           {data.items.length === 0 ? (
             <p className="px-4 py-10 text-center text-sm text-slate-400">Nenhum vendedor ligado a usuário ainda. Faça o vínculo em Campanhas e premiações → Vendedores x usuários.</p>
           ) : (
-            <div className="overflow-x-auto">
+            <>
+            {/* Celular: um cartão por vendedor (posição, pontos, ganhos/perdas e saldo sem rolar para o lado). */}
+            <ul className="divide-y divide-slate-100 md:hidden dark:divide-white/5">
+              {data.items.map((row) => (
+                <li key={row.userId} className="flex min-w-0 items-center gap-3 px-3 py-3">
+                  <span className="grid w-6 shrink-0 place-items-center text-sm font-bold tabular-nums text-slate-500">{row.position <= 3 ? <Medal className={`h-4 w-4 ${row.position === 1 ? "text-[#C4D600]" : row.position === 2 ? "text-slate-400" : "text-[#F7915E]"}`} /> : row.position}</span>
+                  <button type="button" onClick={() => setViewing(row)} className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-left">
+                    <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[#051647] text-[11px] font-bold text-white dark:bg-[#C4D600] dark:text-[#051647]">{row.initials}</span>
+                    <span className="min-w-0">
+                      <span className="block break-words text-sm font-semibold leading-tight text-slate-800 dark:text-slate-100">{row.name}</span>
+                      <span className="mt-0.5 block text-[11px] tabular-nums text-slate-500">
+                        {row.store ? `Loja ${row.store} · ` : ""}<span className="text-emerald-600 dark:text-emerald-400">+{row.earnedMonth.toLocaleString("pt-BR")}</span> <span className="text-red-600 dark:text-red-400">−{row.lostMonth.toLocaleString("pt-BR")}</span> no mês
+                      </span>
+                    </span>
+                  </button>
+                  <span className="shrink-0 text-right">
+                    <span className="block text-base font-extrabold tabular-nums text-[#051647] dark:text-white">{row.points.toLocaleString("pt-BR")}</span>
+                    <span className="block text-[10px] tabular-nums text-slate-500">saldo {row.balance.toLocaleString("pt-BR")}</span>
+                  </span>
+                  {canLaunch && <button type="button" onClick={() => setManualFor(row)} aria-label={`Lançar pontos para ${row.name}`} className={`${ghostButton} shrink-0 px-2.5`}>Lançar</button>}
+                </li>
+              ))}
+            </ul>
+            <div className="overflow-x-auto max-md:hidden">
               <table className="table-sticky-first w-full min-w-[720px] text-sm">
                 <thead className="bg-slate-50 text-left text-[11px] uppercase tracking-wide text-slate-500 dark:bg-white/[0.03] dark:text-slate-400">
                   <tr><th className="px-4 py-2.5">#</th><th className="px-2 py-2.5">Vendedor</th><th className="px-2 py-2.5">Loja</th><th className="px-2 py-2.5 text-right">{period === "month" ? "Pontos do mês" : "Pontos totais"}</th><th className="px-2 py-2.5 text-right">Ganhos (mês)</th><th className="px-2 py-2.5 text-right">Perdas (mês)</th><th className="px-2 py-2.5 text-right">Saldo</th><th className="px-4 py-2.5" /></tr>
@@ -99,6 +122,7 @@ export function RankingTab() {
                 </tbody>
               </table>
             </div>
+            </>
           )}
         </section>
       )}

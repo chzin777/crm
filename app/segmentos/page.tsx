@@ -950,7 +950,7 @@ export default function SegmentosPage() {
               <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">Segmentos</h1>
               <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Organize públicos por comportamento, compra e relacionamento.</p>
             </div>
-            <div className="flex items-center gap-3">
+            <div className="flex flex-wrap items-center gap-2 sm:gap-3 [&>button]:whitespace-nowrap">
               <button type="button" onClick={() => void segmentsReload()} disabled={segmentsLoading} aria-label="Atualizar lista" title="Atualizar lista" className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-700 shadow-sm hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50">
                 <RefreshCw className={`h-4 w-4 ${segmentsLoading ? "animate-spin" : ""}`} />
                 Atualizar
@@ -966,7 +966,7 @@ export default function SegmentosPage() {
             </div>
           </div>
 
-          <section aria-label="Resumo dos segmentos" className="grid grid-cols-1 gap-3 sm:grid-cols-2 2xl:grid-cols-4">
+          <section aria-label="Resumo dos segmentos" className="grid grid-cols-2 gap-3 2xl:grid-cols-4">
             {metrics.map((metric) => {
               const Icon = metric.icon;
               return (

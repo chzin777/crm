@@ -141,7 +141,7 @@ export default function ClientesVipPage() {
               <p className="mt-3 text-2xl font-bold tabular-nums text-[#051647] dark:text-white">{info ? info.count.toLocaleString("pt-BR") : "—"}</p>
               <p className="text-[11px] text-slate-500 dark:text-slate-400">{data ? tierRangeLabel(item, data.thresholds) : "Carregando..."}</p>
               <div className="mt-3 h-1 overflow-hidden rounded-full bg-slate-100 dark:bg-white/10"><div className="h-full rounded-full bg-[#C4D600]" style={{ width: `${Math.min(100, share)}%` }} /></div>
-              <dl className="mt-3 grid grid-cols-2 gap-2 border-t border-slate-100 pt-2.5 dark:border-slate-800">
+              <dl className="mt-3 grid grid-cols-1 gap-1.5 border-t sm:grid-cols-2 sm:gap-2 border-slate-100 pt-2.5 dark:border-slate-800">
                 <div className="min-w-0"><dt className="text-[10px] text-slate-400">Score médio</dt><dd className="truncate text-xs font-bold tabular-nums text-[#051647] dark:text-white">{info ? `${info.avgScore.toLocaleString("pt-BR")} pts` : "—"}</dd></div>
                 <div className="min-w-0"><dt className="text-[10px] text-slate-400">Gasto médio</dt><dd className="truncate text-xs font-bold tabular-nums text-[#051647] dark:text-white">{info ? money(info.avgSpent) : "—"}</dd></div>
               </dl>
