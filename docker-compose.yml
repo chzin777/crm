@@ -50,26 +50,29 @@ services:
       SERVER_IDLE_TIMEOUT: 600
       SERVER_LIFETIME: 3600
       AUTH_TYPE: scram-sha-256
+    # Só o próprio servidor acessa (antes ficava aberto para a rede toda); os containers usam a rede crm-network
     ports:
-    - 6432:5432
+    - 127.0.0.1:6432:5432
     networks:
     - crm-network
   redis:
     image: redis:7-alpine
     container_name: crm-redis
     restart: unless-stopped
-    command: redis-server --appendonly yes --maxmemory 256mb --maxmemory-policy allkeys-lru
+    # Com senha (CRM_REDIS_PASSWORD no .env do servidor) e aberto só para o próprio servidor
+    command: ["sh", "-c", "exec redis-server --appendonly yes --maxmemory 256mb --maxmemory-policy allkeys-lru --requirepass \"$${REDIS_PASSWORD}\""]
+    environment:
+      REDIS_PASSWORD: ${CRM_REDIS_PASSWORD:?Configure CRM_REDIS_PASSWORD no .env}
     ports:
-    - "6379:6379"
+    - "127.0.0.1:6379:6379"
     volumes:
     - ./redis/data:/data
     networks:
     - crm-network
     healthcheck:
       test:
-      - CMD
-      - redis-cli
-      - ping
+      - CMD-SHELL
+      - redis-cli -a "$$REDIS_PASSWORD" --no-auth-warning ping | grep -q PONG
       interval: 10s
       timeout: 5s
       retries: 5
@@ -117,7 +120,7 @@ services:
         BETTER_AUTH_URL: https://crm.oticasbrasil.com.br
         NEXT_PUBLIC_APP_URL: https://crm.oticasbrasil.com.br
         DATABASE_URL: postgres://crm_user:CrmSecure2024!Pass@pgbouncer:5432/crm
-        REDIS_URL: redis://redis:6379/0
+        REDIS_URL: redis://:${CRM_REDIS_PASSWORD:?Configure CRM_REDIS_PASSWORD no .env}@redis:6379/0
         MINIO_ENDPOINT: 172.30.20.15
         CHAT_CRON_TOKEN: ${CHAT_CRON_TOKEN:-}
       networks:
