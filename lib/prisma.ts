@@ -10,7 +10,8 @@ const globalForPrisma = globalThis as typeof globalThis & {
 
 const createPrismaClient = () => {
   const connectionString = createDatabaseUrl(process.env);
-  const pool = new Pool({ connectionString });
+  // Telas com várias consultas em paralelo esperavam na fila do pool padrão (10); o PgBouncer aceita até 200 clientes.
+  const pool = new Pool({ connectionString, max: 20 });
   const adapter = new PrismaPg(pool);
   return new PrismaClient({ adapter });
 };

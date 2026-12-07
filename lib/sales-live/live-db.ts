@@ -1,5 +1,6 @@
 import "server-only";
 import { prisma } from "@/lib/prisma";
+import { cached } from "@/lib/cache";
 import { addDays, brDay } from "@/lib/br-time";
 import { storeErpCode, storeFriendlyLabel, titlePlace } from "@/lib/stores";
 import { getMetaPricing } from "@/lib/meta-pricing";
@@ -129,18 +130,24 @@ async function matchCampaignOrders(items: SaleItem[], drafts: LiveOrder[]) {
   if (!phones.length && !cpfs.length) return result;
   const firstDay = drafts.map((order) => order.orderDay ?? order.day ?? brDay()).sort()[0];
   const since = new Date(`${addDays(firstDay, -90)}T00:00:00-03:00`);
+  // Só os cadastros com CPF dos pedidos (índice em cpfDigits): cruzar o envio com o cadastro inteiro varria todos os contatos.
+  // CPF de cadastro fora da lista não casa com nenhum pedido, então devolver só os da lista não muda o resultado.
   const rows = await prisma.$queryRaw<{ campaign: string; sent: Date; pkey: string | null; cpf: string | null }[]>`
-    WITH m AS (
-      SELECT cm."campaignId", cm."sentAt", regexp_replace(cm.phone, '\D', '', 'g') AS d, ct."cpfDigits" AS cpf
-      FROM "CampaignMessage" cm LEFT JOIN "Contact" ct ON ct.id = cm."contactId"
+    WITH k AS (
+      SELECT id, "cpfDigits" AS cpf FROM "Contact" WHERE "cpfDigits" = ANY(${cpfs.length ? cpfs : [""]}::text[])
+    ), m AS MATERIALIZED (
+      SELECT cm."campaignId", cm."sentAt", regexp_replace(cm.phone, '\D', '', 'g') AS d, cm."contactId"
+      FROM "CampaignMessage" cm
       WHERE cm."sentAt" >= ${since} AND cm.status::text <> 'failed'
         AND (cm."deliveredAt" IS NOT NULL OR cm."readAt" IS NOT NULL OR cm."repliedAt" IS NOT NULL)
-    ), n AS (
-      SELECT "campaignId", "sentAt", CASE WHEN length(d) >= 12 AND d LIKE '55%' THEN substr(d, 3) ELSE d END AS d, cpf FROM m
+    ), n AS MATERIALIZED (
+      SELECT "campaignId", "sentAt", CASE WHEN length(d) >= 12 AND d LIKE '55%' THEN substr(d, 3) ELSE d END AS d, "contactId" FROM m
+    ), p AS MATERIALIZED (
+      SELECT "campaignId", "sentAt", "contactId", CASE WHEN length(d) >= 10 THEN substr(d, 1, 2) || right(d, 8) END AS pkey FROM n
     )
-    SELECT "campaignId" AS campaign, "sentAt" AS sent, CASE WHEN length(d) >= 10 THEN substr(d, 1, 2) || right(d, 8) END AS pkey, cpf FROM n
-    WHERE (length(d) >= 10 AND substr(d, 1, 2) || right(d, 8) = ANY(${phones.length ? phones : [""]}::text[]))
-       OR (cpf IS NOT NULL AND cpf = ANY(${cpfs.length ? cpfs : [""]}::text[]))`;
+    SELECT p."campaignId" AS campaign, p."sentAt" AS sent, p.pkey, k.cpf
+    FROM p LEFT JOIN k ON k.id = p."contactId"
+    WHERE p.pkey = ANY(${phones.length ? phones : [""]}::text[]) OR k.cpf IS NOT NULL`;
   if (!rows.length) return result;
   const touches: CampaignTouch[] = rows.map((row) => ({ campaignId: row.campaign, sentAt: new Date(row.sent), phone: row.pkey, cpf: row.cpf }));
   const catalog = await campaignCatalog();
@@ -250,7 +257,15 @@ export async function soldItems(from: string, to: string): Promise<{ day: string
   return { day: from, items, updatedAt: new Date().toISOString(), storeLabel };
 }
 
+/**
+ * Período guardado no Redis: várias telas (e o recarregar de cada uma) dividem o mesmo cálculo. Período que inclui
+ * hoje vale 20 s (as franquias atualizam a cada 15 s); período fechado, 5 min.
+ */
 export async function periodSnapshot(from: string, to: string, network: SalesNetwork = "own"): Promise<LiveSnapshot> {
+  return cached(`vendas:periodo:${network}:${from}:${to}`, to >= brDay() ? 20 : 300, () => loadPeriodSnapshot(from, to, network));
+}
+
+async function loadPeriodSnapshot(from: string, to: string, network: SalesNetwork): Promise<LiveSnapshot> {
   const body = await fetchPeriod(from, to, network);
   const items = body.items;
   const returns = parseReturns(body.returns, from);
