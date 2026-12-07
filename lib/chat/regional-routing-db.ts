@@ -5,9 +5,9 @@ import { addSystemMessage, firstActiveQueue } from "@/lib/chat/conversation";
 import { effectivePresence } from "@/lib/chat/presence-status";
 import { storeErpCode } from "@/lib/stores";
 import {
-  DEFAULT_REGIONAL_ROUTING, REGIONAL_ROUTING_KEY, TOCANTINS_QUEUE_ID, TOCANTINS_QUEUE_NAME, TOCANTINS_TAG,
-  decideRegion, keepsRegionalQueue, mergeRegionalRouting, regionalTarget,
-  type AdReferral, type RegionDecision, type RegionalRoutingSettings,
+  REGIONAL_ROUTING_KEY, TOCANTINS_QUEUE_ID, TOCANTINS_QUEUE_NAME, TOCANTINS_RULE,
+  decideRegion, keepsRegionalQueue, readRegionRule, regionalTarget,
+  type AdReferral, type RegionDecision, type RegionRule,
 } from "@/lib/chat/regional-routing";
 
 /** Fila "Vendas Tocantins" sempre existe (id fixo): pronta antes de ter atendentes vinculados. */
@@ -19,36 +19,16 @@ export async function ensureTocantinsQueue() {
   });
 }
 
-// Lida a cada mensagem recebida: 30 s em memória (a outra cor do blue/green vê a mudança em até 30 s).
-let memo: { at: number; value: RegionalRoutingSettings } | null = null;
-
-export async function readRegionalRouting(): Promise<RegionalRoutingSettings> {
-  if (memo && Date.now() - memo.at < 30_000) return memo.value;
-  const row = await prisma.crmWorkspaceData.findUnique({ where: { key: REGIONAL_ROUTING_KEY }, select: { value: true } });
-  const value = mergeRegionalRouting(row?.value ?? DEFAULT_REGIONAL_ROUTING);
-  memo = { at: Date.now(), value };
-  return value;
-}
-
-export async function saveRegionalRouting(settings: RegionalRoutingSettings) {
-  const value = mergeRegionalRouting(settings);
-  memo = { at: Date.now(), value };
-  await prisma.crmWorkspaceData.upsert({
-    where: { key: REGIONAL_ROUTING_KEY },
-    create: { key: REGIONAL_ROUTING_KEY, value: value as unknown as Prisma.InputJsonValue },
-    update: { value: value as unknown as Prisma.InputJsonValue },
-  });
-  return value;
-}
-
 /** Atendentes vinculados à fila e quantos estão Online agora (mesma regra do rodízio). */
 export async function queueAvailability(queueId: string) {
   const [queue, members] = await Promise.all([
-    prisma.chatQueue.findUnique({ where: { id: queueId }, select: { name: true, archivedAt: true } }),
-    prisma.chatQueueMember.findMany({
-      where: { queueId, user: { banned: false } },
-      select: { user: { select: { chatAgent: { select: { lastSeenAt: true, lastActivityAt: true, paused: true, presenceStatus: true } } } } },
-    }),
+    queueId ? prisma.chatQueue.findUnique({ where: { id: queueId }, select: { name: true, archivedAt: true } }) : null,
+    queueId
+      ? prisma.chatQueueMember.findMany({
+        where: { queueId, user: { banned: false } },
+        select: { user: { select: { chatAgent: { select: { lastSeenAt: true, lastActivityAt: true, paused: true, presenceStatus: true } } } } },
+      })
+      : [],
   ]);
   return {
     name: queue?.name ?? null,
@@ -74,11 +54,13 @@ async function storeStates() {
   return states;
 }
 
+type Extra = { referral?: AdReferral | null; firstMessage?: string | null; triageText?: string | null };
+
 /** Sinais do cadastro e do histórico de compras do contato + anúncio/mensagem, e a decisão da cascata. */
-export async function detectRegion(contactId: string, phone: string, extra: { referral?: AdReferral | null; firstMessage?: string | null; triageText?: string | null }, settings: RegionalRoutingSettings): Promise<RegionDecision> {
+export async function detectRegion(contactId: string, phone: string, extra: Extra, rule: RegionRule): Promise<RegionDecision> {
   const contact = await prisma.contact.findUnique({ where: { id: contactId }, select: { state: true, city: true, store: true, sourceKey: true } });
-  const states = await storeStates();
-  const last = contact?.sourceKey
+  const states = rule.useRecurring ? await storeStates() : new Map<string, { state: string; name: string }>();
+  const last = rule.useRecurring && contact?.sourceKey
     ? await prisma.$queryRaw<{ store: string | null }[]>`
         SELECT store FROM "VmsetSale" WHERE "sourceKey" = ${contact.sourceKey} AND type = 'Venda' ORDER BY "orderDate" DESC LIMIT 1`.catch(() => [])
     : [];
@@ -94,62 +76,132 @@ export async function detectRegion(contactId: string, phone: string, extra: { re
     referral: extra.referral ?? null,
     firstMessage: extra.firstMessage ?? null,
     triageText: extra.triageText ?? null,
-  }, settings);
+  }, rule);
 }
 
-type RoutableConversation = Pick<ChatConversation, "id" | "contactId" | "phone" | "queueId" | "assigneeId" | "closedAt" | "tags">;
+export type RegionOutcome = { outcome: "routed" | "fallback" | "other"; decision: RegionDecision; queueName: string | null; message: string };
 
 /**
- * Marca a conversa do TO (etiqueta Tocantins + nota com o motivo) e a coloca na fila Vendas Tocantins, ou na fila
- * normal quando a do TO não pode atender agora. Nunca mexe em conversa com dono ou encerrada. Falha aqui não pode
- * perder a mensagem: quem chama ignora o erro.
+ * Passo "Rotear por região": marca a conversa da região (etiqueta + nota com o motivo) e a põe na fila da região,
+ * ou na fila normal quando a da região não pode atender agora. Conversa com dono, encerrada ou já marcada não muda.
  */
-export async function applyRegionalRouting(conversation: RoutableConversation, extra: { referral?: AdReferral | null; firstMessage?: string | null; triageText?: string | null }) {
-  if (conversation.assigneeId || conversation.closedAt || conversation.tags.includes(TOCANTINS_TAG)) return null;
-  const settings = await readRegionalRouting();
-  if (!settings.enabled) return null;
-  if (extra.triageText && !settings.botTriage) return null;
-  const decision = await detectRegion(conversation.contactId, conversation.phone, extra, settings);
-  if (decision.region !== "TO") return decision;
+export async function routeByRegion(conversationId: string, rule: RegionRule, extra: Extra, options: { dryRun?: boolean } = {}): Promise<RegionOutcome> {
+  const conversation = await prisma.chatConversation.findUnique({ where: { id: conversationId }, select: { id: true, contactId: true, phone: true, queueId: true, assigneeId: true, closedAt: true, tags: true } });
+  if (!conversation) throw new Error("Conversa não encontrada.");
+  const tagged = Boolean(rule.tag && conversation.tags.includes(rule.tag));
+  const decision = tagged ? { region: "in" as const, source: null, reason: `Conversa já marcada com ${rule.tag}` } : await detectRegion(conversation.contactId, conversation.phone, extra, rule);
+  if (decision.region !== "in") return { outcome: "other", decision, queueName: null, message: `Fora da região ${rule.name}: ${decision.reason}` };
 
-  await ensureTocantinsQueue();
-  const availability = await queueAvailability(settings.queueId);
-  const fallback = conversation.queueId && conversation.queueId !== settings.queueId ? conversation.queueId : (await firstActiveQueue())?.id ?? null;
-  const target = regionalTarget({ settings, queueActive: availability.active, members: availability.members, online: availability.online, fallbackQueueId: fallback });
+  const availability = await queueAvailability(rule.queueId);
+  const fallback = conversation.queueId && conversation.queueId !== rule.queueId ? conversation.queueId : (await firstActiveQueue())?.id ?? null;
+  const target = regionalTarget({ rule, queueName: availability.name, queueActive: availability.active, members: availability.members, online: availability.online, fallbackQueueId: fallback });
+  const outcome = target.routed ? "routed" : "fallback";
+  const message = target.routed
+    ? `Cliente de ${rule.name} (${decision.reason}): fila ${availability.name ?? rule.queueId}`
+    : `Cliente de ${rule.name} (${decision.reason}), mas ${target.note}: segue na fila normal com a etiqueta ${rule.tag}`;
+  if (options.dryRun || tagged || conversation.assigneeId || conversation.closedAt) return { outcome, decision, queueName: availability.name, message: options.dryRun ? message : `${message} (conversa já marcada, com atendente ou encerrada: nada mudou)` };
+
   const updated = await prisma.chatConversation.updateMany({
     where: { id: conversation.id, assigneeId: null, closedAt: null },
-    data: { tags: [...conversation.tags.filter((tag) => tag !== TOCANTINS_TAG), TOCANTINS_TAG], ...(target.routed ? { queueId: target.queueId } : {}) },
+    data: { tags: [...conversation.tags.filter((tag) => tag !== rule.tag), ...(rule.tag ? [rule.tag] : [])], ...(target.routed ? { queueId: rule.queueId } : {}) },
   });
-  if (updated.count === 0) return decision;
-  await addSystemMessage(
-    conversation.id,
-    target.routed
-      ? `Roteamento regional: cliente do Tocantins (${decision.reason}). Fila ${availability.name ?? TOCANTINS_QUEUE_NAME}.`
-      : `Roteamento regional: cliente do Tocantins (${decision.reason}), mas ${target.note}. Segue na fila normal com a etiqueta ${TOCANTINS_TAG}.`,
-  );
-  console.log(`[roteamento] ${conversation.id}: TO (${decision.source}) -> ${target.routed ? "Vendas Tocantins" : `fila normal (${target.note})`}`);
-  return decision;
+  if (updated.count) await addSystemMessage(conversation.id, `Roteamento por região: ${message}.`);
+  console.log(`[roteamento] ${conversation.id}: ${rule.name} (${decision.source}) -> ${outcome}`);
+  return { outcome, decision, queueName: availability.name, message };
+}
+
+// ---------------------------------------------------------------- Regras dos fluxos ativos (transbordo e triagem)
+
+let memo: { at: number; rules: RegionRule[] } | null = null;
+
+/** Passos "Rotear por região" das automações ativas (30 s em memória). */
+export async function activeRegionRules(): Promise<RegionRule[]> {
+  if (memo && Date.now() - memo.at < 30_000) return memo.rules;
+  const flows = await prisma.automationFlow.findMany({ where: { status: "active" }, select: { nodes: true } });
+  const rules = flows.flatMap((flow) => (Array.isArray(flow.nodes) ? (flow.nodes as unknown as ({ type?: string; data?: { config?: unknown } } | null)[]) : []))
+    .filter((node) => node?.type === "route_region")
+    .map((node) => readRegionRule(node?.data?.config))
+    .filter((rule) => rule.queueId && rule.tag);
+  memo = { at: Date.now(), rules };
+  return rules;
 }
 
 /**
- * Transbordo (IA/menu) de conversa marcada como TO: troca a fila de vendas/geral pela do Tocantins quando ela pode
- * atender; assunto específico ou pedido de pessoa pelo nome segue como escolhido.
+ * Transbordo (IA/menu) de conversa marcada com uma região: a fila escolhida vira a da região quando ela pode atender;
+ * filas de assunto específico (parâmetro do passo) ou pedido de pessoa pelo nome seguem como escolhidos.
  */
 export async function regionalHandoffQueue(conversation: Pick<ChatConversation, "tags">, target: { id: string | null; name: string | null; source?: string | null }) {
-  if (!conversation.tags.includes(TOCANTINS_TAG) || !keepsRegionalQueue(target)) return null;
-  const settings = await readRegionalRouting();
-  if (!settings.enabled || target.id === settings.queueId) return null;
-  const availability = await queueAvailability(settings.queueId);
-  const choice = regionalTarget({ settings, queueActive: availability.active, members: availability.members, online: availability.online, fallbackQueueId: target.id });
-  return choice.routed ? { id: settings.queueId, name: availability.name ?? TOCANTINS_QUEUE_NAME } : null;
+  for (const rule of await activeRegionRules()) {
+    if (!rule.handoffOverride || !conversation.tags.includes(rule.tag) || target.id === rule.queueId || !keepsRegionalQueue(target, rule.keepQueues)) continue;
+    const availability = await queueAvailability(rule.queueId);
+    const choice = regionalTarget({ rule, queueActive: availability.active, members: availability.members, online: availability.online, fallbackQueueId: target.id });
+    if (choice.routed) return { id: rule.queueId, name: availability.name ?? rule.name, region: rule.name };
+  }
+  return null;
 }
 
-/** Triagem por IA ligada e região ainda desconhecida: orientação para a IA perguntar a cidade (uma vez, com naturalidade). */
+/** Triagem pela IA ligada e região ainda desconhecida: orientação do passo para a IA perguntar a cidade. */
 export async function regionTriageFact(conversation: Pick<ChatConversation, "contactId" | "phone" | "tags">): Promise<string | null> {
-  if (conversation.tags.includes(TOCANTINS_TAG)) return null;
-  const settings = await readRegionalRouting();
-  if (!settings.enabled || !settings.botTriage) return null;
-  const decision = await detectRegion(conversation.contactId, conversation.phone, {}, settings);
-  if (decision.region) return null;
-  return "TRIAGEM DE REGIÃO: ainda não sabemos de qual cidade o cliente fala. Se ele ainda não disse, pergunte de forma natural e curta em qual cidade ele está (uma vez só, junto da sua resposta), para direcioná-lo à equipe da região. Não pergunte de novo se ele já respondeu.";
+  const rules = (await activeRegionRules()).filter((rule) => rule.botTriage);
+  if (!rules.length || rules.some((rule) => conversation.tags.includes(rule.tag))) return null;
+  for (const rule of rules) {
+    if ((await detectRegion(conversation.contactId, conversation.phone, {}, rule)).region) return null;
+  }
+  return rules[0].triagePrompt;
+}
+
+/** Resposta do cliente com a triagem ligada ("sou de Palmas", CEP): roteia pela região que ela indicar. */
+export async function applyRegionTriage(conversation: Pick<ChatConversation, "id" | "tags" | "assigneeId" | "closedAt">, text: string) {
+  if (!text.trim() || conversation.assigneeId || conversation.closedAt) return null;
+  const rules = (await activeRegionRules()).filter((rule) => rule.botTriage);
+  if (rules.some((rule) => conversation.tags.includes(rule.tag))) return null;
+  for (const rule of rules) {
+    const result = await routeByRegion(conversation.id, { ...rule, useRecurring: false, useAds: false, useRegistration: false, useDdd: false }, { triageText: text });
+    if (result.outcome !== "other") return result;
+  }
+  return null;
+}
+
+// ---------------------------------------------------------------- Fluxo padrão
+
+const SEED_MARKER = "automation-regional-routing-seeded";
+let seeded = false;
+
+/**
+ * Cria uma única vez o fluxo "Roteamento por região: Tocantins" (Nova conversa no WhatsApp → Rotear por região),
+ * com as regras que estavam na tela /filas (v2.1.0). Excluído pelo usuário, não volta.
+ */
+export async function ensureRegionalFlow() {
+  if (seeded) return;
+  const marker = await prisma.crmWorkspaceData.findUnique({ where: { key: SEED_MARKER }, select: { key: true } });
+  if (!marker) {
+    await ensureTocantinsQueue();
+    const legacy = (await prisma.crmWorkspaceData.findUnique({ where: { key: REGIONAL_ROUTING_KEY }, select: { value: true } }))?.value as Record<string, unknown> | null;
+    const rule = readRegionRule(legacy ?? {}, TOCANTINS_RULE);
+    const nodes = [
+      { id: "gatilho", type: "trigger_conversation_opened", position: { x: 0, y: 0 }, data: { config: { onlyAds: false } } },
+      { id: "regiao", type: "route_region", position: { x: 0, y: 170 }, data: { config: rule } },
+    ];
+    const edges = [{ id: "gatilho-out-regiao", source: "gatilho", target: "regiao", sourceHandle: null }];
+    try {
+      await prisma.$transaction([
+        prisma.crmWorkspaceData.create({ data: { key: SEED_MARKER, value: { at: new Date().toISOString() } } }),
+        prisma.automationFlow.create({
+          data: {
+            name: "Roteamento por região: Tocantins",
+            description: "Cliente do Tocantins (recorrente, lead de anúncio, cadastro ou DDD 63) vai para a fila Vendas Tocantins com a etiqueta Tocantins. Edite o passo para mudar as regras ou duplique o fluxo para outra região.",
+            status: legacy?.enabled === false ? "paused" : "active",
+            triggerType: "trigger_conversation_opened",
+            nodes: nodes as unknown as Prisma.InputJsonValue,
+            edges: edges as unknown as Prisma.InputJsonValue,
+          },
+        }),
+      ]);
+      memo = null;
+    } catch (error) {
+      // Outro container (Blue/Green) criou ao mesmo tempo.
+      if (!(error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002")) throw error;
+    }
+  }
+  seeded = true;
 }

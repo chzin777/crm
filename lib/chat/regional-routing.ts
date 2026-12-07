@@ -1,35 +1,20 @@
 /**
  * Roteamento por região do WhatsApp (função pura, testada em tests/regional-routing.test.ts).
  *
- * Cascata para decidir se o cliente é do Tocantins (TO), parando no primeiro sinal conclusivo:
- *   1. Cliente recorrente: loja da última compra no VMSet ou loja do cadastro (TO ou outro estado).
- *   2. Lead de anúncio (Click-to-WhatsApp): id do anúncio/campanha ou texto do anúncio/link ligado ao TO.
- *   3. Cadastro: UF, cidade do TO ou CEP 77000-000 a 77999-999 (UF de outro estado encerra como "outro").
- *   4. DDD 63 do telefone (só confirma TO; outro DDD não descarta).
- * Com a triagem por IA ligada, a resposta do cliente ("sou de Palmas", CEP) também conta.
+ * As regras são parâmetros do passo "Rotear por região" das automações (/automacoes): UF, cidades, DDDs, faixa de CEP,
+ * anúncios, fila de destino, etiqueta, triagem pela IA e quais sinais valem. Cascata, parando no primeiro sinal
+ * conclusivo (cada sinal pode ser desligado no passo):
+ *   1. Cliente recorrente: loja da última compra no VMSet ou loja do cadastro (da região ou de outro estado).
+ *   2. Lead de anúncio (Click-to-WhatsApp): id do anúncio ou texto do anúncio/link/mensagem pronta citando a região.
+ *   3. Cadastro: UF, cidade da região ou CEP na faixa (UF de outro estado encerra como "fora").
+ *   4. DDD (só confirma a região; outro DDD não descarta).
+ * Com a triagem pela IA ligada, a resposta do cliente (cidade ou CEP) também conta.
  */
 
+/** Configuração antiga (v2.1.0, tela /filas): vira o fluxo padrão "Roteamento por região: Tocantins". */
 export const REGIONAL_ROUTING_KEY = "chat:regional-routing";
 export const TOCANTINS_QUEUE_ID = "queue-vendas-tocantins";
 export const TOCANTINS_QUEUE_NAME = "Vendas Tocantins";
-export const TOCANTINS_TAG = "Tocantins";
-
-export type RegionalRoutingSettings = {
-  /** Liga o roteamento automático de clientes do TO para a fila da região. */
-  enabled: boolean;
-  /** Triagem por IA: sem sinal no cadastro, a IA pergunta a cidade e a resposta define a fila. Desligada, nada de pergunta extra. */
-  botTriage: boolean;
-  /** Fila sem ninguém online (ou sem atendentes vinculados): a conversa segue na fila normal com a etiqueta Tocantins. */
-  fallbackWhenOffline: boolean;
-  queueId: string;
-  ddds: string[];
-  cepFrom: string;
-  cepTo: string;
-  /** Ids de anúncio/campanha/conjunto (source_id do Click-to-WhatsApp) que são do TO. */
-  adIds: string[];
-  /** Palavras no anúncio (título, texto, link) ou na mensagem pronta do anúncio que indicam o TO. */
-  adKeywords: string[];
-};
 
 export const TOCANTINS_CITIES = [
   "Palmas", "Araguaína", "Gurupi", "Porto Nacional", "Paraíso do Tocantins", "Colinas do Tocantins", "Guaraí", "Tocantinópolis",
@@ -37,40 +22,106 @@ export const TOCANTINS_CITIES = [
   "Pedro Afonso", "Taguatinga do Tocantins", "Lagoa da Confusão", "Xambioá", "Arraias", "Natividade", "Wanderlândia", "Miranorte",
 ];
 
-export const DEFAULT_REGIONAL_ROUTING: RegionalRoutingSettings = {
-  enabled: true,
-  botTriage: false,
-  fallbackWhenOffline: true,
-  queueId: TOCANTINS_QUEUE_ID,
-  ddds: ["63"],
-  cepFrom: "77000000",
-  cepTo: "77999999",
-  adIds: [],
-  adKeywords: ["Tocantins", ...TOCANTINS_CITIES],
+export const DEFAULT_AD_MARKERS = ["anúncio", "anuncio", "vi o seu", "vi a sua", "vim pelo", "vim pela", "instagram", "facebook", "promoção"];
+export const DEFAULT_KEEP_QUEUES = ["Financeiro", "Pós-venda", "Laboratório", "Cobrança", "Crediário", "SAC", "Troca", "Garantia"];
+export const DEFAULT_TRIAGE_PROMPT = "TRIAGEM DE REGIÃO: ainda não sabemos de qual cidade o cliente fala. Se ele ainda não disse, pergunte de forma natural e curta em qual cidade ele está (uma vez só, junto da sua resposta), para direcioná-lo à equipe da região. Não pergunte de novo se ele já respondeu.";
+
+/** Regras de uma região: os campos do passo "Rotear por região". */
+export type RegionRule = {
+  /** Nome da região nas notas ("Tocantins"). */
+  name: string;
+  /** UF do cadastro do cliente e das lojas ("TO"). */
+  uf: string;
+  /** Etiqueta aplicada na conversa da região (também marca a conversa para o transbordo da IA/menu). */
+  tag: string;
+  queueId: string;
+  cities: string[];
+  ddds: string[];
+  cepFrom: string;
+  cepTo: string;
+  /** Ids de anúncio (source_id do Click-to-WhatsApp) da região. */
+  adIds: string[];
+  /** Palavras no anúncio (título, texto, link) ou na mensagem pronta que indicam a região; vazio = nome + cidades. */
+  adKeywords: string[];
+  /** Expressões que indicam que a primeira mensagem veio de anúncio ("vi o anúncio", "instagram"). */
+  adMarkers: string[];
+  useRecurring: boolean;
+  useAds: boolean;
+  useRegistration: boolean;
+  useDdd: boolean;
+  /** Sem atendente Online na fila: a conversa segue na fila normal com a etiqueta. */
+  fallbackWhenOffline: boolean;
+  /** Transbordo da IA/menu de conversa da região troca a fila escolhida pela da região. */
+  handoffOverride: boolean;
+  /** Filas (nome contém) que o transbordo mantém: assunto específico não vai para a fila da região. */
+  keepQueues: string[];
+  /** Triagem pela IA: sem sinal, a IA pergunta a cidade e a resposta decide. Desligada, nenhuma pergunta extra. */
+  botTriage: boolean;
+  triagePrompt: string;
 };
 
-const list = (value: unknown, clean: (item: string) => string) =>
-  Array.isArray(value) ? [...new Set(value.filter((item): item is string => typeof item === "string").map(clean).filter(Boolean))].slice(0, 200) : null;
+/** Valores do passo novo (sem região escolhida ainda). */
+export const REGION_RULE_DEFAULTS: RegionRule = {
+  name: "", uf: "", tag: "", queueId: "", cities: [], ddds: [], cepFrom: "", cepTo: "", adIds: [], adKeywords: [],
+  adMarkers: DEFAULT_AD_MARKERS, useRecurring: true, useAds: true, useRegistration: true, useDdd: true,
+  fallbackWhenOffline: true, handoffOverride: true, keepQueues: DEFAULT_KEEP_QUEUES, botTriage: false, triagePrompt: DEFAULT_TRIAGE_PROMPT,
+};
+
+/** Região Tocantins pronta (fluxo padrão). */
+export const TOCANTINS_RULE: RegionRule = {
+  ...REGION_RULE_DEFAULTS,
+  name: "Tocantins", uf: "TO", tag: "Tocantins", queueId: TOCANTINS_QUEUE_ID, cities: TOCANTINS_CITIES, ddds: ["63"],
+  cepFrom: "77000000", cepTo: "77999999", adKeywords: ["Tocantins", ...TOCANTINS_CITIES],
+};
+
 const digitsOnly = (value: string) => value.replace(/\D/g, "");
+const strings = (value: unknown, clean: (item: string) => string, fallback: string[]) => {
+  const items = typeof value === "string" ? value.split(/[\n,;]+/) : value;
+  return Array.isArray(items) ? [...new Set(items.filter((item): item is string => typeof item === "string").map(clean).filter(Boolean))].slice(0, 300) : fallback;
+};
 const cep8 = (value: unknown, fallback: string) => {
   const digits = typeof value === "string" ? digitsOnly(value) : "";
-  return digits.length === 8 ? digits : fallback;
+  return digits.length === 8 ? digits : typeof value === "string" && !value.trim() ? "" : fallback;
 };
 
-export function mergeRegionalRouting(stored: unknown): RegionalRoutingSettings {
-  const raw = stored && typeof stored === "object" && !Array.isArray(stored) ? (stored as Partial<Record<keyof RegionalRoutingSettings, unknown>>) : {};
-  const bool = (key: "enabled" | "botTriage" | "fallbackWhenOffline") => (typeof raw[key] === "boolean" ? (raw[key] as boolean) : DEFAULT_REGIONAL_ROUTING[key]);
+/** Regras a partir da configuração do passo (ou da configuração antiga), com valores seguros no que faltar. */
+export function readRegionRule(stored: unknown, defaults: RegionRule = REGION_RULE_DEFAULTS): RegionRule {
+  const raw = stored && typeof stored === "object" && !Array.isArray(stored) ? (stored as Record<string, unknown>) : {};
+  const text = (key: keyof RegionRule, max: number) => (typeof raw[key] === "string" ? (raw[key] as string).trim().slice(0, max) : (defaults[key] as string));
+  const bool = (key: keyof RegionRule) => (typeof raw[key] === "boolean" ? (raw[key] as boolean) : (defaults[key] as boolean));
+  const name = text("name", 60);
   return {
-    enabled: bool("enabled"),
-    botTriage: bool("botTriage"),
+    name,
+    uf: text("uf", 2).toUpperCase(),
+    tag: text("tag", 60) || name,
+    queueId: text("queueId", 80),
+    cities: strings(raw.cities, (item) => item.trim().slice(0, 60), defaults.cities),
+    ddds: strings(raw.ddds, (item) => digitsOnly(item).slice(0, 2), defaults.ddds).filter((item) => item.length === 2),
+    cepFrom: cep8(raw.cepFrom, defaults.cepFrom),
+    cepTo: cep8(raw.cepTo, defaults.cepTo),
+    adIds: strings(raw.adIds, (item) => item.trim().slice(0, 80), defaults.adIds),
+    adKeywords: strings(raw.adKeywords, (item) => item.trim().slice(0, 60), defaults.adKeywords),
+    adMarkers: strings(raw.adMarkers, (item) => item.trim().slice(0, 60), defaults.adMarkers),
+    useRecurring: bool("useRecurring"),
+    useAds: bool("useAds"),
+    useRegistration: bool("useRegistration"),
+    useDdd: bool("useDdd"),
     fallbackWhenOffline: bool("fallbackWhenOffline"),
-    queueId: typeof raw.queueId === "string" && raw.queueId.trim() ? raw.queueId.trim() : DEFAULT_REGIONAL_ROUTING.queueId,
-    ddds: list(raw.ddds, (item) => digitsOnly(item).slice(0, 2))?.filter((item) => item.length === 2) ?? DEFAULT_REGIONAL_ROUTING.ddds,
-    cepFrom: cep8(raw.cepFrom, DEFAULT_REGIONAL_ROUTING.cepFrom),
-    cepTo: cep8(raw.cepTo, DEFAULT_REGIONAL_ROUTING.cepTo),
-    adIds: list(raw.adIds, (item) => item.trim().slice(0, 80)) ?? DEFAULT_REGIONAL_ROUTING.adIds,
-    adKeywords: list(raw.adKeywords, (item) => item.trim().slice(0, 60)) ?? DEFAULT_REGIONAL_ROUTING.adKeywords,
+    handoffOverride: bool("handoffOverride"),
+    keepQueues: strings(raw.keepQueues, (item) => item.trim().slice(0, 60), defaults.keepQueues),
+    botTriage: bool("botTriage"),
+    triagePrompt: text("triagePrompt", 1000) || DEFAULT_TRIAGE_PROMPT,
   };
+}
+
+/** Problemas que impedem ativar o passo. */
+export function regionRuleProblems(rule: RegionRule): string[] {
+  const problems: string[] = [];
+  if (!rule.name) problems.push("Rotear por região: informe o nome da região.");
+  if (!/^[A-Z]{2}$/.test(rule.uf) && !rule.cities.length && !rule.ddds.length) problems.push("Rotear por região: informe a UF, as cidades ou os DDDs da região.");
+  if (!rule.queueId) problems.push("Rotear por região: escolha a fila da região.");
+  if ((rule.cepFrom || rule.cepTo) && !(rule.cepFrom && rule.cepTo && rule.cepFrom <= rule.cepTo)) problems.push("Rotear por região: a faixa de CEP precisa de início e fim (8 dígitos, início menor ou igual ao fim).");
+  return problems;
 }
 
 /** Texto sem acento, minúsculo e com espaços simples (comparação de cidade/palavra). */
@@ -83,25 +134,24 @@ export function dddOf(phone: string | null | undefined) {
   return digits.length >= 10 ? digits.slice(0, 2) : null;
 }
 
-export const cepInRange = (cep: string, settings: Pick<RegionalRoutingSettings, "cepFrom" | "cepTo">) => {
+export const cepInRange = (cep: string, rule: Pick<RegionRule, "cepFrom" | "cepTo">) => {
   const digits = digitsOnly(cep);
-  return digits.length === 8 && digits >= settings.cepFrom && digits <= settings.cepTo;
+  return Boolean(rule.cepFrom && rule.cepTo) && digits.length === 8 && digits >= rule.cepFrom && digits <= rule.cepTo;
 };
 
 /** CEP escrito no texto ("77015-000", "cep 77015000"). */
 export const cepInText = (text: string) => text.match(/\b(\d{5})-?(\d{3})\b/)?.slice(1, 3).join("") ?? null;
 
+const words = (value: string) => plainText(value).replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
+
 /** Palavra/expressão inteira no texto (sem acento): "Palmas" casa em "sou de palmas", não em "palmasmart". */
-export function mentions(text: string, words: string[]) {
-  const plain = ` ${plainText(text).replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ")} `;
-  return words.find((word) => {
-    const target = plainText(word).replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
+export function mentions(text: string, list: string[]) {
+  const plain = ` ${words(text)} `;
+  return list.find((word) => {
+    const target = words(word);
     return target.length >= 3 && plain.includes(` ${target} `);
   }) ?? null;
 }
-
-const TOCANTINS_CITY_SET = new Set(TOCANTINS_CITIES.map(plainText));
-const isTocantinsCity = (city: string | null | undefined) => Boolean(city && TOCANTINS_CITY_SET.has(plainText(city)));
 
 /** Anúncio do Click-to-WhatsApp que trouxe o cliente (campo referral da Meta). */
 export type AdReferral = { source_id?: string; source_type?: string; source_url?: string; headline?: string; body?: string; ctwa_clid?: string };
@@ -124,62 +174,78 @@ export type RegionSignals = {
 };
 
 export type RegionSource = "recorrente" | "anuncio" | "cadastro" | "ddd" | "triagem";
-export type RegionDecision = { region: "TO" | "other" | null; source: RegionSource | null; reason: string };
+/** in = cliente da região; out = de outra região (sinal conclusivo); null = sem sinal. */
+export type RegionDecision = { region: "in" | "out" | null; source: RegionSource | null; reason: string };
 
-const isTO = (uf: string | null | undefined) => (uf ?? "").trim().toUpperCase() === "TO";
-const hasUf = (uf: string | null | undefined) => /^[A-Za-z]{2}$/.test((uf ?? "").trim());
+const ufOf = (uf: string | null | undefined) => (uf ?? "").trim().toUpperCase().match(/^[A-Z]{2}$/)?.[0] ?? null;
 
-export function decideRegion(signals: RegionSignals, settings: RegionalRoutingSettings): RegionDecision {
-  // 1. Cliente recorrente: a loja onde comprou por último manda (comprou em Palmas = atendimento TO).
-  for (const [state, label] of [[signals.lastPurchaseStoreState, `última compra na ${signals.lastPurchaseStoreName ?? "loja do TO"}`], [signals.contactStoreState, "loja do cadastro no TO"]] as const) {
-    if (isTO(state)) return { region: "TO", source: "recorrente", reason: `Cliente recorrente: ${label}` };
-    if (hasUf(state)) return { region: "other", source: "recorrente", reason: `Cliente recorrente de outra região (${state!.trim().toUpperCase()})` };
+export function decideRegion(signals: RegionSignals, rule: RegionRule): RegionDecision {
+  const inRegion = (uf: string | null) => Boolean(uf && rule.uf && uf === rule.uf);
+  const keywords = rule.adKeywords.length ? rule.adKeywords : [rule.name, ...rule.cities].filter(Boolean);
+  // 1. Cliente recorrente: a loja onde comprou por último manda.
+  if (rule.useRecurring) {
+    for (const [state, label] of [[signals.lastPurchaseStoreState, `última compra na ${signals.lastPurchaseStoreName ?? "loja da região"}`], [signals.contactStoreState, "loja do cadastro na região"]] as const) {
+      const uf = ufOf(state);
+      if (inRegion(uf)) return { region: "in", source: "recorrente", reason: `Cliente recorrente: ${label}` };
+      if (uf && rule.uf) return { region: "out", source: "recorrente", reason: `Cliente recorrente de outra região (${uf})` };
+    }
   }
-  // 2. Lead de anúncio: id do anúncio/campanha cadastrado ou texto do anúncio/mensagem pronta citando o TO.
-  const ad = signals.referral;
-  if (ad && (ad.source_id || ad.headline || ad.body || ad.source_url)) {
-    if (ad.source_id && settings.adIds.includes(ad.source_id.trim())) return { region: "TO", source: "anuncio", reason: `Lead do anúncio ${ad.source_id} (anúncio do TO)` };
-    const word = mentions([ad.headline, ad.body, ad.source_url?.replace(/[/_.-]+/g, " ")].filter(Boolean).join(" "), settings.adKeywords);
-    if (word) return { region: "TO", source: "anuncio", reason: `Lead de anúncio do TO ("${word}")` };
-  }
-  if (signals.firstMessage && (ad || /an[uú]ncio|vi o seu|vim pelo|instagram|facebook/i.test(signals.firstMessage))) {
-    const word = mentions(signals.firstMessage, settings.adKeywords);
-    if (word) return { region: "TO", source: "anuncio", reason: `Lead de anúncio do TO (mensagem do anúncio cita "${word}")` };
+  // 2. Lead de anúncio: id do anúncio cadastrado ou texto do anúncio/mensagem pronta citando a região.
+  if (rule.useAds) {
+    const ad = signals.referral;
+    if (ad && (ad.source_id || ad.headline || ad.body || ad.source_url)) {
+      if (ad.source_id && rule.adIds.includes(ad.source_id.trim())) return { region: "in", source: "anuncio", reason: `Lead do anúncio ${ad.source_id} (anúncio da região)` };
+      const word = mentions([ad.headline, ad.body, ad.source_url?.replace(/[/_.-]+/g, " ")].filter(Boolean).join(" "), keywords);
+      if (word) return { region: "in", source: "anuncio", reason: `Lead de anúncio da região ("${word}")` };
+    }
+    if (signals.firstMessage && (ad || mentions(signals.firstMessage, rule.adMarkers))) {
+      const word = mentions(signals.firstMessage, keywords);
+      if (word) return { region: "in", source: "anuncio", reason: `Lead de anúncio da região (mensagem do anúncio cita "${word}")` };
+    }
   }
   // 3. Cadastro: UF, cidade ou CEP.
-  if (isTO(signals.contactState)) return { region: "TO", source: "cadastro", reason: "Cadastro com UF TO" };
-  if (isTocantinsCity(signals.contactCity)) return { region: "TO", source: "cadastro", reason: `Cadastro em ${signals.contactCity}` };
-  if (signals.contactCep && cepInRange(signals.contactCep, settings)) return { region: "TO", source: "cadastro", reason: `CEP do cadastro ${signals.contactCep}` };
-  if (hasUf(signals.contactState)) return { region: "other", source: "cadastro", reason: `Cadastro de outra UF (${signals.contactState!.trim().toUpperCase()})` };
+  if (rule.useRegistration) {
+    const uf = ufOf(signals.contactState);
+    const city = signals.contactCity ? plainText(signals.contactCity) : "";
+    if (inRegion(uf)) return { region: "in", source: "cadastro", reason: `Cadastro com UF ${uf}` };
+    if (city && rule.cities.some((item) => plainText(item) === city)) return { region: "in", source: "cadastro", reason: `Cadastro em ${signals.contactCity}` };
+    if (signals.contactCep && cepInRange(signals.contactCep, rule)) return { region: "in", source: "cadastro", reason: `CEP do cadastro ${signals.contactCep}` };
+    if (uf && rule.uf) return { region: "out", source: "cadastro", reason: `Cadastro de outra UF (${uf})` };
+  }
   // Triagem: o que o cliente respondeu à pergunta de cidade (ou CEP escrito).
   if (signals.triageText) {
     const cep = cepInText(signals.triageText);
-    if (cep && cepInRange(cep, settings)) return { region: "TO", source: "triagem", reason: `Cliente informou CEP ${cep.slice(0, 5)}-${cep.slice(5)}` };
-    const word = mentions(signals.triageText, ["Tocantins", ...TOCANTINS_CITIES]);
-    if (word) return { region: "TO", source: "triagem", reason: `Cliente informou ser de ${word}` };
+    if (cep && cepInRange(cep, rule)) return { region: "in", source: "triagem", reason: `Cliente informou CEP ${cep.slice(0, 5)}-${cep.slice(5)}` };
+    const word = mentions(signals.triageText, [rule.name, ...rule.cities].filter(Boolean));
+    if (word) return { region: "in", source: "triagem", reason: `Cliente informou ser de ${word}` };
   }
-  // 4. DDD 63: desempate final (só confirma TO).
-  const ddd = dddOf(signals.phone);
-  if (ddd && settings.ddds.includes(ddd)) return { region: "TO", source: "ddd", reason: `Telefone com DDD ${ddd}` };
+  // 4. DDD: desempate final (só confirma a região).
+  const ddd = rule.useDdd ? dddOf(signals.phone) : null;
+  if (ddd && rule.ddds.includes(ddd)) return { region: "in", source: "ddd", reason: `Telefone com DDD ${ddd}` };
   return { region: null, source: null, reason: "Sem sinal de região" };
 }
 
 /**
- * Fila final da conversa do TO. Sem atendente vinculado (ou ninguém online, com o transbordo ligado) a conversa não
- * fica parada numa fila vazia: segue na fila normal, com a etiqueta Tocantins e o motivo para a equipe.
+ * Fila final da conversa da região. Sem atendente vinculado (ou ninguém online, com o transbordo ligado) a conversa
+ * não fica parada numa fila vazia: segue na fila normal, com a etiqueta da região e o motivo para a equipe.
  */
-export function regionalTarget(input: { settings: RegionalRoutingSettings; queueActive: boolean; members: number; online: number; fallbackQueueId: string | null }) {
-  if (!input.queueActive) return { queueId: input.fallbackQueueId, routed: false, note: "fila Vendas Tocantins inativa" };
-  if (input.members === 0) return { queueId: input.fallbackQueueId, routed: false, note: "fila Vendas Tocantins ainda sem atendentes vinculados" };
-  if (input.online === 0 && input.settings.fallbackWhenOffline) return { queueId: input.fallbackQueueId, routed: false, note: "ninguém online na fila Vendas Tocantins" };
-  return { queueId: input.settings.queueId, routed: true, note: null };
+export function regionalTarget(input: { rule: Pick<RegionRule, "queueId" | "fallbackWhenOffline">; queueName?: string | null; queueActive: boolean; members: number; online: number; fallbackQueueId: string | null }) {
+  const name = input.queueName ?? "da região";
+  if (!input.queueActive) return { queueId: input.fallbackQueueId, routed: false, note: `fila ${name} inativa` };
+  if (input.members === 0) return { queueId: input.fallbackQueueId, routed: false, note: `fila ${name} ainda sem atendentes vinculados` };
+  if (input.online === 0 && input.rule.fallbackWhenOffline) return { queueId: input.fallbackQueueId, routed: false, note: `ninguém online na fila ${name}` };
+  return { queueId: input.rule.queueId, routed: true, note: null };
 }
 
 /**
- * Transbordo da IA ou do menu numa conversa já marcada como TO: vendas, fila geral ou fila padrão viram a fila do TO;
- * assunto específico (Financeiro, Pós-venda, Laboratório) ou pedido de pessoa pelo nome continua como escolhido.
+ * Transbordo da IA ou do menu numa conversa já marcada com a região: a fila escolhida vira a da região, menos as
+ * filas de assunto específico (parâmetro do passo) e o pedido de pessoa pelo nome.
  */
-export function keepsRegionalQueue(target: { name: string | null; source?: string | null }) {
+export function keepsRegionalQueue(target: { name: string | null; source?: string | null }, keepQueues: string[] = DEFAULT_KEEP_QUEUES) {
   if (target.source === "staff") return false;
-  return !/financeir|pos venda|pos-venda|posvenda|laborat|cobranca|crediario|sac\b|troca|garantia/.test(plainText(target.name ?? ""));
+  const name = words(target.name ?? "");
+  return !keepQueues.some((keep) => {
+    const word = words(keep);
+    return word.length >= 2 && ` ${name} `.includes(` ${word}`);
+  });
 }

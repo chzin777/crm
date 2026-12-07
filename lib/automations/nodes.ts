@@ -2,6 +2,7 @@
  * Catálogo dos nós do construtor de automações (/automacoes). Puro: usado pela tela, pelo motor e pelos testes.
  */
 import { PILLARS, RFVP_SEGMENTS, RFVP_TRIGGER_MODES, segmentLabel } from "@/lib/rfvp";
+import { REGION_RULE_DEFAULTS, readRegionRule, regionRuleProblems } from "@/lib/chat/regional-routing";
 
 /** Gatilhos do ERP VMSet: vendas (espelho do ERP, ~1 min), financeiro e laboratório (consulta ao Oracle) e ciclo de vida. */
 export const ERP_TRIGGER_TYPES = [
@@ -9,10 +10,10 @@ export const ERP_TRIGGER_TYPES = [
   "trigger_erp_overdue", "trigger_erp_good_payer", "trigger_erp_due_soon", "trigger_erp_paid",
   "trigger_erp_birthday", "trigger_erp_no_purchase", "trigger_erp_lab_ready",
 ] as const;
-export const TRIGGER_TYPES = ["trigger_message", "trigger_stage", "trigger_tag", "trigger_inactive", "trigger_webhook", "trigger_ai_handoff", "trigger_link_click", "trigger_score", "trigger_tier", "trigger_rfvp", ...ERP_TRIGGER_TYPES] as const;
+export const TRIGGER_TYPES = ["trigger_message", "trigger_conversation_opened", "trigger_stage", "trigger_tag", "trigger_inactive", "trigger_webhook", "trigger_ai_handoff", "trigger_link_click", "trigger_score", "trigger_tier", "trigger_rfvp", ...ERP_TRIGGER_TYPES] as const;
 export type ErpTriggerType = (typeof ERP_TRIGGER_TYPES)[number];
 export const isErpTrigger = (type: string): type is ErpTriggerType => (ERP_TRIGGER_TYPES as readonly string[]).includes(type);
-export const ACTION_TYPES = ["send_whatsapp", "send_nps", "delay", "business_hours", "wait_reply", "ai_agent", "move_stage", "create_opportunity", "add_tag", "remove_tag", "assign", "distribute_lead", "notify", "add_note", "change_score", "update_field", "opt_out", "condition", "ab_split", "end_flow", "http"] as const;
+export const ACTION_TYPES = ["send_whatsapp", "send_nps", "delay", "business_hours", "wait_reply", "ai_agent", "move_stage", "create_opportunity", "add_tag", "remove_tag", "assign", "distribute_lead", "route_region", "notify", "add_note", "change_score", "update_field", "opt_out", "condition", "ab_split", "end_flow", "http"] as const;
 export type TriggerType = (typeof TRIGGER_TYPES)[number];
 export type NodeType = TriggerType | (typeof ACTION_TYPES)[number];
 export type NodeCategory = "gatilho_crm" | "gatilho_whatsapp" | "erp_vendas" | "erp_financeiro" | "mensagem" | "ia" | "crm" | "logica";
@@ -444,6 +445,7 @@ export function outputHandles(type: NodeType, config: Record<string, unknown>): 
   if (type === "wait_reply") return [{ id: "replied", label: "Respondeu no prazo", tone: "yes" }, { id: "timeout", label: "Não respondeu (Timeout)", tone: "warn" }];
   if (type === "ab_split") return readVariants(config).map((percent, index) => ({ id: `v${index}`, label: `Variante ${variantLetter(index)} · ${percent}%`, tone: "variant" }));
   if (type === "distribute_lead") return [{ id: "assigned", label: "Vendedor atribuído", tone: "yes" }, { id: "unavailable", label: "Sem vendedor disponível", tone: "warn" }];
+  if (type === "route_region") return [{ id: "routed", label: "Da região · na fila da região", tone: "yes" }, { id: "fallback", label: "Da região · fila normal (sem atendente)", tone: "warn" }, { id: "other", label: "Fora da região / sem sinal", tone: "no" }];
   if (type === "end_flow") return [];
   return null;
 }
@@ -456,11 +458,14 @@ export function handleLabel(handle: string | null | undefined): string | null {
   if (handle === "timeout") return "Timeout";
   if (handle === "assigned") return "Atribuído";
   if (handle === "unavailable") return "Sem vendedor";
+  if (handle === "routed") return "Na fila da região";
+  if (handle === "fallback") return "Fila normal";
+  if (handle === "other") return "Fora da região";
   const variant = /^v(\d)$/.exec(handle ?? "");
   return variant ? `Variante ${variantLetter(Number(variant[1]))}` : null;
 }
 
-const HANDLE_PATTERN = /^(true|false|replied|timeout|assigned|unavailable|v[0-4])$/;
+const HANDLE_PATTERN = /^(true|false|replied|timeout|assigned|unavailable|routed|fallback|other|v[0-4])$/;
 
 // ---------------------------------------------------------------- Roleta de vendedores
 
@@ -582,6 +587,7 @@ export const NODE_DEFS: NodeDef[] = [
   { type: "trigger_erp_lab_ready", category: "erp_financeiro", label: "OS pronta para retirada", description: "Laboratório concluiu a produção dos óculos (OS) e o cliente ainda não retirou. Variáveis: {{os.numero}}, {{os.protocolo}}, {{os.loja}}, {{os.data_pronta}}.", fields: [{ key: "store", label: "Loja / filial (contém)", kind: "text", placeholder: "vazio = todas" }], defaults: { store: "" } },
 
   { type: "trigger_message", category: "gatilho_whatsapp", label: "Mensagem recebida", description: "Cliente mandou mensagem no WhatsApp (qualquer uma ou com palavra-chave).", fields: [{ key: "mode", label: "Quando", kind: "select", options: [{ value: "any", label: "Qualquer mensagem" }, { value: "keywords", label: "Contém palavra-chave" }] }, { key: "keywords", label: "Palavras-chave / intenção", kind: "list", placeholder: "orçamento, preço, receita" }], defaults: { mode: "keywords", keywords: [] } },
+  { type: "trigger_conversation_opened", category: "gatilho_whatsapp", label: "Nova conversa no WhatsApp", description: "Cliente abriu uma conversa nova (primeira mensagem do atendimento), antes do menu e da IA. Variáveis: {{mensagem}}, {{anuncio.id}}, {{anuncio.titulo}}, {{anuncio.texto}}, {{anuncio.link}}.", fields: [{ key: "onlyAds", label: "Só leads de anúncio (Click-to-WhatsApp)", kind: "boolean" }], defaults: { onlyAds: false } },
   { type: "trigger_stage", category: "gatilho_crm", label: "Lead entrou na etapa", description: "Oportunidade entrou numa etapa do funil (Kanban, IA ou atendimento).", fields: [{ key: "stage", label: "Etapa", kind: "stage" }], defaults: { stage: "em-atendimento" } },
   { type: "trigger_tag", category: "gatilho_crm", label: "Tag adicionada", description: "Uma tag foi aplicada na conversa do contato.", fields: [{ key: "tag", label: "Tag", kind: "text", placeholder: "vip" }], defaults: { tag: "" } },
   { type: "trigger_inactive", category: "gatilho_whatsapp", label: "Cliente inativo por tempo", description: "Contato sem mandar mensagem há um tempo (segundos a anos).", fields: [...DURATION_FIELDS("Tempo sem contato"), { key: "businessHours", label: "Disparar só em horário comercial", kind: "boolean" }], defaults: { amount: 90, unit: "days", businessHours: false } },
@@ -626,6 +632,33 @@ export const NODE_DEFS: NodeDef[] = [
   { type: "create_opportunity", category: "crm", label: "Criar oportunidade", description: "Abre a oportunidade do contato em Novo lead (se não houver aberta).", fields: [], defaults: {} },
   { type: "add_tag", category: "crm", label: "Adicionar tag", description: "Aplica uma tag na conversa do contato.", fields: [{ key: "tag", label: "Tag", kind: "text" }], defaults: { tag: "" } },
   { type: "remove_tag", category: "crm", label: "Remover tag", description: "Tira uma tag da conversa do contato.", fields: [{ key: "tag", label: "Tag", kind: "text" }], defaults: { tag: "" } },
+  {
+    type: "route_region", category: "crm", label: "Rotear por região",
+    description: "Identifica se o cliente é da região (última compra/loja, anúncio, cadastro, DDD) e põe a conversa na fila da região com a etiqueta e o motivo. Sem atendente vinculado/online, segue na fila normal. Variáveis: {{regiao}}, {{regiao.motivo}}, {{regiao.fila}}.",
+    fields: [
+      { key: "name", label: "Nome da região", kind: "text", placeholder: "Tocantins" },
+      { key: "uf", label: "UF", kind: "text", placeholder: "TO", hint: "Estado do cadastro do cliente e das lojas (cliente recorrente)." },
+      { key: "queueId", label: "Fila da região", kind: "queue" },
+      { key: "tag", label: "Etiqueta na conversa", kind: "text", placeholder: "Tocantins", hint: "Marca a conversa: o transbordo da IA e do menu usa a etiqueta para manter a região." },
+      { key: "cities", label: "Cidades da região", kind: "list", placeholder: "Palmas, Araguaína, Gurupi" },
+      { key: "ddds", label: "DDDs", kind: "list", placeholder: "63" },
+      { key: "cepFrom", label: "CEP inicial", kind: "text", placeholder: "77000-000", hint: "Vale para o CEP que o cliente informa na triagem." },
+      { key: "cepTo", label: "CEP final", kind: "text", placeholder: "77999-999" },
+      { key: "adIds", label: "Ids dos anúncios da região", kind: "list", placeholder: "120210000000000", hint: "Id do anúncio Click-to-WhatsApp no Gerenciador de Anúncios." },
+      { key: "adKeywords", label: "Palavras do anúncio que indicam a região", kind: "list", hint: "Título, texto ou link do anúncio e mensagem pronta. Vazio = nome da região e cidades." },
+      { key: "adMarkers", label: "Expressões de mensagem vinda de anúncio", kind: "list", hint: "Sem dados do anúncio, a primeira mensagem só conta como anúncio se tiver uma destas." },
+      { key: "useRecurring", label: "Usar cliente recorrente (loja da última compra ou do cadastro)", kind: "boolean" },
+      { key: "useAds", label: "Usar dados do anúncio", kind: "boolean" },
+      { key: "useRegistration", label: "Usar cadastro (UF e cidade)", kind: "boolean" },
+      { key: "useDdd", label: "Usar DDD (desempate final)", kind: "boolean" },
+      { key: "fallbackWhenOffline", label: "Ninguém online na fila da região: usar a fila normal", kind: "boolean" },
+      { key: "handoffOverride", label: "Transbordo da IA/menu vai para a fila da região", kind: "boolean" },
+      { key: "keepQueues", label: "Filas que o transbordo mantém (nome contém)", kind: "list", hint: "Assunto específico continua na fila escolhida." },
+      { key: "botTriage", label: "Triagem pela IA: perguntar a cidade quando não houver sinal", kind: "boolean", hint: "Desligada, nenhuma pergunta extra ao cliente." },
+      { key: "triagePrompt", label: "Orientação da triagem para a IA", kind: "textarea" },
+    ],
+    defaults: { ...REGION_RULE_DEFAULTS },
+  },
   { type: "assign", category: "crm", label: "Atribuir atendente / fila", description: "Coloca a conversa numa fila e, se quiser, com um atendente.", fields: [{ key: "queueId", label: "Fila", kind: "queue" }, { key: "assigneeId", label: "Atendente (opcional)", kind: "user" }], defaults: { queueId: "", assigneeId: "" } },
   {
     type: "distribute_lead", category: "crm", label: "Roleta de vendedores",
@@ -736,6 +769,7 @@ export function validateGraph(graph: FlowGraph): string[] {
       if (roulette.pool === "queue" && !roulette.queueId) problems.push("Roleta de vendedores: escolha a fila / loja.");
       if (roulette.pool === "users" && !roulette.userIds.length) problems.push("Roleta de vendedores: escolha ao menos um vendedor.");
     }
+    if (node.type === "route_region") problems.push(...regionRuleProblems(readRegionRule(config)));
     if (node.type === "trigger_inactive" && !(readDuration(config, "days").amount > 0)) problems.push("Cliente inativo: informe o tempo sem contato.");
     if (node.type === "condition" && config.field === "none" && !readFilters(config).rules.length) problems.push("Condição: adicione ao menos uma regra em Regras & Filtros.");
     if (node.type === "condition" && config.field === "variable" && !String(config.variable ?? "").trim()) problems.push("Condição: informe o nome da variável.");

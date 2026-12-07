@@ -261,10 +261,10 @@ type QueueSource = "fixed" | "ai" | "fallback" | "current" | "none" | "staff";
 async function handoff(conversation: ChatConversation, settings: AiSettings, reason: string, queueName?: string, sendHandoffMessage = true, staffQueueId?: string) {
   const contact = await prisma.contact.findUnique({ where: { id: conversation.contactId }, select: { name: true } });
   const chosenTarget = await handoffQueue(settings, conversation.queueId, queueName, staffQueueId);
-  // Cliente do Tocantins (etiqueta do roteamento regional): vendas/geral vira a fila Vendas Tocantins, se ela puder atender.
+  // Conversa marcada pelo passo "Rotear por região" (automação): a fila escolhida vira a da região, se ela puder atender.
   const regional = await regionalHandoffQueue(conversation, { id: chosenTarget?.id ?? null, name: chosenTarget?.name ?? null, source: chosenTarget?.source ?? null })
     .catch((error) => { console.error(`[ai] ${conversation.id}: roteamento regional no transbordo:`, error); return null; });
-  const target: { id: string; name: string; source: QueueSource | "region" } | null = regional ? { ...regional, source: "region" } : chosenTarget;
+  const target: { id: string; name: string; source: QueueSource | "region" } | null = regional ? { id: regional.id, name: regional.name, source: "region" } : chosenTarget;
   // A conversa sai da IA e entra na fila humana já (posição contada a partir do transbordo).
   const state = readMenuState(conversation.menuState);
   state.stopped = true;
@@ -278,7 +278,7 @@ async function handoff(conversation: ChatConversation, settings: AiSettings, rea
     data: { ...handoffPatch(target?.id ?? conversation.queueId, new Date()), menuState: state as unknown as Prisma.InputJsonValue },
   });
   // Nota para o atendente: fila, como foi escolhida e o resumo do que o cliente precisa.
-  const how = target?.source === "ai" ? " (escolhida pela IA)" : target?.source === "fallback" ? " (fila padrão: assunto não identificado)" : target?.source === "staff" ? " (fila do atendente pedido)" : target?.source === "region" ? " (cliente do Tocantins)" : "";
+  const how = target?.source === "ai" ? " (escolhida pela IA)" : target?.source === "fallback" ? " (fila padrão: assunto não identificado)" : target?.source === "staff" ? " (fila do atendente pedido)" : target?.source === "region" ? ` (cliente de ${regional?.region ?? "outra região"})` : "";
   await addSystemMessage(conversation.id, `${AI_HANDOFF_MARK}${target ? ` para a fila ${target.name}${how}` : ""}: ${reason}`);
   // Resumo executivo (nome, interesse, modelos, receita, loja/região) fixado no topo do atendimento no /chat.
   await pinHandoffBrief(conversation.id).catch((error) => console.warn(`[ai] ${conversation.id}: resumo do transbordo não gerado`, error));

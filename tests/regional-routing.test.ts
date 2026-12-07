@@ -1,41 +1,54 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_REGIONAL_ROUTING, cepInText, dddOf, decideRegion, keepsRegionalQueue, mentions, mergeRegionalRouting, regionalTarget } from "@/lib/chat/regional-routing";
+import { cepInText, dddOf, decideRegion, keepsRegionalQueue, mentions, readRegionRule, regionalTarget, regionRuleProblems, REGION_RULE_DEFAULTS, TOCANTINS_RULE } from "@/lib/chat/regional-routing";
+import { advance, triggerMatches, type EnginePorts, type ExecutionState } from "@/lib/automations/engine";
+import { NODE_DEF, outputHandles, sanitizeGraph, validateGraph, type FlowGraph, type FlowNode } from "@/lib/automations/nodes";
 
-const settings = { ...DEFAULT_REGIONAL_ROUTING, adIds: ["120210000001"] };
+const rule = { ...TOCANTINS_RULE, adIds: ["120210000001"] };
 
-describe("regional routing (Tocantins)", () => {
+describe("regional routing rules (Tocantins as parameters)", () => {
   it("recurring customer wins over every other signal", () => {
-    expect(decideRegion({ lastPurchaseStoreState: "TO", lastPurchaseStoreName: "LJ 301", phone: "5562999990000" }, settings)).toMatchObject({ region: "TO", source: "recorrente" });
-    // Comprou em Goiás: DDD 63 e cadastro não mudam a região.
-    expect(decideRegion({ lastPurchaseStoreState: "GO", contactState: "TO", phone: "5563999990000" }, settings)).toMatchObject({ region: "other", source: "recorrente" });
-    expect(decideRegion({ contactStoreState: "TO" }, settings)).toMatchObject({ region: "TO", source: "recorrente" });
+    expect(decideRegion({ lastPurchaseStoreState: "TO", lastPurchaseStoreName: "LJ 301", phone: "5562999990000" }, rule)).toMatchObject({ region: "in", source: "recorrente" });
+    expect(decideRegion({ lastPurchaseStoreState: "GO", contactState: "TO", phone: "5563999990000" }, rule)).toMatchObject({ region: "out", source: "recorrente" });
+    expect(decideRegion({ contactStoreState: "TO" }, rule)).toMatchObject({ region: "in", source: "recorrente" });
   });
 
   it("ad leads by ad id, ad text or the ad's prefilled message", () => {
-    expect(decideRegion({ referral: { source_id: "120210000001" }, phone: "5511999990000" }, settings)).toMatchObject({ region: "TO", source: "anuncio" });
-    expect(decideRegion({ referral: { source_id: "999", headline: "Óculos em Araguaína com 30% off" } }, settings)).toMatchObject({ region: "TO", source: "anuncio" });
-    expect(decideRegion({ firstMessage: "Olá! Vi o anúncio da loja de Palmas" }, settings)).toMatchObject({ region: "TO", source: "anuncio" });
-    // Mensagem comum citando uma cidade não é anúncio.
-    expect(decideRegion({ firstMessage: "Quero um óculos para ir a Palmas" }, settings).source).not.toBe("anuncio");
+    expect(decideRegion({ referral: { source_id: "120210000001" }, phone: "5511999990000" }, rule)).toMatchObject({ region: "in", source: "anuncio" });
+    expect(decideRegion({ referral: { source_id: "999", headline: "Óculos em Araguaína com 30% off" } }, rule)).toMatchObject({ region: "in", source: "anuncio" });
+    expect(decideRegion({ firstMessage: "Olá! Vi o anúncio da loja de Palmas" }, rule)).toMatchObject({ region: "in", source: "anuncio" });
+    expect(decideRegion({ firstMessage: "Quero um óculos para ir a Palmas" }, rule).source).not.toBe("anuncio");
+    // Expressões de anúncio são parâmetro.
+    expect(decideRegion({ firstMessage: "Vim do panfleto de Palmas" }, { ...rule, adMarkers: ["panfleto"] })).toMatchObject({ region: "in", source: "anuncio" });
   });
 
   it("registration: UF, city and CEP; other UF stops the cascade before the DDD", () => {
-    expect(decideRegion({ contactState: "to" }, settings)).toMatchObject({ region: "TO", source: "cadastro" });
-    expect(decideRegion({ contactCity: "ARAGUAINA" }, settings)).toMatchObject({ region: "TO", source: "cadastro" });
-    expect(decideRegion({ contactCep: "77015-000" }, settings)).toMatchObject({ region: "TO", source: "cadastro" });
-    expect(decideRegion({ contactState: "GO", phone: "5563999990000" }, settings)).toMatchObject({ region: "other", source: "cadastro" });
+    expect(decideRegion({ contactState: "to" }, rule)).toMatchObject({ region: "in", source: "cadastro" });
+    expect(decideRegion({ contactCity: "ARAGUAINA" }, rule)).toMatchObject({ region: "in", source: "cadastro" });
+    expect(decideRegion({ contactCep: "77015-000" }, rule)).toMatchObject({ region: "in", source: "cadastro" });
+    expect(decideRegion({ contactState: "GO", phone: "5563999990000" }, rule)).toMatchObject({ region: "out", source: "cadastro" });
   });
 
-  it("DDD 63 is the last tie-breaker and other DDDs stay unknown", () => {
-    expect(decideRegion({ phone: "5563981234567" }, settings)).toMatchObject({ region: "TO", source: "ddd" });
-    expect(decideRegion({ phone: "63981234567" }, settings)).toMatchObject({ region: "TO", source: "ddd" });
-    expect(decideRegion({ phone: "5562981234567" }, settings)).toMatchObject({ region: null, source: null });
+  it("DDD is the last tie-breaker and each signal can be turned off", () => {
+    expect(decideRegion({ phone: "5563981234567" }, rule)).toMatchObject({ region: "in", source: "ddd" });
+    expect(decideRegion({ phone: "5562981234567" }, rule)).toMatchObject({ region: null });
+    expect(decideRegion({ phone: "5563981234567" }, { ...rule, useDdd: false }).region).toBeNull();
+    expect(decideRegion({ lastPurchaseStoreState: "GO", phone: "5563981234567" }, { ...rule, useRecurring: false })).toMatchObject({ region: "in", source: "ddd" });
+    expect(decideRegion({ contactState: "TO" }, { ...rule, useRegistration: false }).region).toBeNull();
+  });
+
+  it("works for any region (Goiás example)", () => {
+    const go = readRegionRule({ name: "Goiás", uf: "go", queueId: "q-go", cities: "Goiânia, Anápolis", ddds: ["62", "64"], cepFrom: "72800-000", cepTo: "76799-999" });
+    expect(go.tag).toBe("Goiás");
+    expect(decideRegion({ contactState: "GO" }, go)).toMatchObject({ region: "in" });
+    expect(decideRegion({ contactCity: "anapolis" }, go)).toMatchObject({ region: "in" });
+    expect(decideRegion({ phone: "5564999990000" }, go)).toMatchObject({ region: "in", source: "ddd" });
+    expect(decideRegion({ contactState: "TO" }, go)).toMatchObject({ region: "out" });
   });
 
   it("triage answers (city or CEP) count only when given", () => {
-    expect(decideRegion({ triageText: "sou de porto nacional" }, settings)).toMatchObject({ region: "TO", source: "triagem" });
-    expect(decideRegion({ triageText: "meu cep é 77818-530" }, settings)).toMatchObject({ region: "TO", source: "triagem" });
-    expect(decideRegion({ triageText: "moro em Goiânia" }, settings).region).toBeNull();
+    expect(decideRegion({ triageText: "sou de porto nacional" }, rule)).toMatchObject({ region: "in", source: "triagem" });
+    expect(decideRegion({ triageText: "meu cep é 77818-530" }, rule)).toMatchObject({ region: "in", source: "triagem" });
+    expect(decideRegion({ triageText: "moro em Goiânia" }, rule).region).toBeNull();
   });
 
   it("helpers", () => {
@@ -47,29 +60,71 @@ describe("regional routing (Tocantins)", () => {
   });
 
   it("falls back to the normal queue without linked or online attendants", () => {
-    const base = { settings, queueActive: true, fallbackQueueId: "geral" };
+    const base = { rule, queueActive: true, fallbackQueueId: "geral" };
     expect(regionalTarget({ ...base, members: 0, online: 0 })).toMatchObject({ queueId: "geral", routed: false });
     expect(regionalTarget({ ...base, members: 2, online: 0 })).toMatchObject({ queueId: "geral", routed: false });
-    expect(regionalTarget({ ...base, settings: { ...settings, fallbackWhenOffline: false }, members: 2, online: 0 })).toMatchObject({ queueId: settings.queueId, routed: true });
-    expect(regionalTarget({ ...base, members: 2, online: 1 })).toMatchObject({ queueId: settings.queueId, routed: true });
+    expect(regionalTarget({ ...base, rule: { ...rule, fallbackWhenOffline: false }, members: 2, online: 0 })).toMatchObject({ queueId: rule.queueId, routed: true });
+    expect(regionalTarget({ ...base, members: 2, online: 1 })).toMatchObject({ queueId: rule.queueId, routed: true });
     expect(regionalTarget({ ...base, queueActive: false, members: 2, online: 1 })).toMatchObject({ routed: false });
   });
 
-  it("handoff keeps specific subjects and named people", () => {
+  it("handoff keeps the configured subject queues and named people", () => {
     expect(keepsRegionalQueue({ name: "Vendas", source: "ai" })).toBe(true);
     expect(keepsRegionalQueue({ name: "Atendimento Geral", source: "fallback" })).toBe(true);
     expect(keepsRegionalQueue({ name: "Financeiro", source: "ai" })).toBe(false);
     expect(keepsRegionalQueue({ name: "Pós-venda", source: "fixed" })).toBe(false);
     expect(keepsRegionalQueue({ name: "Vendas", source: "staff" })).toBe(false);
+    expect(keepsRegionalQueue({ name: "Vendas", source: "ai" }, ["Vendas"])).toBe(false);
   });
 
-  it("merges stored settings with safe defaults", () => {
-    const merged = mergeRegionalRouting({ enabled: false, ddds: ["(63)", "x"], cepFrom: "77000-000", cepTo: "abc" });
-    expect(merged.enabled).toBe(false);
+  it("reads node config with safe defaults and validates it", () => {
+    const merged = readRegionRule({ name: "Tocantins", ddds: ["(63)", "x"], cepFrom: "77000-000", cepTo: "abc" }, TOCANTINS_RULE);
     expect(merged.botTriage).toBe(false);
     expect(merged.ddds).toEqual(["63"]);
     expect(merged.cepFrom).toBe("77000000");
     expect(merged.cepTo).toBe("77999999");
-    expect(merged.adKeywords).toContain("Palmas");
+    expect(regionRuleProblems(readRegionRule({}))).toHaveLength(3);
+    expect(regionRuleProblems(TOCANTINS_RULE)).toEqual([]);
+    expect(regionRuleProblems(readRegionRule({ name: "X", uf: "TO", queueId: "q", cepFrom: "77000000" }))).toHaveLength(1);
+  });
+});
+
+const node = (id: string, type: FlowNode["type"], config: Record<string, unknown> = {}): FlowNode => ({ id, type, position: { x: 0, y: 0 }, data: { config: { ...NODE_DEF[type].defaults, ...config } } });
+
+describe("automation: Nova conversa → Rotear por região", () => {
+  it("trigger matches every new conversation or only ad leads", () => {
+    expect(triggerMatches(node("t", "trigger_conversation_opened"), { type: "trigger_conversation_opened", text: "oi", fromAd: false })).toBe(true);
+    expect(triggerMatches(node("t", "trigger_conversation_opened", { onlyAds: true }), { type: "trigger_conversation_opened", text: "oi", fromAd: false })).toBe(false);
+    expect(triggerMatches(node("t", "trigger_conversation_opened", { onlyAds: true }), { type: "trigger_conversation_opened", text: "oi", fromAd: true })).toBe(true);
+  });
+
+  it("route_region has three outputs, keeps its edges and validates the rule", () => {
+    expect(outputHandles("route_region", {})?.map((item) => item.id)).toEqual(["routed", "fallback", "other"]);
+    const graph: FlowGraph = {
+      nodes: [node("t", "trigger_conversation_opened"), node("r", "route_region", TOCANTINS_RULE), node("n", "add_note", { text: "fora" })],
+      edges: [{ id: "a", source: "t", target: "r", sourceHandle: null }, { id: "b", source: "r", target: "n", sourceHandle: "other" }],
+    };
+    expect(sanitizeGraph(graph).edges.find((edge) => edge.id === "b")?.sourceHandle).toBe("other");
+    expect(validateGraph(graph)).toEqual([]);
+    expect(validateGraph({ ...graph, nodes: [graph.nodes[0], node("r", "route_region")] }).join(" ")).toContain("Rotear por região");
+    expect(REGION_RULE_DEFAULTS.botTriage).toBe(false);
+  });
+
+  it("engine follows the outcome and exposes {{regiao}} variables", async () => {
+    const graph: FlowGraph = {
+      nodes: [node("t", "trigger_conversation_opened"), node("r", "route_region", TOCANTINS_RULE), node("ok", "add_tag", { tag: "{{regiao}}" }), node("no", "add_tag", { tag: "fora" })],
+      edges: [{ id: "a", source: "t", target: "r", sourceHandle: null }, { id: "b", source: "r", target: "ok", sourceHandle: "routed" }, { id: "c", source: "r", target: "no", sourceHandle: "other" }],
+    };
+    const tags: string[] = [];
+    const ports = {
+      now: () => new Date(), isOptedOut: async () => false, log: async () => undefined,
+      addTag: async (_state: ExecutionState, tag: string) => { tags.push(tag); return tag; },
+      routeRegion: async (_state: ExecutionState, input: { name: string }) => ({ outcome: "routed" as const, message: "ok", region: input.name, reason: "DDD 63", queueName: "Vendas Tocantins" }),
+    } as unknown as EnginePorts;
+    const state: ExecutionState = { id: "e", flowId: "f", contactId: "c", conversationId: "cv", currentNodeId: null, context: { vars: {}, startedAt: new Date().toISOString() } };
+    const result = await advance(graph, state, ports);
+    expect(result.status).toBe("completed");
+    expect(tags).toEqual(["Tocantins"]);
+    expect(result.state.context.vars["regiao.fila"]).toBe("Vendas Tocantins");
   });
 });

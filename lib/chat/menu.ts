@@ -153,14 +153,14 @@ export async function attendByMenu({ conversation, customerName, text: rawText, 
   if (option.action === "queue") {
     state.stopped = true;
     const chosenQueueId = option.queueId ?? conversation.queueId;
-    // Cliente do Tocantins que escolheu Vendas/Atendimento no menu: vai para a fila Vendas Tocantins (se ela puder atender).
+    // Conversa marcada pelo passo "Rotear por região": a fila do menu vira a da região (se ela puder atender).
     const chosenQueue = chosenQueueId ? await prisma.chatQueue.findUnique({ where: { id: chosenQueueId }, select: { name: true } }) : null;
     const regional = await regionalHandoffQueue(conversation, { id: chosenQueueId, name: chosenQueue?.name ?? null, source: "menu" }).catch(() => null);
     await prisma.chatConversation.update({
       where: { id: conversation.id },
       data: { status: "waiting", queueId: regional?.id ?? chosenQueueId, waitingSince: new Date(), menuState: state as unknown as Prisma.InputJsonValue },
     });
-    if (regional) await addSystemMessage(conversation.id, `Roteamento regional: cliente do Tocantins, fila ${regional.name} no lugar de ${chosenQueue?.name ?? "fila do menu"}.`);
+    if (regional) await addSystemMessage(conversation.id, `Roteamento por região: cliente de ${regional.region}, fila ${regional.name} no lugar de ${chosenQueue?.name ?? "fila do menu"}.`);
     if (option.text.trim()) await say(option.text);
     return true;
   }

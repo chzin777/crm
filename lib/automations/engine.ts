@@ -4,6 +4,7 @@ import { rfvpTriggerMatches, type RfvpSnapshot } from "@/lib/rfvp";
 import { fixedText, isFixedParam, resolveParam } from "@/lib/campaign-wizard";
 import { isNpsSurveyType, npsOrderKey, type NpsSurveyType } from "@/lib/nps-scale";
 import { readNodeTemplate, type NodeTemplate } from "@/lib/automations/nodes";
+import { readRegionRule, type RegionRule } from "@/lib/chat/regional-routing";
 import { readDistribute, describeBusinessWindow, nextBusinessOpening, outputHandles, pickVariant, readVariants, variantLetter, describeFilters, evaluateFilters, isErpTrigger, isTrigger, type ErpTriggerType, NODE_DEF, readDuration, readFilters, shiftDate, triggerNode, triggerNodes, type ContactFacts, type FlowEdge, type FlowGraph, type FlowNode, type NoteTarget } from "@/lib/automations/nodes";
 
 export type { ContactFacts } from "@/lib/automations/nodes";
@@ -75,6 +76,8 @@ export type EnginePorts = {
   random?: () => number;
   /** Roleta de vendedores: atribui a conversa a um vendedor elegível; assigned=false segue pela saída "Sem vendedor". */
   distribute?: (state: ExecutionState, input: DistributeInput) => Promise<{ assigned: boolean; message: string }>;
+  /** Rotear por região: routed (fila da região), fallback (da região, fila normal) ou other (fora / sem sinal). */
+  routeRegion?: (state: ExecutionState, rule: RegionRule) => Promise<{ outcome: "routed" | "fallback" | "other"; message: string; region: string; reason: string; queueName: string | null }>;
   /** Métricas do canvas: entrou no nó, concluiu ou falhou. */
   count?: (state: ExecutionState, node: FlowNode, kinds: NodeCountKind[]) => Promise<void>;
 };
@@ -272,6 +275,14 @@ async function runNode(node: FlowNode, state: ExecutionState, ports: EnginePorts
       const result = await ports.distribute(state, readDistribute(config));
       return { message: result.message, branch: result.assigned ? "assigned" : "unavailable" };
     }
+    case "route_region": {
+      if (!ports.routeRegion) throw new Error("Roteamento por região indisponível.");
+      const result = await ports.routeRegion(state, readRegionRule(config));
+      state.context.vars.regiao = result.outcome === "other" ? "" : result.region;
+      state.context.vars["regiao.motivo"] = result.reason;
+      state.context.vars["regiao.fila"] = result.queueName ?? "";
+      return { message: result.message, branch: result.outcome };
+    }
     case "notify": return { message: await ports.notify(state, { userIds: Array.isArray(config.userIds) ? config.userIds.map(String) : [], title: text("title"), message: text("message"), whatsappPhone: String(config.whatsappPhone ?? "").replace(/\D/g, "") }) };
     case "add_note": {
       const note = text("text").trim();
@@ -435,6 +446,8 @@ export async function advance(graph: FlowGraph, input: ExecutionState, ports: En
 /** Evento real do CRM. Inatividade aponta o nó de gatilho (cada um tem seu tempo). */
 export type TriggerEvent =
   | { type: "trigger_message"; text: string }
+  /** Conversa nova aberta pelo cliente; fromAd = veio de anúncio Click-to-WhatsApp. */
+  | { type: "trigger_conversation_opened"; text: string; fromAd: boolean }
   | { type: "trigger_stage"; stage: string }
   | { type: "trigger_tag"; tag: string }
   | { type: "trigger_inactive"; nodeId: string }
@@ -459,6 +472,7 @@ export function triggerMatches(node: FlowNode | null, event: TriggerEvent): bool
     const text = plain(event.text);
     return keywords.some((keyword) => new RegExp(`(^|[^a-z0-9])${keyword.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}([^a-z0-9]|$)`).test(text));
   }
+  if (event.type === "trigger_conversation_opened") return config.onlyAds !== true || event.fromAd;
   if (event.type === "trigger_stage") return String(config.stage ?? "") === event.stage;
   if (event.type === "trigger_tag") return plain(String(config.tag ?? "")) === plain(event.tag);
   if (event.type === "trigger_inactive" || isErpTrigger(event.type)) return "nodeId" in event && node.id === event.nodeId;

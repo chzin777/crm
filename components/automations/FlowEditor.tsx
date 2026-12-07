@@ -28,7 +28,7 @@ import {
 import "@xyflow/react/dist/style.css";
 import {
   Star, ExternalLink, ShieldAlert,
-  AlertTriangle, AlignHorizontalSpaceAround, AlignVerticalSpaceAround, ArrowLeft, ArrowRightLeft, Award, BadgeCheck, Bell, Bot, Cake, CalendarClock, Glasses, ShoppingBag, CheckCircle2, ChevronDown, ChevronRight, Clock, Copy, Filter, FlaskConical, GitBranch, Globe, History, Kanban, Loader2, MessageCircle, Mic, Upload, Hourglass, Split, Flag, Settings2, Shuffle, Radio, Grid3x3, Users, TrendingUp, MousePointerClick, Gauge, Gem, PenLine, MessageSquare, Pause, Play, Plus, PlusCircle, Redo2, Save, Scan, Search, ShieldOff, SkipForward, StickyNote, Tag, Tags, Timer, Trash2, Undo2, UserPlus, UserX, Webhook, Workflow, X, XCircle, Zap, ZoomIn, ZoomOut,
+  AlertTriangle, AlignHorizontalSpaceAround, AlignVerticalSpaceAround, ArrowLeft, ArrowRightLeft, Award, MapPin, MessageSquarePlus, BadgeCheck, Bell, Bot, Cake, CalendarClock, Glasses, ShoppingBag, CheckCircle2, ChevronDown, ChevronRight, Clock, Copy, Filter, FlaskConical, GitBranch, Globe, History, Kanban, Loader2, MessageCircle, Mic, Upload, Hourglass, Split, Flag, Settings2, Shuffle, Radio, Grid3x3, Users, TrendingUp, MousePointerClick, Gauge, Gem, PenLine, MessageSquare, Pause, Play, Plus, PlusCircle, Redo2, Save, Scan, Search, ShieldOff, SkipForward, StickyNote, Tag, Tags, Timer, Trash2, Undo2, UserPlus, UserX, Webhook, Workflow, X, XCircle, Zap, ZoomIn, ZoomOut,
 } from "lucide-react";
 import { EntityDialog } from "@/components/EntityDialog";
 import { TIER_META, type Tier } from "@/lib/scoring";
@@ -54,7 +54,7 @@ type Snapshot = { nodes: CanvasNode[]; edges: Edge[] };
 
 const ICONS: Record<NodeType, typeof Zap> = {
   trigger_rfvp: Grid3x3, distribute_lead: Shuffle, trigger_link_click: MousePointerClick, trigger_score: Gauge, trigger_tier: Gem, change_score: Gauge, update_field: PenLine,
-  trigger_message: MessageCircle, trigger_stage: Kanban, trigger_tag: Tag, trigger_inactive: UserX, trigger_webhook: Webhook, trigger_ai_handoff: ArrowRightLeft,
+  trigger_message: MessageCircle, trigger_conversation_opened: MessageSquarePlus, route_region: MapPin, trigger_stage: Kanban, trigger_tag: Tag, trigger_inactive: UserX, trigger_webhook: Webhook, trigger_ai_handoff: ArrowRightLeft,
   trigger_erp_sale: ShoppingBag, trigger_erp_after_sale: CalendarClock, trigger_erp_return: Undo2, trigger_erp_overdue: AlertTriangle, trigger_erp_due_soon: CalendarClock,
   trigger_erp_paid: BadgeCheck, trigger_erp_good_payer: Award, trigger_erp_birthday: Cake, trigger_erp_no_purchase: UserX, trigger_erp_lab_ready: Glasses,
   send_whatsapp: MessageSquare, send_nps: Star, delay: Timer, business_hours: Clock, wait_reply: Hourglass, ab_split: Split, end_flow: Flag, ai_agent: Bot, move_stage: Kanban, create_opportunity: PlusCircle, add_tag: Tags, remove_tag: Tag, assign: UserPlus, notify: Bell, add_note: StickyNote, opt_out: ShieldOff, condition: GitBranch, http: Globe,
@@ -127,6 +127,8 @@ function summary(kind: NodeType, config: Record<string, unknown>, options: Optio
     case "delay": { const { amount, unit } = readDuration(config, "hours"); return `${durationLabel(amount, unit)}${config.businessHours ? " · horário comercial" : ""}`; }
     case "ai_agent": return String(config.objective || "Atendimento pela IA");
     case "assign": return options.queues.find((queue) => queue.id === config.queueId)?.name ?? "(escolha a fila)";
+    case "route_region": return config.name ? `${String(config.name)}${config.uf ? ` (${String(config.uf)})` : ""} → ${options.queues.find((queue) => queue.id === config.queueId)?.name ?? "(escolha a fila)"}${config.botTriage ? " · triagem IA" : ""}` : "(configure a região)";
+    case "trigger_conversation_opened": return config.onlyAds ? "Só leads de anúncio" : "Toda conversa nova";
     case "distribute_lead": {
       const rule = readDistribute(config);
       const pool = rule.pool === "queue" ? options.queues.find((queue) => queue.id === rule.queueId)?.name ?? "(escolha a fila)" : `${rule.userIds.length} vendedor(es)`;

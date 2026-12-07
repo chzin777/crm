@@ -5,6 +5,7 @@ import { advance, inactiveSince, pickTrigger, type AdvanceResult, type EnginePor
 import { pickSeller, AUDIO_STORAGE_PREFIX, readFlowSettings, type ConversionKind, NODE_DEF, readDuration, sanitizeGraph, triggerNodes, type FlowGraph, type FlowNode } from "@/lib/automations/nodes";
 import { addedTags, stageChanges } from "@/lib/automations/events";
 import { addSystemMessage, firstDispatch, isWindowOpen, openConversationFor } from "@/lib/chat/conversation";
+import { routeByRegion } from "@/lib/chat/regional-routing-db";
 import { sendAutomaticAudio, sendAutomaticImage, sendAutomaticMessage } from "@/lib/chat/outbound";
 import { humanAttending } from "@/lib/chat/ai-guard";
 import { presenceDurationMs, simulatePresence, type PresenceKind } from "@/lib/chat/presence";
@@ -271,6 +272,16 @@ export function databasePorts(flowId: string): EnginePorts {
       notifyChatChange();
       return `Fila ${queue.name}${user ? ` · ${user.name}` : ""}`;
     },
+    routeRegion: async (state, rule) => {
+      const conversation = await requireConversation(state);
+      const vars = state.context.vars;
+      const referral = vars["anuncio.id"] || vars["anuncio.titulo"] || vars["anuncio.texto"] || vars["anuncio.link"]
+        ? { source_id: vars["anuncio.id"], headline: vars["anuncio.titulo"], body: vars["anuncio.texto"], source_url: vars["anuncio.link"] }
+        : null;
+      const result = await routeByRegion(conversation.id, rule, { referral, firstMessage: vars.mensagem ?? null });
+      notifyChatChange();
+      return { outcome: result.outcome, message: result.message, region: rule.name, reason: result.decision.reason, queueName: result.queueName };
+    },
     distribute: async (state, input) => {
       // Lead de webhook ainda sem conversa: abre a conversa do contato para o vendedor assumir no /chat.
       let conversation = await conversationOf(state);
@@ -445,7 +456,7 @@ export async function triggerAutomations(event: TriggerEvent, target: Target, op
     if (busy) continue;
     const now = new Date();
     const resumeAt = options.startAt && options.startAt > now ? options.startAt : now;
-    const context: ExecutionContext = { vars: { ...base, ...(event.type === "trigger_message" ? { mensagem: event.text } : {}), ...(target.vars ?? {}) }, startedAt: now.toISOString(), triggerNodeId: trigger.id };
+    const context: ExecutionContext = { vars: { ...base, ...(event.type === "trigger_message" || event.type === "trigger_conversation_opened" ? { mensagem: event.text } : {}), ...(target.vars ?? {}) }, startedAt: now.toISOString(), triggerNodeId: trigger.id };
     const execution = await prisma.automationExecution.create({ data: { flowId: flow.id, contactId: target.contactId, conversationId: target.conversationId ?? null, status: "waiting", resumeAt, currentNodeId: trigger.id, context: context as unknown as Prisma.InputJsonValue } });
     started.push(execution.id);
     if (resumeAt <= now) await runExecution(execution.id).catch((error: unknown) => console.error(`[automacoes] execução ${execution.id}:`, error));
@@ -543,6 +554,11 @@ export async function simulateFlow(graph: FlowGraph, contactId: string, triggerN
     addTag: async (_state, tag) => `Simulado: adicionaria a tag "${tag}"`,
     removeTag: async (_state, tag) => `Simulado: removeria a tag "${tag}"`,
     assign: describe("colocaria a conversa na fila escolhida"),
+    routeRegion: async (state, rule) => {
+      if (!state.conversationId) return { outcome: "other", message: "Simulado: contato sem conversa no WhatsApp", region: rule.name, reason: "Sem conversa", queueName: null };
+      const result = await routeByRegion(state.conversationId, rule, { firstMessage: null }, { dryRun: true });
+      return { outcome: result.outcome, message: `Simulado: ${result.message}`, region: rule.name, reason: result.decision.reason, queueName: result.queueName };
+    },
     distribute: async (_state, input) => {
       const sellers = await loadSellers(input);
       const seller = pickSeller(sellers, input, 0);

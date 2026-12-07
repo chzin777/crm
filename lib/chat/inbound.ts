@@ -16,7 +16,7 @@ import { absorbNoise, campaignReplyContext, classifyCampaignReply, openEngagemen
 
 import { isCustomerMessage, MEDIA_LABELS, mediaFailureReason, reactionText, readContent, type MetaInboundMessage, type MetaMedia } from "@/lib/chat/inbound-content";
 import { notifyChatChange } from "@/lib/chat/events";
-import { applyRegionalRouting } from "@/lib/chat/regional-routing-db";
+import { applyRegionTriage, ensureRegionalFlow } from "@/lib/chat/regional-routing-db";
 
 export { isCustomerMessage, type MetaInboundMessage };
 
@@ -270,10 +270,18 @@ export async function recordInbound(message: MetaInboundMessage, profileName: st
   // Áudio do cliente: transcreve em segundo plano (o chat mostra o texto e a IA usa o mesmo resultado).
   if (attachment?.kind === "audio") void transcribeMessageAudio(saved.id);
 
-  // Roteamento regional (Tocantins): na abertura pelo cadastro, compras, anúncio e DDD; depois, só a resposta à
-  // triagem da IA (quando ligada). Falha aqui nunca perde a mensagem, já gravada.
-  await applyRegionalRouting(conversation, created || message.referral ? { referral: message.referral ?? null, firstMessage: text } : { triageText: text })
-    .catch((error) => console.error("[chat] roteamento regional:", error));
+  // Conversa nova → gatilho "Nova conversa no WhatsApp" (roteamento por região e outros fluxos), aguardado para a fila
+  // já estar certa antes do menu, da IA e do rodízio. Depois, a resposta à triagem de região da IA (quando ligada).
+  // Falha aqui nunca perde a mensagem, já gravada.
+  if (created) {
+    const ad = message.referral;
+    const vars: Record<string, string> = ad ? { "anuncio.id": ad.source_id ?? "", "anuncio.titulo": ad.headline ?? "", "anuncio.texto": ad.body ?? "", "anuncio.link": ad.source_url ?? "" } : {};
+    await ensureRegionalFlow()
+      .then(async () => (await import("@/lib/automations/engine-db")).triggerAutomations({ type: "trigger_conversation_opened", text, fromAd: Boolean(ad) }, { contactId: conversation.contactId, conversationId: conversation.id, vars }))
+      .catch((error) => console.error("[chat] gatilho de nova conversa:", error));
+  } else {
+    await applyRegionTriage(conversation, text).catch((error) => console.error("[chat] triagem de região:", error));
+  }
 
   await prisma.chatConversation.update({
     where: { id: conversation.id },

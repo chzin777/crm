@@ -114,7 +114,7 @@ export default function FilasPage() {
           <QueueBoard queues={queues} agents={agents} canManage={canManage} onEdit={openForm} act={act} />
         )
       ) : view === "region" ? (
-        <RegionalRoutingPanel queues={queues.map((queue) => ({ id: queue.id, name: queue.name }))} />
+        <RegionalRoutingPanel />
       ) : (
         <TeamPanel agents={agents} queues={queues} act={act} stores={stores} />
       )}
