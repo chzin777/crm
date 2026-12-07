@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
-import { Bell, ChevronUp, ChevronsUpDown, Plus, RefreshCw, Search, UserCog, Trash2, Shield } from "lucide-react";
+import { Bell, ChevronUp, ChevronsUpDown, Plus, RefreshCw, Search, UserCog, Trash2, Shield, Wifi } from "lucide-react";
 import { ThemeSwitch } from "@/components/ThemeSwitch";
 import { EntityDialog } from "@/components/EntityDialog";
 import { LoadingSpinner } from "@/components/LoadingSpinner";
@@ -62,6 +62,8 @@ export default function UsuariosPage() {
   const [form, setForm] = useState(emptyForm);
   const [formError, setFormError] = useState("");
   const [isSaving, setIsSaving] = useState(false);
+  const [onlyOnline, setOnlyOnline] = useState(false);
+  const [presenceAt, setPresenceAt] = useState<Date | null>(null);
   const [sortConfig, setSortConfig] = useState<{ field: string; order: "asc" | "desc" }>({ field: "name", order: "asc" });
 
   const handleSort = (field: string) => {
@@ -110,6 +112,36 @@ export default function UsuariosPage() {
       setRoles(json.data ?? []);
     } catch { /* ignore */ }
   };
+
+  // Presença em tempo real: consulta curta a cada 15 s com a aba visível (e na volta à aba). Só atualiza o status de
+  // cada linha; a lista, a página e o formulário aberto não mudam. Intervalo e listener saem ao desmontar.
+  useEffect(() => {
+    let controller: AbortController | null = null;
+    const poll = async () => {
+      if (document.visibilityState !== "visible") return;
+      controller?.abort();
+      controller = new AbortController();
+      try {
+        const response = await fetch("/api/users/presence", { cache: "no-store", signal: controller.signal });
+        if (!response.ok) return;
+        const { data } = (await response.json()) as { data?: Record<string, PresenceStatus> };
+        if (!data) return;
+        setUsers((current) => current.map((user) => {
+          const presence = data[user.id] ?? "OFFLINE";
+          return user.presence === presence ? user : { ...user, presence };
+        }));
+        setPresenceAt(new Date());
+      } catch { /* abortado ou rede: tenta de novo no próximo ciclo */ }
+    };
+    const timer = window.setInterval(() => void poll(), 15_000);
+    const onVisible = () => { if (document.visibilityState === "visible") void poll(); };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisible);
+      controller?.abort();
+    };
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -191,10 +223,14 @@ export default function UsuariosPage() {
     return roles.find((r) => r.id === roleId)?.name ?? "Desconhecido";
   };
 
+  const onlineCount = users.filter((u) => u.presence === "ONLINE").length;
+  const awayCount = users.filter((u) => u.presence === "AWAY").length;
   const filtered = users.filter((u) =>
-    u.name.toLowerCase().includes(search.toLowerCase()) ||
-    u.email.toLowerCase().includes(search.toLowerCase()) ||
-    getRoleName(u.roleId).toLowerCase().includes(search.toLowerCase())
+    (!onlyOnline || u.presence === "ONLINE" || u.presence === "AWAY") && (
+      u.name.toLowerCase().includes(search.toLowerCase()) ||
+      u.email.toLowerCase().includes(search.toLowerCase()) ||
+      getRoleName(u.roleId).toLowerCase().includes(search.toLowerCase())
+    )
   );
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
@@ -219,8 +255,8 @@ export default function UsuariosPage() {
               <Plus className="h-4 w-4" /> Novo Usuário
             </button>
           </div>
-          <div className="mb-4 flex items-center gap-3">
-            <div className="relative flex-1 max-w-md">
+          <div className="mb-4 flex flex-wrap items-center gap-3">
+            <div className="relative min-w-0 flex-1 basis-60 max-w-md">
               <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
               <input
                 type="text"
@@ -230,6 +266,17 @@ export default function UsuariosPage() {
                 className="h-10 w-full rounded-lg border border-slate-200 bg-white pl-10 pr-3 text-sm outline-none focus:border-[#002187] dark:border-slate-700 dark:bg-[#051647] dark:text-white"
               />
             </div>
+            <button
+              type="button"
+              aria-pressed={onlyOnline}
+              onClick={() => { setOnlyOnline((value) => !value); setPage(1); }}
+              title={presenceAt ? `Atualizado às ${presenceAt.toLocaleTimeString("pt-BR")}` : "Atualiza a cada 15 segundos"}
+              className={`inline-flex h-10 shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap rounded-lg border px-3 text-sm font-medium transition-colors ${onlyOnline ? "border-[#002187] bg-[#002187] text-white dark:border-[#C4D600] dark:bg-[#C4D600] dark:text-[#051647]" : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-[#051647] dark:text-slate-200"}`}
+            >
+              <Wifi className="h-4 w-4 shrink-0" />
+              <span>{onlineCount} online</span>
+              {awayCount > 0 && <span className={`text-xs ${onlyOnline ? "opacity-80" : "text-slate-500 dark:text-slate-400"}`}>· {awayCount} ausente{awayCount === 1 ? "" : "s"}</span>}
+            </button>
           </div>
           {error && (
             <div className="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-900 dark:bg-red-950/30 dark:text-red-300">
@@ -263,6 +310,7 @@ export default function UsuariosPage() {
                         )}
                       </span>
                       <span className="min-w-0 break-all pl-[18px] text-xs text-slate-500 dark:text-slate-400">{user.email}</span>
+                      <span className={`pl-[18px] text-[11px] ${user.presence === "ONLINE" ? "font-medium text-emerald-700 dark:text-emerald-400" : "text-slate-500 dark:text-slate-400"}`}>{user.presence === "AWAY" ? "Ausente" : PRESENCE_LABELS[user.presence ?? "OFFLINE"]}</span>
                       <span className="flex min-w-0 flex-wrap items-center gap-1.5 pl-[18px]">
                         <span className="inline-flex min-w-0 max-w-full items-center gap-1 rounded-full bg-[#051647]/10 px-2.5 py-0.5 text-xs font-medium text-[#051647] dark:bg-[#C4D600]/20 dark:text-[#C4D600]">
                           <Shield className="h-3 w-3 shrink-0" />
@@ -311,11 +359,16 @@ export default function UsuariosPage() {
                         </span>
                       </td>
                       <td className="px-4 py-2 xl:px-6 xl:py-4">
-                        {user.banned ? (
-                          <span className="inline-flex items-center rounded-full bg-red-100 px-2.5 py-0.5 text-xs font-medium text-red-700 dark:bg-red-900/30 dark:text-red-400">Bloqueado</span>
-                        ) : (
-                          <span className="inline-flex items-center rounded-full bg-green-100 px-2.5 py-0.5 text-xs font-medium text-green-700 dark:bg-green-900/30 dark:text-green-400">Ativo</span>
-                        )}
+                        <span className="flex flex-wrap items-center gap-1.5">
+                          {user.banned ? (
+                            <span className="inline-flex items-center whitespace-nowrap rounded-full bg-red-100 px-2.5 py-0.5 text-xs font-medium text-red-700 dark:bg-red-900/30 dark:text-red-400">Bloqueado</span>
+                          ) : (
+                            <span className="inline-flex items-center whitespace-nowrap rounded-full bg-green-100 px-2.5 py-0.5 text-xs font-medium text-green-700 dark:bg-green-900/30 dark:text-green-400">Ativo</span>
+                          )}
+                          <span className={`inline-flex items-center gap-1 whitespace-nowrap text-xs ${user.presence === "ONLINE" ? "font-medium text-emerald-700 dark:text-emerald-400" : "text-slate-500 dark:text-slate-400"}`}>
+                            <PresenceDot status={user.presence ?? "OFFLINE"} className="h-2 w-2" />{user.presence === "AWAY" ? "Ausente" : PRESENCE_LABELS[user.presence ?? "OFFLINE"]}
+                          </span>
+                        </span>
                       </td>
                     </tr>
                   ))}
