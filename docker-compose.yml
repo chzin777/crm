@@ -3,6 +3,20 @@ services:
     image: postgres:16-alpine
     container_name: crm-postgres
     restart: unless-stopped
+    # Cache do banco: o padrão (128 MB) não segurava as tabelas das telas (8,7 GB de dados; limite de 2 GB no container).
+    command:
+    - postgres
+    - -c
+    - shared_buffers=512MB
+    - -c
+    - effective_cache_size=1536MB
+    - -c
+    - work_mem=8MB
+    - -c
+    - maintenance_work_mem=128MB
+    - -c
+    - random_page_cost=1.1
+    shm_size: 256mb
     environment:
       POSTGRES_DB: crm
       POSTGRES_USER: crm_user

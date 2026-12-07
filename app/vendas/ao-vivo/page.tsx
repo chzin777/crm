@@ -1065,7 +1065,29 @@ export default function LiveSalesPage() {
             </div>
             {/* Fonte pela largura do card (cqw): "R$ 1.500.000,00" cabe numa linha do celular de 360px ao desktop. */}
             <p className="mt-1 whitespace-nowrap text-[length:clamp(1.5rem,10.5cqw,3.75rem)] font-extrabold leading-none tabular-nums tracking-tight text-white">{formatMoney(revenue)}</p>
-            {kpis.returns > 0 && <p className="mt-1 text-[11px] text-white/60" title="Faturamento líquido, como no relatório do VMSET: vendas menos devoluções de clientes do período.">Líquido de {formatMoney(kpis.returns)} em devoluções</p>}
+            {/* Líquido do VMSET: devolução de pedido de outro dia (inclusive troca/refaturamento) abate no dia da nota de devolução. */}
+            {kpis.returns > 0 && (
+              <details className="group mt-1.5 min-w-0 text-[11px] text-white/75">
+                <summary className="flex cursor-pointer list-none flex-wrap items-center gap-x-1.5 gap-y-0.5 tabular-nums [&::-webkit-details-marker]:hidden" title="Faturamento líquido, como no relatório do VMSET: vendas menos devoluções de clientes do período (a devolução de um pedido de outro dia abate no dia em que foi devolvida).">
+                  <span className="whitespace-nowrap">Vendas {formatMoney(kpis.revenue + kpis.returns)}</span>
+                  <span className="whitespace-nowrap font-semibold text-[#F7915E]">− {formatMoney(kpis.returns)} em devoluções</span>
+                  <ChevronDown className="h-3.5 w-3.5 shrink-0 transition-transform group-open:rotate-180" />
+                </summary>
+                <ul className="mt-1.5 max-h-40 space-y-1 overflow-y-auto rounded-xl bg-white/5 p-2 ring-1 ring-white/10">
+                  {scopedReturns.map((item, index) => (
+                    <li key={`${item.store}-${item.order}-${item.description ?? ""}-${index}`} className="flex min-w-0 items-start justify-between gap-2">
+                      <span className="min-w-0 break-words">
+                        <span className="font-semibold text-white">{stores.find((entry) => entry.store === item.store)?.storeLabel ?? `Loja ${item.store}`}</span>
+                        {item.order ? ` · pedido ${item.order}` : ""}
+                        {item.description ? ` · ${item.description}` : ""}
+                      </span>
+                      <span className="shrink-0 whitespace-nowrap font-semibold tabular-nums text-[#F7915E]">− {formatMoney(item.amount)}</span>
+                    </li>
+                  ))}
+                </ul>
+                <p className="mt-1 text-[10px] text-white/55">Devolução de pedido de outro dia (inclusive troca ou refaturamento) abate no dia em que foi devolvida, como no relatório do VMSET.</p>
+              </details>
+            )}
             {store && allKpis.revenue > 0 && <p className="mt-1.5 text-xs text-white/70"><span className="font-bold text-[#C4D600]">{percent((kpis.revenue / allKpis.revenue) * 100)}</span> do faturamento total ({formatMoney(allKpis.revenue)})</p>}
             {itemFiltered && (
               <div className="mt-2 grid grid-cols-2 gap-2" title="Só os itens do filtro (produto, marca, categoria), sem o resto do pedido, já descontadas as devoluções desses itens.">
