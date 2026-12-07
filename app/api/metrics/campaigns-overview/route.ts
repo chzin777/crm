@@ -2,33 +2,24 @@ import { prisma } from "@/lib/prisma";
 import { requireModule } from "@/lib/api-auth";
 import { cachedStale } from "@/lib/cache";
 import { bulkCampaignId, listBulkJobs } from "@/lib/bulk-dispatch";
-import { campaignMetrics, type ConvertedSale } from "@/lib/campaign-metrics";
-import { aggregateCampaigns } from "@/lib/campaign-attribution";
+import { campaignMetrics } from "@/lib/campaign-metrics";
 import { listTemplates } from "@/lib/meta-whatsapp";
 import { resolveTemplateCategory } from "@/lib/meta-pricing-shared";
 import { isBirthdayDispatch } from "@/lib/birthdays";
-import { campaignLeaders, type CampaignLeader, type CampaignPerformance } from "@/lib/campaign-leaders";
+import { buildOverview, parsePeriod, type CampaignSnapshot } from "@/lib/campaign-overview";
+import type { CampaignPerformance } from "@/lib/campaign-leaders";
+
+export type { CampaignsOverview } from "@/lib/campaign-overview";
 
 type Template = { name: string; language: string; category?: string | null } | null | undefined;
 
-export type CampaignsOverview = {
-  campaigns: number;
-  funnel: { dispatched: number; delivered: number; read: number; replied: number; converted: number };
-  revenue: number;
-  orders: number;
-  cost: number;
-  roi: number | null;
-  windowDays: number;
-  /** Campeã de cada métrica (vendas, faturamento, respostas, leituras, entregas). */
-  leaders: CampaignLeader[];
-  /** Desempenho por campanha para o comparativo (sem envios individuais nem aniversariantes, como na lista). */
-  ranking: CampaignPerformance[];
-};
-
-/** Funil e ROI somados de todas as campanhas e envios em massa (vendas do ERP na janela de conversão). */
-async function loadOverview(): Promise<CampaignsOverview> {
-  const [ids, campaignsRow, bulkJobs, templates] = await Promise.all([
-    prisma.campaignMessage.findMany({ distinct: ["campaignId"], select: { campaignId: true } }),
+/**
+ * Funil, gasto e vendas do ERP de cada disparo (campanhas e envios em massa), calculados uma vez e guardados:
+ * os períodos (30 dias, 90 dias, tudo) e a comparação com o período anterior saem do mesmo retrato.
+ */
+async function loadSnapshots(): Promise<CampaignSnapshot[]> {
+  const [firstSends, campaignsRow, bulkJobs, templates] = await Promise.all([
+    prisma.campaignMessage.groupBy({ by: ["campaignId"], _min: { sentAt: true } }),
     prisma.crmWorkspaceData.findUnique({ where: { key: "campaigns" }, select: { value: true } }),
     listBulkJobs({ userId: "", all: true }),
     listTemplates().catch(() => []),
@@ -41,7 +32,6 @@ async function loadOverview(): Promise<CampaignsOverview> {
       .filter((job) => !job.single && !isBirthdayDispatch(job.stageName))
       .map((job) => [bulkCampaignId(job.id), { name: `Pipeline · Etapa ${job.stageName}${job.retryOf ? " (reenvio)" : ""}`, origin: "Pipeline" as const }] as const),
   ]);
-  const ranking: CampaignPerformance[] = [];
   const templateOf = new Map<string, Template>([
     ...campaigns.map((campaign) => [campaign.id, campaign.modelo] as const),
     ...bulkJobs.map((job) => [bulkCampaignId(job.id), job.template] as const),
@@ -49,47 +39,37 @@ async function loadOverview(): Promise<CampaignsOverview> {
   // Mesma regra do detalhe (/api/metrics/campaign): gravada no envio > modelo na Meta > marketing presumido.
   const categoryOf = (template: Template) => resolveTemplateCategory(template, templates);
 
-  const total: CampaignsOverview = { campaigns: 0, funnel: { dispatched: 0, delivered: 0, read: 0, replied: 0, converted: 0 }, revenue: 0, orders: 0, cost: 0, roi: null, windowDays: 0, leaders: [], ranking };
-  // Mesma fonte do detalhe de cada campanha (campaignMetrics, com last-touch): cada pedido pertence a um só disparo,
-  // então o total é a soma exata das campanhas; clientes que compraram via dois disparos contam uma vez.
-  const attributed: ConvertedSale[][] = [];
-  for (const { campaignId } of ids) {
+  // Mesma fonte do detalhe de cada campanha (campaignMetrics, com last-touch): cada pedido pertence a um só disparo.
+  const snapshots: CampaignSnapshot[] = [];
+  for (const { campaignId, _min } of firstSends) {
     const resolved = categoryOf(templateOf.get(campaignId));
     const metrics = await campaignMetrics(campaignId, resolved.category, resolved.assumed);
     if (metrics.funnel.dispatched === 0) continue;
-    total.campaigns += 1;
-    total.funnel.dispatched += metrics.funnel.dispatched;
-    total.funnel.delivered += metrics.funnel.delivered;
-    total.funnel.read += metrics.funnel.read;
-    total.funnel.replied += metrics.funnel.replied;
-    total.cost += metrics.cost.real;
-    total.windowDays = metrics.windowDays;
-    attributed.push(metrics.sales);
-    const label = rankable.get(campaignId);
-    if (label) {
-      ranking.push({
-        id: campaignId, ...label,
-        dispatched: metrics.funnel.dispatched, delivered: metrics.funnel.delivered, read: metrics.funnel.read, replied: metrics.funnel.replied,
-        orders: metrics.orders, revenue: Math.round(metrics.revenue * 100) / 100,
-      });
-    }
+    snapshots.push({
+      id: campaignId,
+      label: rankable.get(campaignId) ?? null,
+      firstSentAt: _min.sentAt ? _min.sentAt.toISOString() : null,
+      dispatched: metrics.funnel.dispatched,
+      delivered: metrics.funnel.delivered,
+      read: metrics.funnel.read,
+      replied: metrics.funnel.replied,
+      cost: metrics.cost.real,
+      orders: metrics.orders,
+      revenue: metrics.revenue,
+      windowDays: metrics.windowDays,
+      sales: metrics.sales.map((sale) => ({ buyerKey: sale.buyerKey, orderKey: sale.orderKey, valor: sale.valor })),
+    });
   }
-  total.leaders = campaignLeaders(ranking);
-  const sales = aggregateCampaigns(attributed);
-  total.revenue = sales.revenue;
-  total.orders = sales.orders;
-  total.funnel.converted = sales.buyers;
-  total.cost = Math.round(total.cost * 100) / 100;
-  total.roi = total.cost > 0 ? (total.revenue - total.cost) / total.cost : null;
-  return total;
+  return snapshots;
 }
 
-export async function GET() {
+export async function GET(request: Request) {
   const guard = await requireModule("campanhas");
   if (guard.response) return guard.response;
   try {
-    const data = await cachedStale("campaigns:overview:v3", 120, 3600, loadOverview);
-    return Response.json({ data });
+    const snapshots = await cachedStale("campaigns:snapshots:v1", 120, 3600, loadSnapshots);
+    const period = parsePeriod(new URL(request.url).searchParams.get("period"));
+    return Response.json({ data: buildOverview(snapshots, period) });
   } catch (error) {
     console.error("[metrics/campaigns-overview] falha ao calcular:", error);
     return Response.json({ error: "Não foi possível calcular o resumo dos disparos." }, { status: 500 });

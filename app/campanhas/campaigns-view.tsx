@@ -7,7 +7,6 @@ import {
   AlertTriangle,
   Bot,
   CalendarClock,
-  CheckCheck,
   ChevronDown,
   ClipboardCheck,
   Copy,
@@ -24,7 +23,6 @@ import {
   Headset,
   Film,
   Image as ImageIcon,
-  MessageCircleReply,
   Paperclip,
   Pause,
   Play,
@@ -56,7 +54,9 @@ import { CampaignDetailsLayout, CampaignFunnelCards, CampaignProgressBar } from 
 import { CampaignRecipientsLog } from "@/components/CampaignRecipientsLog";
 import { BULK_STARTED_EVENT, BulkJobDetailsDialog, type BulkJobView } from "@/components/BulkDispatchTracker";
 import { AudienceOverlapNotice } from "@/components/AudienceOverlapNotice";
-import { Calculator, Pencil } from "lucide-react";
+import { BarChart3, Calculator, Pencil, ShoppingBag } from "lucide-react";
+import { CampaignEngagementChart } from "@/components/campaigns/CampaignEngagementChart";
+import type { CampaignResult } from "@/lib/campaign-overview";
 import { DispatchCostCalculator } from "@/components/DispatchCostCalculator";
 import { useMetaPricing } from "@/hooks/useMetaPricing";
 import { dedupeRecipients, summarizeSegmentOverlap, type SegmentOverlapSummary } from "@/lib/campaign-audience";
@@ -396,8 +396,59 @@ function sortIcon(sortConfig: { field: string; order: "asc" | "desc" }, field: s
 
 const ProgressBar = CampaignProgressBar;
 
+const brl = (value: number) => value.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+const pctOf = (part: number, whole: number) => (whole > 0 ? Math.round((part / whole) * 100) : null);
+
+/** Funil do disparo em % (entregue sobre enviados; lido e respondido sobre entregues), com os números no título. */
+function FunnelCell({ stats }: { stats: QuickStats }) {
+  if (stats.sent === 0) return <span className="text-xs text-slate-400">—</span>;
+  const steps = [
+    { label: "Entregue", value: pctOf(stats.delivered, stats.sent), count: stats.delivered, color: "bg-[#002187] dark:bg-[#4f6bd8]" },
+    { label: "Lido", value: pctOf(stats.read, stats.delivered), count: stats.read, color: "bg-[#0a7cc4] dark:bg-sky-400" },
+    { label: "Respondeu", value: pctOf(stats.replied, stats.delivered), count: stats.replied, color: "bg-[#C4D600]" },
+  ];
+  return (
+    <div className="grid min-w-0 grid-cols-3 gap-2" title={`${int(stats.sent)} enviados · ${int(stats.delivered)} entregues · ${int(stats.read)} lidos · ${int(stats.replied)} respostas`}>
+      {steps.map((step) => (
+        <div key={step.label} className="min-w-0">
+          <p className="whitespace-nowrap text-[11px] font-bold tabular-nums text-slate-800 dark:text-slate-100">{step.value === null ? "—" : `${step.value}%`}</p>
+          <div className="mt-0.5 h-1 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-700"><div className={`h-full rounded-full ${step.color}`} style={{ width: `${step.value ?? 0}%` }} /></div>
+          <p className="mt-0.5 truncate text-[9px] text-slate-400">{step.label}</p>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** Vendas do ERP atribuídas ao disparo (pedidos, faturamento, custo e ROI), quando já calculadas. */
+function SalesCell({ result }: { result?: CampaignResult }) {
+  if (!result) return <span className="text-xs text-slate-400">—</span>;
+  return (
+    <div className="min-w-0 text-[11px] tabular-nums">
+      <p className="whitespace-nowrap font-bold text-emerald-700 dark:text-emerald-300">{brl(result.revenue)}</p>
+      <p className="whitespace-nowrap text-[10px] text-slate-500 dark:text-slate-400">{int(result.orders)} pedido{result.orders === 1 ? "" : "s"} · custo {brl(result.cost)}</p>
+      {result.roi !== null && <p className={`whitespace-nowrap text-[10px] font-semibold ${result.roi >= 0 ? "text-[#051647] dark:text-[#C4D600]" : "text-[#9a3d12] dark:text-[#F7915E]"}`}>ROI {Math.round(result.roi * 100).toLocaleString("pt-BR")}%</p>}
+    </div>
+  );
+}
+
+/** Sinais de atenção do disparo: leitura baixa (sugere reenviar para quem não leu) e falhas acima de 5%. */
+function rowAlerts(row: { status: DisplayStatus; stats: QuickStats }) {
+  const alerts: { kind: "lowRead" | "failures"; label: string; title: string }[] = [];
+  const readRate = pctOf(row.stats.read, row.stats.delivered);
+  if (row.status !== "Enviando" && row.stats.delivered >= 30 && readRate !== null && readRate < 40) {
+    alerts.push({ kind: "lowRead", label: `Leitura baixa (${readRate}%)`, title: "Menos de 40% dos que receberam leram. Um reenvio para quem não leu costuma recuperar parte do público." });
+  }
+  const attempts = row.stats.sent + row.stats.failed;
+  const failRate = pctOf(row.stats.failed, attempts);
+  if (attempts >= 20 && failRate !== null && failRate >= 5) {
+    alerts.push({ kind: "failures", label: `${failRate}% de falhas`, title: `${int(row.stats.failed)} de ${int(attempts)} mensagens falharam. Abra o disparo para ver o motivo das últimas falhas.` });
+  }
+  return alerts;
+}
+
 /** Listagem única de campanhas/disparos, criação com disparo direto e detalhes com acompanhamento ao vivo. */
-export function CampaignsView() {
+export function CampaignsView({ results }: { results?: CampaignResult[] } = {}) {
   const { isDark } = useCrmTheme();
   const toast = useToast();
   const { data: campaigns, setData: setCampaigns, saveData: saveCampaigns, isLoading: campaignsLoading, error: campaignsError, reloadData: reloadCampaigns } = useCrmData<Campaign[]>("campaigns", []);
@@ -445,6 +496,8 @@ export function CampaignsView() {
     if (page !== 0) setPage(0);
   };
   const [selectedCampaign, setSelectedCampaign] = useState<Campaign | null>(null);
+  // Aba do detalhe escolhida para cada campanha aberta (sem escolha: Resultados se já enviou, Configuração se é rascunho).
+  const [detailTab, setDetailTab] = useState<{ id: string; tab: "results" | "content" } | null>(null);
   const [bulkDetailsId, setBulkDetailsId] = useState<string | null>(null);
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [formError, setFormError] = useState("");
@@ -700,6 +753,8 @@ export function CampaignsView() {
 
   // Listagem unificada: cada campanha e cada lote do pipeline é um disparo.
   const jobByCampaign = new Map(dispatchJobs.map((job) => [job.campaignId, job]));
+  // Vendas, custo e ROI de cada disparo (resumo da página): campanha pelo id, lote do pipeline por "bulk:<id>".
+  const resultById = new Map((results ?? []).map((result) => [result.id, result]));
   const rows: UnifiedRow[] = [
     ...campaigns.map((campaign): UnifiedRow => {
       const job = jobByCampaign.get(campaign.id);
@@ -1626,6 +1681,9 @@ export function CampaignsView() {
   const selectedLocked = selectedCampaign ? isDispatchLocked(selectedCampaign.status) : false;
   const selectedMetaPending = Boolean(selectedCampaign && ["PENDING", "PENDING_REVIEW", "IN_APPEAL"].includes(selectedCampaign.metaApprovalStatus ?? ""));
   const selectedDisplay = selectedCampaign ? campaignDisplayStatus(selectedCampaign) : "Rascunho";
+  const selectedHasSends = Boolean(selectedCampaign && (selectedCampaign.disparos > 0 || selectedStats.total > 0 || selectedJob));
+  const selectedTab: "results" | "content" = selectedCampaign && detailTab?.id === selectedCampaign.id ? detailTab.tab : selectedHasSends ? "results" : "content";
+  const contentTabLabel = selectedLocked || selectedMetaPending ? "Mensagem" : "Configuração";
 
   return (
     <div>
@@ -1673,8 +1731,57 @@ export function CampaignsView() {
         </div>
 
         <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-[#07194f]">
-          <div className="overflow-x-auto">
-            <table className="table-sticky-first w-full min-w-[960px] border-collapse text-left">
+          {/* Celular: cada disparo vira um cartão (status, progresso, funil e vendas), sem tabela cortada. */}
+          <ul className="divide-y divide-slate-100 md:hidden dark:divide-slate-800">
+            {pageRows.map((row) => {
+              const rowCampaign = row.kind === "campaign" ? row.campaign : undefined;
+              const percent = row.total > 0 ? Math.min(100, Math.round((row.processed / row.total) * 100)) : 0;
+              const result = resultById.get(row.kind === "bulk" ? `bulk:${row.id}` : row.id);
+              return (
+                <li key={row.key}>
+                  <button type="button" onClick={() => openRow(row)} aria-label={`Abrir detalhes de ${row.nome}`} className="block w-full min-w-0 cursor-pointer space-y-2.5 px-4 py-3.5 text-left transition-colors hover:bg-slate-50/80 dark:hover:bg-slate-800/30">
+                    <span className="flex min-w-0 items-start justify-between gap-2">
+                      <span className="min-w-0">
+                        <span className="block break-words text-sm font-semibold text-slate-900 dark:text-white">{row.nome}</span>
+                        <span className="mt-0.5 block break-words text-[10px] text-slate-400">{row.origem} · {row.mensagem}{row.publico ? ` · ${row.publico}` : ""}</span>
+                      </span>
+                      <span className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2 py-1 text-[10px] font-semibold ${displayStyles[row.status]}`}>{row.status === "Enviando" && <RefreshCw className="h-3 w-3 animate-spin" />}{row.status}</span>
+                    </span>
+                    {row.total > 0 && row.status === "Enviando" && (
+                      <span className="block space-y-1">
+                        <ProgressBar percent={percent} />
+                        <span className="block text-[10px] text-slate-500 dark:text-slate-400">{percent}% · {int(row.processed)} de {int(row.total)} contatos</span>
+                      </span>
+                    )}
+                    <FunnelCell stats={row.stats} />
+                    {result && (
+                      <span className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] tabular-nums">
+                        <span className="inline-flex items-center gap-1 font-bold text-emerald-700 dark:text-emerald-300"><ShoppingBag className="h-3 w-3" />{brl(result.revenue)}</span>
+                        <span className="text-slate-500 dark:text-slate-400">{int(result.orders)} pedido{result.orders === 1 ? "" : "s"} · custo {brl(result.cost)}</span>
+                      </span>
+                    )}
+                    {rowAlerts(row).map((alert) => (
+                      <span key={alert.kind} className={`flex w-fit items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-semibold ${alert.kind === "failures" ? "bg-red-50 text-red-700 dark:bg-red-900/30 dark:text-red-300" : "bg-[#F7915E]/15 text-[#9a3d12] dark:text-[#F7915E]"}`}><AlertTriangle className="h-3 w-3" />{alert.label}</span>
+                    ))}
+                  </button>
+                  {rowCampaign && canResend(rowCampaign) && rowAlerts(row).some((alert) => alert.kind === "lowRead") && (
+                    <div className="px-4 pb-3">
+                      <button type="button" onClick={() => createResendCampaign(rowCampaign, "not_read")} className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 px-3 text-xs font-semibold text-[#002187] hover:border-[#002187] dark:border-slate-700 dark:text-[#C4D600]"><Repeat className="h-3.5 w-3.5" />Reenviar para não lidos</button>
+                    </div>
+                  )}
+                </li>
+              );
+            })}
+            {filteredRows.length === 0 && (
+              <li className="px-5 py-12 text-center">
+                <Search className="mx-auto h-5 w-5 text-slate-400" />
+                <p className="mt-2 text-sm font-semibold text-slate-700 dark:text-slate-200">{rows.length === 0 ? "Nenhuma campanha ainda" : "Nenhuma campanha encontrada"}</p>
+                <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{rows.length === 0 ? "Toque em Nova campanha para criar e disparar o primeiro envio." : "Tente mudar a busca ou o filtro."}</p>
+              </li>
+            )}
+          </ul>
+          <div className="hidden overflow-x-auto md:block">
+            <table className="table-sticky-first w-full min-w-[900px] border-collapse text-left">
               <thead className="bg-slate-50/80 text-[10px] font-bold uppercase text-slate-400 dark:bg-slate-800/40">
                 <tr>
                   <th className="w-10 px-3 py-3">
@@ -1696,11 +1803,10 @@ export function CampaignsView() {
                     </button>
                   </th>
                   <th className="px-4 py-3"><button type="button" onClick={() => handleSort("nome")} className="inline-flex items-center gap-1 cursor-pointer hover:text-slate-600 dark:hover:text-slate-200">Campanha{sortIcon(sortConfig, "nome")}</button></th>
-                  <th className="px-4 py-3"><button type="button" onClick={() => handleSort("mensagem")} className="inline-flex items-center gap-1 cursor-pointer hover:text-slate-600 dark:hover:text-slate-200">Modelo / mensagem{sortIcon(sortConfig, "mensagem")}</button></th>
-                  <th className="px-4 py-3"><button type="button" onClick={() => handleSort("publico")} className="inline-flex items-center gap-1 cursor-pointer hover:text-slate-600 dark:hover:text-slate-200">Segmento{sortIcon(sortConfig, "publico")}</button></th>
                   <th className="px-4 py-3"><button type="button" onClick={() => handleSort("status")} className="inline-flex items-center gap-1 cursor-pointer hover:text-slate-600 dark:hover:text-slate-200">Status{sortIcon(sortConfig, "status")}</button></th>
-                  <th className="w-44 px-4 py-3"><button type="button" onClick={() => handleSort("total")} className="inline-flex items-center gap-1 cursor-pointer hover:text-slate-600 dark:hover:text-slate-200">Progresso / total{sortIcon(sortConfig, "total")}</button></th>
-                  <th className="px-4 py-3"><button type="button" onClick={() => handleSort("enviados")} className="inline-flex items-center gap-1 cursor-pointer hover:text-slate-600 dark:hover:text-slate-200">Enviados · Entregues · Lidos · Respostas{sortIcon(sortConfig, "enviados")}</button></th>
+                  <th className="w-40 px-4 py-3"><button type="button" onClick={() => handleSort("total")} className="inline-flex items-center gap-1 cursor-pointer hover:text-slate-600 dark:hover:text-slate-200">Progresso{sortIcon(sortConfig, "total")}</button></th>
+                  <th className="w-52 px-4 py-3"><button type="button" onClick={() => handleSort("enviados")} className="inline-flex items-center gap-1 cursor-pointer hover:text-slate-600 dark:hover:text-slate-200">Funil{sortIcon(sortConfig, "enviados")}</button></th>
+                  <th className="px-4 py-3">Vendas no ERP</th>
                   <th className="px-4 py-3 text-right">Ações</th>
                 </tr>
               </thead>
@@ -1750,7 +1856,11 @@ export function CampaignsView() {
                       <td className="px-4 py-2 xl:py-3.5">
                         <div className="flex min-w-0 items-center gap-3">
                           <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-[#C4D600]/20 text-[#051647] dark:bg-[#C4D600]/15 dark:text-[#C4D600]"><WhatsAppIcon className="h-4 w-4 fill-current" /></span>
-                          <span className="min-w-0"><span className="block max-w-56 truncate text-xs font-semibold text-slate-900 group-hover:text-[#002187] dark:text-white dark:group-hover:text-[#C4D600]">{row.nome}</span><span className="mt-0.5 block text-[10px] text-slate-400">{row.origem}</span>{row.kind === "campaign" && row.campaign && (() => {
+                          <span className="min-w-0"><span className="block max-w-64 truncate text-xs font-semibold text-slate-900 group-hover:text-[#002187] dark:text-white dark:group-hover:text-[#C4D600]" title={row.nome}>{row.nome}</span><span className="mt-0.5 block text-[10px] text-slate-400">{row.origem}</span>
+                            <span className="mt-1 flex max-w-64 flex-wrap gap-1">
+                              <span className="inline-flex max-w-full items-center gap-1 rounded-md bg-slate-100 px-1.5 py-0.5 text-[9px] font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-300" title={row.mensagem}><FileText className="h-2.5 w-2.5 shrink-0" /><span className="truncate">{row.mensagem}</span></span>
+                              {row.publico && <span className="inline-flex max-w-full items-center gap-1 rounded-md bg-slate-100 px-1.5 py-0.5 text-[9px] font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-300" title={row.publico}><Users className="h-2.5 w-2.5 shrink-0" /><span className="truncate">{row.publico}</span></span>}
+                            </span>{row.kind === "campaign" && row.campaign && (() => {
                             const campaign = row.campaign;
                             const aiOn = campaign.aiAutoReplyEnabled !== false;
                             const BadgeIcon = aiOn ? Bot : Headset;
@@ -1770,9 +1880,16 @@ export function CampaignsView() {
                           })()}</span>
                         </div>
                       </td>
-                      <td className="max-w-48 truncate px-4 py-2 xl:py-3.5 text-xs text-slate-600 dark:text-slate-300" title={row.mensagem}>{row.mensagem}</td>
-                      <td className="max-w-48 truncate px-4 py-2 xl:py-3.5 text-xs text-slate-600 dark:text-slate-300" title={row.publico}>{row.publico || "—"}</td>
-                      <td className="px-4 py-2 xl:py-3.5"><span className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2 py-1 text-[10px] font-semibold ${displayStyles[row.status]}`}>{row.status === "Enviando" && <RefreshCw className="h-3 w-3 animate-spin" />}{row.status}</span></td>
+                      <td className="px-4 py-2 xl:py-3.5">
+                        <span className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2 py-1 text-[10px] font-semibold ${displayStyles[row.status]}`}>{row.status === "Enviando" && <RefreshCw className="h-3 w-3 animate-spin" />}{row.status}</span>
+                        {rowAlerts(row).map((alert) => (
+                          alert.kind === "lowRead" && rowCampaign && canResend(rowCampaign) ? (
+                            <button key={alert.kind} type="button" onClick={(event) => { event.stopPropagation(); createResendCampaign(rowCampaign, "not_read"); }} title={`${alert.title} Clique para criar o reenvio.`} className="mt-1 flex cursor-pointer items-center gap-1 whitespace-nowrap rounded-md bg-[#F7915E]/15 px-1.5 py-0.5 text-[9px] font-semibold text-[#9a3d12] hover:bg-[#F7915E]/25 dark:text-[#F7915E]"><Repeat className="h-2.5 w-2.5" />{alert.label} · reenviar</button>
+                          ) : (
+                            <span key={alert.kind} title={alert.title} className="mt-1 flex w-fit items-center gap-1 whitespace-nowrap rounded-md bg-red-50 px-1.5 py-0.5 text-[9px] font-semibold text-red-700 dark:bg-red-900/30 dark:text-red-300"><AlertTriangle className="h-2.5 w-2.5" />{alert.label}</span>
+                          )
+                        ))}
+                      </td>
                       <td className="px-4 py-2 xl:py-3.5">
                         {row.total > 0 ? (
                           <div className="space-y-1">
@@ -1781,14 +1898,8 @@ export function CampaignsView() {
                           </div>
                         ) : <span className="text-xs text-slate-400">—</span>}
                       </td>
-                      <td className="px-4 py-2 xl:py-3.5">
-                        <div className="flex items-center gap-3 text-[11px] tabular-nums text-slate-600 dark:text-slate-300">
-                          <span className="inline-flex items-center gap-1" title="Enviados"><Send className="h-3 w-3 text-slate-400" />{int(row.stats.sent)}</span>
-                          <span className="inline-flex items-center gap-1" title="Entregues"><CheckCheck className="h-3 w-3 text-slate-400" />{int(row.stats.delivered)}</span>
-                          <span className="inline-flex items-center gap-1" title="Lidos"><Eye className="h-3 w-3 text-slate-400" />{int(row.stats.read)}</span>
-                          <span className="inline-flex items-center gap-1" title="Respostas"><MessageCircleReply className="h-3 w-3 text-slate-400" />{int(row.stats.replied)}</span>
-                        </div>
-                      </td>
+                      <td className="px-4 py-2 xl:py-3.5"><FunnelCell stats={row.stats} /></td>
+                      <td className="px-4 py-2 xl:py-3.5"><SalesCell result={resultById.get(row.kind === "bulk" ? `bulk:${row.id}` : row.id)} /></td>
                       <td className="px-4 py-2 xl:py-3.5 text-right" onClick={(event) => event.stopPropagation()}>
                         <div className="flex justify-end gap-1.5">
                           {row.kind === "campaign" && row.campaign && (
@@ -1813,7 +1924,7 @@ export function CampaignsView() {
                   );
                 })}
                 {filteredRows.length === 0 && (
-                  <tr><td colSpan={8} className="px-5 py-14 text-center">
+                  <tr><td colSpan={7} className="px-5 py-14 text-center">
                     <Search className="mx-auto h-5 w-5 text-slate-400" />
                     <p className="mt-2 text-sm font-semibold text-slate-700 dark:text-slate-200">{rows.length === 0 ? "Nenhuma campanha ainda" : "Nenhuma campanha encontrada"}</p>
                     <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{rows.length === 0 ? "Clique em Nova campanha para criar e disparar o primeiro envio." : "Tente mudar a busca ou o filtro."}</p>
@@ -2233,6 +2344,15 @@ export function CampaignsView() {
                     </>
                   )}
                 </section>
+                <div role="tablist" aria-label="Seções da campanha" className="flex gap-1 rounded-xl bg-slate-100 p-1 dark:bg-slate-800/60">
+                  {([["results", "Resultados", BarChart3], ["content", contentTabLabel, selectedLocked || selectedMetaPending ? FileText : Pencil]] as const).map(([key, label, Icon]) => (
+                    <button key={key} type="button" role="tab" aria-selected={selectedTab === key} onClick={() => setDetailTab({ id: selectedCampaign.id, tab: key })} className={`inline-flex h-9 flex-1 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-3 text-xs font-semibold transition-colors ${selectedTab === key ? "bg-white text-[#051647] shadow-sm dark:bg-[#C4D600] dark:text-[#051647]" : "text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"}`}>
+                      <Icon className="h-3.5 w-3.5" />{label}
+                    </button>
+                  ))}
+                </div>
+                {formError && selectedTab !== "content" && <p role="alert" className="text-xs font-medium text-[#9a3d12] dark:text-[#F7915E]">{formError}</p>}
+                {selectedTab === "results" && (<>
                 <section aria-label="Andamento do disparo" className="rounded-xl border border-slate-200 p-4 dark:border-slate-700">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold ${displayStyles[selectedDisplay]}`}>{selectedDisplay === "Enviando" && <RefreshCw className="h-3 w-3 animate-spin" />}{selectedDisplay}</span>
@@ -2276,7 +2396,22 @@ export function CampaignsView() {
                   {/* Funil compartilhado com o disparo de aniversário (CampaignFunnelCards).  */}
                 </section>
 
-                {selectedLocked || selectedMetaPending ? (
+                {(selectedCampaign.disparos > 0 || selectedStats.total > 0) && (
+                  <section aria-label="Custos, funil e vendas" className="space-y-2">
+                    <p className="text-xs font-bold text-slate-800 dark:text-slate-100">Custos, conversão e vendas no ERP</p>
+                    <CampaignMetricsPanel type="campaign" id={selectedCampaign.id} />
+                  </section>
+                )}
+
+                {selectedStats.sent > 0 && (
+                  <section aria-label="Melhores horários" className="space-y-2 rounded-xl border border-slate-200 p-4 dark:border-slate-700">
+                    <p className="text-xs font-bold text-slate-800 dark:text-slate-100">Quando os clientes leem e respondem</p>
+                    <CampaignEngagementChart id={selectedCampaign.id} />
+                  </section>
+                )}
+                </>)}
+
+                {selectedTab === "content" && (selectedLocked || selectedMetaPending ? (
                   <section aria-label="Conteúdo enviado" className="space-y-3 rounded-xl border border-slate-200 p-4 dark:border-slate-700">
                     <p className="text-xs font-bold text-slate-800 dark:text-slate-100">{selectedMetaPending ? "Aguardando análise da Meta" : "Conteúdo enviado"}</p>
                     {/* Mesmo depois do disparo, o atendimento das respostas pode mudar a qualquer momento (vale na hora). */}
@@ -2338,14 +2473,7 @@ export function CampaignsView() {
                     )}
                     {formError && <p role="alert" className="text-xs font-medium text-[#9a3d12] dark:text-[#F7915E]">{formError}</p>}
                   </section>
-                )}
-
-                {(selectedCampaign.disparos > 0 || selectedStats.total > 0) && (
-                  <section aria-label="Custos, funil e vendas" className="space-y-2">
-                    <p className="text-xs font-bold text-slate-800 dark:text-slate-100">Custos, conversão e vendas no ERP</p>
-                    <CampaignMetricsPanel type="campaign" id={selectedCampaign.id} />
-                  </section>
-                )}
+                ))}
             </>}
             recipients={<CampaignRecipientsLog campaignId={selectedCampaign.id} live={selectedJob?.status === "running"} />}
             footer={<>
