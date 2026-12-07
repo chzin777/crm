@@ -4,7 +4,7 @@ import { cached } from "@/lib/cache";
 import { addDays, brDay } from "@/lib/br-time";
 import { storeErpCode, storeFriendlyLabel, titlePlace } from "@/lib/stores";
 import { getMetaPricing } from "@/lib/meta-pricing";
-import { buildOrders, changedOrders, dayKpis, parseReturns, phoneKey, type LiveEvent, type LiveOrder, type LiveSnapshot, type SaleItem } from "@/lib/sales-live/feed";
+import { buildOrders, changedOrders, isCrmOrder, dayKpis, parseReturns, phoneKey, type LiveEvent, type LiveOrder, type LiveSnapshot, type SaleItem } from "@/lib/sales-live/feed";
 import { orderCampaign, type CampaignTouch } from "@/lib/sales-live/campaign";
 
 /**
@@ -74,7 +74,10 @@ const storeSearchText = (rows: StoreRow[], store: string) => {
   return row ? [row.name, row.address, ...row.neighborhoods, row.city].filter(Boolean).join(" ") : "";
 };
 
-/** Pedidos de clientes atendidos pelo CRM / WhatsApp nos últimos 30 dias (telefone DDD+8 dígitos ou CPF). */
+/**
+ * Pedidos de clientes atendidos pelo CRM / WhatsApp nos últimos 30 dias (telefone DDD+8 dígitos ou CPF) e pedidos
+ * atribuídos a campanha de WhatsApp (contam como WhatsApp / CRM ao montar os pedidos).
+ */
 async function resolveCrmOrders(items: SaleItem[], drafts: LiveOrder[]) {
   const pending = new Set(drafts.map((order) => order.key).filter((key) => !state.resolved.has(key)));
   if (!pending.size) return;
@@ -283,7 +286,9 @@ async function loadPeriodSnapshot(from: string, to: string, network: SalesNetwor
       return new Map<string, string>();
     }),
   ]);
-  const orders = buildOrders(items, from, { storeLabel, fromCrm: (key) => matched.has(key), conversationOf: (key) => matched.get(key) ?? null, campaignOf: (key) => campaigns.get(key) ?? null });
+  // Venda atribuída a campanha de WhatsApp disparada pelo CRM também é venda via WhatsApp / CRM (mesmo sem o cliente
+  // ter respondido): o pedido conta uma vez só, com o vínculo da campanha preservado.
+  const orders = buildOrders(items, from, { storeLabel, fromCrm: (key) => isCrmOrder(key, matched, campaigns), conversationOf: (key) => matched.get(key) ?? null, campaignOf: (key) => campaigns.get(key) ?? null });
   return { day: from, from, to, updatedAt: new Date().toISOString(), seq: 0, orders, returns, kpis: dayKpis(orders, returns), stores: storesOf(orders, rows) };
 }
 
@@ -321,7 +326,7 @@ async function tick() {
   const label = labelerFor(rows);
   const draft = buildOrders(items, day, { storeLabel: label });
   await resolveCrmOrders(items, draft).catch((error) => console.error("[vendas-ao-vivo] cruzamento CRM:", error));
-  const orders = buildOrders(items, day, { storeLabel: label, fromCrm: (key) => state.crmKeys.has(key), conversationOf: (key) => state.crmConversations.get(key) ?? null, campaignOf: (key) => state.campaigns.get(key) ?? null });
+  const orders = buildOrders(items, day, { storeLabel: label, fromCrm: (key) => isCrmOrder(key, state.crmKeys, state.campaigns), conversationOf: (key) => state.crmConversations.get(key) ?? null, campaignOf: (key) => state.campaigns.get(key) ?? null });
   const changed = dayChanged ? orders : changedOrders(previous.orders, orders);
   const removed = !dayChanged && previous.orders.length > 0 && orders.length < previous.orders.length;
   const stores = storesOf(orders, rows);

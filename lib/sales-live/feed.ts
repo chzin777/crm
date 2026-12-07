@@ -475,6 +475,13 @@ export function mixByPayment(orders: LiveOrder[]): MixSlice[] {
   return [...slices.values()].sort((a, b) => b.amount - a.amount);
 }
 
+/**
+ * Pedido via WhatsApp / CRM: cliente com conversa no CRM (janela de 30 dias) ou venda atribuída a campanha de
+ * WhatsApp disparada pelo CRM (quem comprou depois do disparo sem responder também conta). Um pedido, uma contagem.
+ */
+export const isCrmOrder = (key: string, conversations: { has: (key: string) => boolean }, campaigns: { has: (key: string) => boolean }) =>
+  conversations.has(key) || campaigns.has(key);
+
 /** Pedidos e faturamento de clientes atendidos pelo CRM / WhatsApp. */
 export function crmShare(orders: LiveOrder[]) {
   const crm = orders.filter((order) => order.fromCrm);

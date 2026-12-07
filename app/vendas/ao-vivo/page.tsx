@@ -383,7 +383,7 @@ function OrderDrawer({ order, now, today, onClose }: { order: LiveOrder; now: Da
               <MessageCircle className="h-4 w-4" />Abrir conversa do cliente no chat
             </Link>
           ) : (
-            <p className="flex items-center gap-2 rounded-xl bg-[#C4D600]/15 p-3 text-xs font-semibold text-[#051647] dark:text-[#C4D600]"><MessageCircle className="h-4 w-4" />Cliente atendido pelo CRM / WhatsApp nos últimos 30 dias.</p>
+            <p className="flex items-center gap-2 rounded-xl bg-[#C4D600]/15 p-3 text-xs font-semibold text-[#051647] dark:text-[#C4D600]"><MessageCircle className="h-4 w-4 shrink-0" /><span className="min-w-0 break-words">{order.campaign ? `Cliente recebeu a campanha ${order.campaign} pelo WhatsApp do CRM.` : "Cliente atendido pelo CRM / WhatsApp nos últimos 30 dias."}</span></p>
           )
         ) : null}
       </div>

@@ -197,3 +197,17 @@ describe("filtros de período", () => {
     expect(paginate([], 1, 30)).toMatchObject({ page: 1, pages: 1, items: [] });
   });
 });
+
+describe("isCrmOrder (WhatsApp / CRM)", () => {
+  it("counts campaign-attributed orders even without a reply, once", async () => {
+    const { isCrmOrder, buildOrders, crmShare } = await import("@/lib/sales-live/feed");
+    const conversations = new Set(["1-10"]);
+    const campaigns = new Map([["1-11", "LANÇAMENTO CELINE"], ["1-10", "LANÇAMENTO CELINE"]]);
+    expect(isCrmOrder("1-10", conversations, campaigns)).toBe(true);
+    expect(isCrmOrder("1-11", conversations, campaigns)).toBe(true);
+    expect(isCrmOrder("1-12", conversations, campaigns)).toBe(false);
+    const orders = buildOrders([item("a", "1", "10", 100), item("b", "1", "11", 100), item("c", "1", "12", 100)], "2026-12-07", { storeLabel: (store) => store, fromCrm: (key) => isCrmOrder(key, conversations, campaigns), campaignOf: (key) => campaigns.get(key) ?? null });
+    expect(crmShare(orders).orders).toBe(2);
+    expect(orders.find((order) => order.key === "1-11")?.campaign).toBe("LANÇAMENTO CELINE");
+  });
+});
