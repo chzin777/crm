@@ -13,6 +13,7 @@ import { awaitingIdentity, extractCpf, extractFullName, financialStep, FINANCIAL
 import { buildApprovalDraft, createFinancialApproval, linkedCpfForPhone, lookupInstallments, pendingApproval, type FinancialApprovalDraft } from "@/lib/ai/installments-db";
 import { readMenuState } from "@/lib/chat/menu";
 import { aiConversationMode, aiTakeoverPatch, handoffPatch, isAiHandling } from "@/lib/chat/queue-rules";
+import { regionalHandoffQueue, regionTriageFact } from "@/lib/chat/regional-routing-db";
 import { AI_HANDOFF_MARK, handoffFlags, humanAttending } from "@/lib/chat/ai-guard";
 import { withTyping } from "@/lib/chat/typing";
 import { sendLocation, sendText, sendTypingIndicator, sendWhatsAppInteractiveList } from "@/lib/meta-whatsapp";
@@ -259,7 +260,11 @@ type QueueSource = "fixed" | "ai" | "fallback" | "current" | "none" | "staff";
 
 async function handoff(conversation: ChatConversation, settings: AiSettings, reason: string, queueName?: string, sendHandoffMessage = true, staffQueueId?: string) {
   const contact = await prisma.contact.findUnique({ where: { id: conversation.contactId }, select: { name: true } });
-  const target = await handoffQueue(settings, conversation.queueId, queueName, staffQueueId);
+  const chosenTarget = await handoffQueue(settings, conversation.queueId, queueName, staffQueueId);
+  // Cliente do Tocantins (etiqueta do roteamento regional): vendas/geral vira a fila Vendas Tocantins, se ela puder atender.
+  const regional = await regionalHandoffQueue(conversation, { id: chosenTarget?.id ?? null, name: chosenTarget?.name ?? null, source: chosenTarget?.source ?? null })
+    .catch((error) => { console.error(`[ai] ${conversation.id}: roteamento regional no transbordo:`, error); return null; });
+  const target: { id: string; name: string; source: QueueSource | "region" } | null = regional ? { ...regional, source: "region" } : chosenTarget;
   // A conversa sai da IA e entra na fila humana já (posição contada a partir do transbordo).
   const state = readMenuState(conversation.menuState);
   state.stopped = true;
@@ -273,7 +278,7 @@ async function handoff(conversation: ChatConversation, settings: AiSettings, rea
     data: { ...handoffPatch(target?.id ?? conversation.queueId, new Date()), menuState: state as unknown as Prisma.InputJsonValue },
   });
   // Nota para o atendente: fila, como foi escolhida e o resumo do que o cliente precisa.
-  const how = target?.source === "ai" ? " (escolhida pela IA)" : target?.source === "fallback" ? " (fila padrão: assunto não identificado)" : target?.source === "staff" ? " (fila do atendente pedido)" : "";
+  const how = target?.source === "ai" ? " (escolhida pela IA)" : target?.source === "fallback" ? " (fila padrão: assunto não identificado)" : target?.source === "staff" ? " (fila do atendente pedido)" : target?.source === "region" ? " (cliente do Tocantins)" : "";
   await addSystemMessage(conversation.id, `${AI_HANDOFF_MARK}${target ? ` para a fila ${target.name}${how}` : ""}: ${reason}`);
   // Resumo executivo (nome, interesse, modelos, receita, loja/região) fixado no topo do atendimento no /chat.
   await pinHandoffBrief(conversation.id).catch((error) => console.warn(`[ai] ${conversation.id}: resumo do transbordo não gerado`, error));
@@ -446,6 +451,8 @@ export type AgentRunInput = {
   /** Nome do contato no cadastro ("Vivi"): nunca é trocado por um nome que o cliente citar. */
   contactName?: string | null;
   isReturningContact?: boolean;
+  /** Triagem de região ligada e cidade ainda desconhecida: orientação para perguntar a cidade (roteamento Tocantins). */
+  regionTriage?: string | null;
   /** CPF do único cadastro do VMSet vinculado ao telefone (parcelas sem pedir o CPF, com nome completo). */
   linkedCpf?: string | null;
   /** Já existe aprovação financeira pendente nesta conversa: não consulta de novo sem CPF novo. */
@@ -1143,6 +1150,7 @@ Este modelo já foi mostrado nesta conversa (foto/ficha): responda só em texto,
   }
   if (staffRoute) turnFacts.push(`PEDIDO DE PESSOA ESPECÍFICA: o cliente pediu para falar com ${staffRoute.name}. O sistema transfere a conversa para essa pessoa logo depois da sua resposta: confirme isso em uma frase curta e acolhedora, com suas palavras, sem perguntas e sem oferecer produtos (action "reply").`);
   if (documentRoute) turnFacts.push(`DOCUMENTO RECEBIDO: ${documentRoute.kinds.join(" e ")} lido(s). A conversa segue para a equipe${documentRoute.queue ? ` (${documentRoute.queue})` : ""} conferir logo depois da sua resposta: confirme com suas palavras que recebeu e que a equipe vai conferir, sem detalhar graus nem valores e sem perguntas (action "reply").`);
+  if (input.regionTriage && !input.queued && !staffRoute) turnFacts.push(input.regionTriage);
   if (input.isReturningContact && input.aiReplies === 0) turnFacts.push("CLIENTE QUE VOLTOU: ele já conversou ou comprou com a gente antes. Dê as boas-vindas de volta com naturalidade, com suas palavras, sem exagero.");
   const preset = preResult;
   const assembled = assembleSystemPrompt({ ...promptBase, extra: [...turnExtra, ...turnFacts] });
@@ -1393,6 +1401,8 @@ async function respond(conversationId: string, messageId: string) {
       select: { id: true },
     }) : null;
     // "digitando..." no WhatsApp do cliente antes de mídia, estoque e modelo (renova uma vez após 20 s).
+    // Triagem de região (Tocantins) ligada e cidade desconhecida: a IA pergunta a cidade nesta resposta.
+    const regionTriage = await regionTriageFact(conversation).catch(() => null);
     run = await withTyping(() => sendTypingIndicator(latest.externalId), () => runAiAgent({
       settings,
       // Figurinha sozinha vale como reação ("👍"): depois da despedida, o protocolo de silêncio se aplica.
@@ -1417,6 +1427,7 @@ async function respond(conversationId: string, messageId: string) {
       contactName,
       knownCity,
       isReturningContact: !!previousConversation,
+      regionTriage,
       // Parcelas: CPF só quando o telefone leva a um único cadastro do VMSet; aprovação pendente evita nova consulta.
       linkedCpf,
       hasPendingFinancial,

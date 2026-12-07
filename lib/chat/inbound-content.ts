@@ -32,6 +32,8 @@ export type MetaInboundMessage = {
   order?: { catalog_id?: string; text?: string; product_items?: { product_retailer_id?: string; quantity?: number | string; item_price?: number | string; currency?: string }[] };
   /** "unsupported": a Meta explica o motivo aqui (ex.: 131051 tipo desconhecido). */
   errors?: MetaMessageError[];
+  /** Anúncio Click-to-WhatsApp que trouxe o cliente (id do anúncio, título, texto, link). */
+  referral?: { source_id?: string; source_type?: string; source_url?: string; headline?: string; body?: string; ctwa_clid?: string };
 };
 
 export type MetaMessageError = { code?: number; title?: string; message?: string; error_data?: { details?: string } };

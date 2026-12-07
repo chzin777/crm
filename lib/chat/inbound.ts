@@ -16,6 +16,7 @@ import { absorbNoise, campaignReplyContext, classifyCampaignReply, openEngagemen
 
 import { isCustomerMessage, MEDIA_LABELS, mediaFailureReason, reactionText, readContent, type MetaInboundMessage, type MetaMedia } from "@/lib/chat/inbound-content";
 import { notifyChatChange } from "@/lib/chat/events";
+import { applyRegionalRouting } from "@/lib/chat/regional-routing-db";
 
 export { isCustomerMessage, type MetaInboundMessage };
 
@@ -103,7 +104,8 @@ async function findQuoted(externalId: string | undefined) {
 }
 
 /** Payload bruto só dos tipos fora do comum (texto e mídia comuns não precisam), limitado a 8 KB. */
-const keepRaw = (message: MetaInboundMessage) => !["text", "image", "video", "audio", "document"].includes(message.type ?? "");
+// Mensagem vinda de anúncio guarda o payload (referral: id, título e link do anúncio) para auditoria do roteamento.
+const keepRaw = (message: MetaInboundMessage) => Boolean(message.referral) || !["text", "image", "video", "audio", "document"].includes(message.type ?? "");
 function rawOf(message: MetaInboundMessage): Prisma.InputJsonValue {
   const json = JSON.stringify(message);
   return json.length <= 8192 ? JSON.parse(json) as Prisma.InputJsonValue : { truncated: true, type: message.type ?? null, id: message.id ?? null, errors: JSON.parse(JSON.stringify(message.errors ?? null)) };
@@ -267,6 +269,11 @@ export async function recordInbound(message: MetaInboundMessage, profileName: st
 
   // Áudio do cliente: transcreve em segundo plano (o chat mostra o texto e a IA usa o mesmo resultado).
   if (attachment?.kind === "audio") void transcribeMessageAudio(saved.id);
+
+  // Roteamento regional (Tocantins): na abertura pelo cadastro, compras, anúncio e DDD; depois, só a resposta à
+  // triagem da IA (quando ligada). Falha aqui nunca perde a mensagem, já gravada.
+  await applyRegionalRouting(conversation, created || message.referral ? { referral: message.referral ?? null, firstMessage: text } : { triageText: text })
+    .catch((error) => console.error("[chat] roteamento regional:", error));
 
   await prisma.chatConversation.update({
     where: { id: conversation.id },

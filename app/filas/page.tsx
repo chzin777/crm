@@ -7,6 +7,7 @@ import { LoadingSpinner } from "@/components/LoadingSpinner";
 import { useToast } from "@/components/ToastProvider";
 import { QueueBoard, type QueueAgent, type QueueRecord, type StoreOption } from "@/components/chat/QueueBoard";
 import { TeamPanel } from "@/components/chat/TeamPanel";
+import { RegionalRoutingPanel } from "@/components/chat/RegionalRoutingPanel";
 
 type QueueForm = { name: string; description: string; color: string; hours: string; firstResponseSlaMin: number; order: number; distribution: "manual" | "round_robin"; storePriority: boolean };
 
@@ -79,7 +80,7 @@ export default function FilasPage() {
     { id: "queues", label: "Filas" },
     // Respostas prontas: /respostas-rapidas · Menu, silêncio e encerramento: /automacoes ·
     // Horário de atendimento: /configuracoes · Bloqueados: /contatos.
-    ...(canManage ? [{ id: "team", label: "Equipe" }] : []),
+    ...(canManage ? [{ id: "team", label: "Equipe" }, { id: "region", label: "Roteamento por região" }] : []),
   ];
 
   return (
@@ -112,6 +113,8 @@ export default function FilasPage() {
         ) : (
           <QueueBoard queues={queues} agents={agents} canManage={canManage} onEdit={openForm} act={act} />
         )
+      ) : view === "region" ? (
+        <RegionalRoutingPanel queues={queues.map((queue) => ({ id: queue.id, name: queue.name }))} />
       ) : (
         <TeamPanel agents={agents} queues={queues} act={act} stores={stores} />
       )}
