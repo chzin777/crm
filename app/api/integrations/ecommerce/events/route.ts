@@ -3,6 +3,7 @@ import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import { invalidateCache } from "@/lib/cache";
 import { phoneVariants } from "@/lib/chat/phone";
+import { ensureOrderTemplates, notifyEcommerceOrder } from "@/lib/ecommerce-order-notify";
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -239,7 +240,7 @@ export async function POST(request: Request) {
         data: { eventId, source: "ecommerce", eventType: type },
         skipDuplicates: true,
       });
-      if (!receipt.count) return { duplicate: true };
+      if (!receipt.count) return { duplicate: true, notify: null };
 
       if (type === "customer.upsert") {
         await upsertCustomer(tx, data);
@@ -264,6 +265,7 @@ export async function POST(request: Request) {
           update: { customerSourceId, payload: jsonValue(order) },
         });
         await updatePurchaseTotals(tx, contactId, customerSourceId);
+        return { duplicate: false, notify: { contactId, order } };
       } else {
         await tx.commerceSyncRecord.upsert({
           where: { recordType_sourceId: { recordType: "promotions", sourceId: "ecommerce:current" } },
@@ -271,9 +273,12 @@ export async function POST(request: Request) {
           update: { payload: jsonValue(data) },
         });
       }
-      return { duplicate: false };
+      return { duplicate: false, notify: null };
     });
     if (!result.duplicate) await invalidateCache("dashboard", "audience:store:");
+    // Aviso de pedido no WhatsApp fora da transação, sem atrasar a resposta ao e-commerce
+    if (result.notify) void notifyEcommerceOrder(result.notify.contactId, result.notify.order);
+    else void ensureOrderTemplates().catch((error: unknown) => console.error("[loja:avisos] modelos:", error instanceof Error ? error.message : error));
     return Response.json({ accepted: true, duplicate: result.duplicate });
   } catch (error) {
     console.error("[integration:ecommerce]", error);
