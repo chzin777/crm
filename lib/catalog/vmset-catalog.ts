@@ -26,6 +26,8 @@ async function fetchSnapshot<T>(path: string, refresh: boolean, timeoutMs: numbe
 /** Índice em memória montado a partir do banco local (nunca direto do ERP na requisição da tela). */
 type CatalogState = {
   version: string;
+  /** Muda só quando produtos (cadastro/preço) mudam; igual = índice de produtos reaproveitado. */
+  productsVersion: string;
   checkedAt: number;
   products: IndexedCatalogProduct[];
   byCode: Map<string, IndexedCatalogProduct>;
@@ -46,14 +48,14 @@ export const STOCK_SYNC_MS = 5 * 60 * 1000;
 const VERSION_CHECK_MS = 30 * 1000;
 const CHUNK = 2000;
 
-export type CatalogSyncState = { productsAt: number | null; stockAt: number | null; productsSyncedAt: number | null; stockSyncedAt: number | null; version: string; running: boolean; last?: { created: number; updated: number; deactivated: number; stockChanged: number; at: number } };
+export type CatalogSyncState = { productsAt: number | null; stockAt: number | null; productsSyncedAt: number | null; stockSyncedAt: number | null; version: string; productsVersion: string; running: boolean; last?: { created: number; updated: number; deactivated: number; stockChanged: number; at: number } };
 export type CatalogSyncResult = { products: ProductDiffSummary | null; stockChanged: number | null };
 type ProductDiffSummary = { created: number; updated: number; deactivated: number };
 
 async function readSyncState(): Promise<CatalogSyncState> {
   const row = await prisma.crmWorkspaceData.findUnique({ where: { key: SYNC_KEY } });
   const value = (row?.value ?? {}) as Partial<CatalogSyncState>;
-  return { productsAt: value.productsAt ?? null, stockAt: value.stockAt ?? null, productsSyncedAt: value.productsSyncedAt ?? null, stockSyncedAt: value.stockSyncedAt ?? null, version: value.version ?? "", running: false, last: value.last };
+  return { productsAt: value.productsAt ?? null, stockAt: value.stockAt ?? null, productsSyncedAt: value.productsSyncedAt ?? null, stockSyncedAt: value.stockSyncedAt ?? null, version: value.version ?? "", productsVersion: value.productsVersion ?? "", running: false, last: value.last };
 }
 
 async function writeSyncState(patch: Partial<CatalogSyncState>) {
@@ -72,13 +74,16 @@ type DbProductRow = CatalogProduct & { imageUrl: string | null };
 /** Catálogo ativo + saldo do banco local → índice de busca em memória. */
 async function loadFromDb(): Promise<CatalogState | null> {
   const sync = await readSyncState();
+  // Só o saldo mudou (a cada 5 min): reaproveita o índice dos ~138 mil produtos em vez de reler e reindexar tudo,
+  // que dobrava o uso de memória a cada recarga e derrubava o app por falta de heap.
+  const reuse = state && sync.productsVersion && state.productsVersion === sync.productsVersion ? state : null;
   const [rows, stockRows, stores] = await Promise.all([
-    prisma.$queryRaw<DbProductRow[]>`SELECT code, description, reference, ean, brand, category, subcategory, ncm, color, material, "eyeSize", bridge, "warrantyMonths", price, "priceMin", "priceMax", "imageUrl" FROM "CatalogProduct" WHERE active`,
+    reuse ? null : prisma.$queryRaw<DbProductRow[]>`SELECT code, description, reference, ean, brand, category, subcategory, ncm, color, material, "eyeSize", bridge, "warrantyMonths", price, "priceMin", "priceMax", "imageUrl" FROM "CatalogProduct" WHERE active`,
     prisma.$queryRaw<{ code: string; unit: string; erpName: string; available: number; reserved: number }[]>`SELECT code, unit, "erpName", available, reserved FROM "CatalogStock"`,
     storeDirectory(),
   ]);
-  if (!rows.length) return null;
-  const list = indexCatalog(rows.map(({ imageUrl: _image, ...product }) => product));
+  if (!reuse && !rows?.length) return null;
+  const list = reuse ? reuse.products : indexCatalog(rows!.map(({ imageUrl: _image, ...product }) => product));
   const stock = new Map<string, CatalogStoreStock[]>();
   for (const row of stockRows) {
     if (!isRetailUnit(row.erpName)) continue;
@@ -86,7 +91,7 @@ async function loadFromDb(): Promise<CatalogState | null> {
     entries.push({ unit: row.unit, label: unitLabel(row.unit, stores.get(row.unit), row.erpName), available: row.available, reserved: row.reserved });
     stock.set(row.code, entries);
   }
-  return { version: sync.version, checkedAt: Date.now(), products: list, byCode: new Map(list.map((product) => [product.code, product])), stock, productsAt: sync.productsAt ?? Date.now(), stockAt: sync.stockAt ?? sync.productsAt ?? Date.now() };
+  return { version: sync.version, productsVersion: sync.productsVersion, checkedAt: Date.now(), products: list, byCode: reuse ? reuse.byCode : new Map(list.map((product) => [product.code, product])), stock, productsAt: sync.productsAt ?? Date.now(), stockAt: sync.stockAt ?? sync.productsAt ?? Date.now() };
 }
 
 async function writeProducts(diff: ReturnType<typeof diffProducts>, now: Date) {
@@ -157,6 +162,8 @@ export function syncCatalog(options: { products: boolean; stock: boolean; refres
     }
     const changed = (products ? products.created + products.updated + products.deactivated : 0) + (stockChanged ?? 0);
     const previous = await readSyncState();
+    // Produtos alterados (ou versão ainda inexistente): as réplicas reindexam os produtos; senão só releem o saldo.
+    if ((products && products.created + products.updated + products.deactivated > 0) || !previous.productsVersion) patch.productsVersion = `${now.getTime()}`;
     await writeSyncState({ ...patch, version: changed || !previous.version ? `${now.getTime()}` : previous.version, last: { created: products?.created ?? 0, updated: products?.updated ?? 0, deactivated: products?.deactivated ?? 0, stockChanged: stockChanged ?? 0, at: now.getTime() } });
     if (changed) {
       console.log(`[catalogo] sincronizado: ${products?.created ?? 0} novos, ${products?.updated ?? 0} alterados, ${products?.deactivated ?? 0} inativos, ${stockChanged ?? 0} saldos`);
