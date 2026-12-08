@@ -10,9 +10,14 @@ import { recordDispatchInChat } from "@/lib/chat/dispatch-history";
 
 const LANGUAGE = "pt_BR";
 
-type NoticeKind = "payment_confirmed" | "shipped_delivery" | "shipped_pickup" | "completed" | "canceled";
+type NoticeKind = "awaiting_payment" | "payment_confirmed" | "shipped_delivery" | "shipped_pickup" | "completed" | "canceled";
 
 const TEMPLATES: Record<NoticeKind, { name: string; body: string; examples: string[] }> = {
+  awaiting_payment: {
+    name: "loja_aguardando_pagamento",
+    body: "Olá, {{1}}! Recebemos seu pedido #{{2}} na loja online da Óticas Brasil. Para confirmar, conclua o pagamento via {{3}} em Minha conta > Pedidos, na loja online.",
+    examples: ["Maria", "AB12CD34", "Pix"],
+  },
   payment_confirmed: {
     name: "loja_pagamento_confirmado",
     body: "Olá, {{1}}! O pagamento do seu pedido #{{2}} na loja online da Óticas Brasil foi confirmado. Já estamos preparando tudo para você.",
@@ -63,6 +68,10 @@ export async function ensureOrderTemplates(force = false): Promise<WhatsAppTempl
 
 const kindFor = (order: Record<string, unknown>): NoticeKind | null => {
   const status = String(order.status || "");
+  // Pix e boleto esperando pagamento (cartão já sai aprovado ou recusado na hora)
+  if (status === "awaiting_payment") {
+    return order.paymentStatus === "pending" && (order.paymentMethod === "pix" || order.paymentMethod === "boleto") ? "awaiting_payment" : null;
+  }
   if (status === "payment_confirmed") return "payment_confirmed";
   if (status === "shipped") return order.deliveryMethod === "boutique" ? "shipped_pickup" : "shipped_delivery";
   if (status === "completed") return "completed";
@@ -76,6 +85,7 @@ const paramsFor = (kind: NoticeKind, order: Record<string, unknown>, firstName: 
   const pickup = (address.pickupStore && typeof address.pickupStore === "object" ? address.pickupStore : {}) as Record<string, unknown>;
   if (kind === "shipped_delivery") return [firstName, shortId, String(order.trackingCode || "").trim() || "informado em breve em Minha conta"];
   if (kind === "shipped_pickup") return [firstName, shortId, String(pickup.label || "").trim() || "loja escolhida"];
+  if (kind === "awaiting_payment") return [firstName, shortId, order.paymentMethod === "boleto" ? "boleto" : "Pix"];
   return [firstName, shortId];
 };
 
