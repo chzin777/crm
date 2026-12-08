@@ -23,7 +23,10 @@ FROM node:20-alpine AS runner
 WORKDIR /app
 # NEXT_MANUAL_SIG_HANDLE: o SIGTERM do deploy é tratado em instrumentation.ts (disparos terminam o envio e ficam
 # marcados para a nova instância retomar) antes de o processo sair.
+# NODE_OPTIONS: sem ele o Node limita o heap a ~790 MB num container de 1,5 GB e o app cai por falta de memória
+# (exit 139, bad gateway). 1152 MB = 75% do mem_limit de 1536m, sobrando espaço para memória nativa (ffmpeg, buffers).
 ENV NODE_ENV=production \
+    NODE_OPTIONS=--max-old-space-size=1152 \
     NEXT_TELEMETRY_DISABLED=1 \
     NEXT_MANUAL_SIG_HANDLE=true \
     PORT=3000 \
