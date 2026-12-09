@@ -9,6 +9,7 @@ import { DISPATCH_TAG } from "@/lib/chat/dispatch-history";
 import { ChatRuleError, sendAgentMessage } from "@/lib/chat/outbound";
 import { consolidateByContact, firstPerContact, isSession } from "@/lib/chat/consolidate";
 import { conversationIdsMatching } from "@/lib/chat/search-db";
+import { regionFilters } from "@/lib/chat/region-filter";
 import { conversationInclude, serializeConversation } from "@/lib/chat/serialize";
 import { RECENT_CLOSED_DAYS, SLA_BREACH_MINUTES, type ChatCounts } from "@/lib/chat/types";
 
@@ -164,6 +165,8 @@ export async function GET(request: Request) {
     ...(priority ? [{ priority }] : []),
     ...(await searchWhere(search)),
     ...assigneeFilter,
+    // Loja/Estado: só visão global; para os demais o servidor ignora (o escopo de fila acima segue valendo).
+    ...(await regionFilters(actor, url.searchParams.get("store"), url.searchParams.get("uf"))),
   ];
 
   // "Todas" e "Encerradas": 1 entrada por contato (o atendimento mais recente), calculada sobre os filtros/busca.

@@ -55,7 +55,7 @@ export function resolvePeriod(filters: ServiceMetricsFilters) {
 }
 
 /** UF por DDD. */
-const DDD_UF: Record<string, string> = {
+export const DDD_UF: Record<string, string> = {
   11: "SP", 12: "SP", 13: "SP", 14: "SP", 15: "SP", 16: "SP", 17: "SP", 18: "SP", 19: "SP",
   21: "RJ", 22: "RJ", 24: "RJ", 27: "ES", 28: "ES",
   31: "MG", 32: "MG", 33: "MG", 34: "MG", 35: "MG", 37: "MG", 38: "MG",

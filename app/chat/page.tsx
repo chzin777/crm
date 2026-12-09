@@ -50,6 +50,10 @@ function ChatWorkspace() {
   const [queueId, setQueueId] = useState("");
   const [priority, setPriority] = useState("");
   const [assigneeId, setAssigneeId] = useState("");
+  // Loja/Estado: só aparecem (e o servidor só aplica) para visão global.
+  const [storeCode, setStoreCode] = useState("");
+  const [uf, setUf] = useState("");
+  const [regionFilter, setRegionFilter] = useState<{ stores: { code: string; name: string; state: string | null }[]; states: string[] } | null>(null);
   const [attendants, setAttendants] = useState<Attendant[]>([]);
   const [silentTriage, setSilentTriage] = useState(false);
   const [items, setItems] = useState<ConversationItem[]>([]);
@@ -167,8 +171,9 @@ function ChatWorkspace() {
     fetch("/api/me/chat")
       .then(async (response) => {
         if (!response.ok) return;
-        const me = (await response.json()) as { name: string; isAdmin: boolean; capabilities: Record<string, boolean> };
+        const me = (await response.json()) as { name: string; isAdmin: boolean; capabilities: Record<string, boolean>; regionFilter?: { stores: { code: string; name: string; state: string | null }[]; states: string[] } | null };
         setCapabilities(me.capabilities);
+        setRegionFilter(me.regionFilter ?? null);
         setAgentName(me.name);
         setIsAdmin(me.isAdmin);
       })
@@ -208,7 +213,7 @@ function ChatWorkspace() {
   }, [search]);
 
   // Lista que está na tela (aba + busca + filtros). Mudou = volta para a 1ª página.
-  const listKey = JSON.stringify([tab, debouncedSearch, queueId, priority, tab !== "mine" ? assigneeId : ""]);
+  const listKey = JSON.stringify([tab, debouncedSearch, queueId, priority, tab !== "mine" ? assigneeId : "", storeCode, uf]);
   const listUrl = useCallback((extra: Record<string, number>) => {
     const params = new URLSearchParams({ tab });
     if (debouncedSearch) params.set("search", debouncedSearch);
@@ -216,9 +221,11 @@ function ChatWorkspace() {
     if (priority) params.set("priority", priority);
     // Na aba "Minhas" a própria aba já filtra pelo atendente logado.
     if (assigneeId && tab !== "mine") params.set("assigneeId", assigneeId);
+    if (storeCode) params.set("store", storeCode);
+    if (uf) params.set("uf", uf);
     for (const [key, value] of Object.entries(extra)) params.set(key, String(value));
     return `/api/chat/conversations?${params}`;
-  }, [tab, debouncedSearch, queueId, priority, assigneeId]);
+  }, [tab, debouncedSearch, queueId, priority, assigneeId, storeCode, uf]);
 
   /**
    * 1ª página (filtro/busca novos) ou recarga em tempo real. Na recarga da mesma lista, repõe de uma vez tudo o que
@@ -642,6 +649,11 @@ function ChatWorkspace() {
             assigneeId={assigneeId}
             onAssignee={setAssigneeId}
             attendants={attendants}
+            regionFilter={regionFilter}
+            storeCode={storeCode}
+            onStore={setStoreCode}
+            uf={uf}
+            onUf={setUf}
             silentTriage={silentTriage}
             loading={loadingList}
             searching={!loadingList && search.trim() !== searchedTerm}

@@ -11,6 +11,8 @@
  * Com a triagem pela IA ligada, a resposta do cliente (cidade ou CEP) também conta.
  */
 
+import type { Prisma } from "@/generated/prisma/client";
+
 /** Configuração antiga (v2.1.0, tela /filas): vira o fluxo padrão "Roteamento por região: Tocantins". */
 export const REGIONAL_ROUTING_KEY = "chat:regional-routing";
 export const TOCANTINS_QUEUE_ID = "queue-vendas-tocantins";
@@ -280,4 +282,30 @@ export function nonRegionalQueue<T extends { id: string; name: string }>(queues:
   const options = queues.filter((queue) => !regionalQueueIds.includes(queue.id));
   const chosen = ` ${words(chosenName ?? "")} `;
   return options.find((queue) => words(queue.name).length >= 3 && chosen.includes(` ${words(queue.name)} `)) ?? options[0] ?? null;
+}
+
+/** De onde sai a UF de uma conversa no filtro de Estado do /chat. */
+export type RegionFilterSources = { uf: string; storeCodes: string[]; ddds: string[]; tags: string[] };
+
+/**
+ * Filtro de Loja (código do VMSet no cadastro) e de Estado: etiqueta da região dada pelo roteamento, UF do cadastro
+ * ou, sem UF no cadastro, a loja do cadastro e por fim o DDD do telefone. Devolve condições de Prisma (objeto puro).
+ */
+export function regionFilterWhere(storeCode: string | null, sources: RegionFilterSources | null): Prisma.ChatConversationWhereInput[] {
+  const where: Prisma.ChatConversationWhereInput[] = [];
+  if (storeCode) where.push({ contact: { store: storeCode } });
+  if (sources) {
+    const noState: Prisma.ContactWhereInput = { OR: [{ state: null }, { state: "" }] };
+    where.push({
+      OR: [
+        ...(sources.tags.length ? [{ tags: { hasSome: sources.tags } }] : []),
+        { contact: { state: { equals: sources.uf, mode: "insensitive" as const } } },
+        ...(sources.storeCodes.length ? [{ contact: { AND: [noState, { store: { in: sources.storeCodes } }] } }] : []),
+        ...(sources.ddds.length
+          ? [{ AND: [{ contact: { AND: [noState, { OR: [{ store: null }, { store: "" }] }] } }, { OR: sources.ddds.map((ddd) => ({ phone: { startsWith: `55${ddd}` } })) }] }]
+          : []),
+      ],
+    });
+  }
+  return where;
 }

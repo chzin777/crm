@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chatScopeRule, nonRegionalQueue, scopeAllows, cepInText, dddOf, decideRegion, keepsRegionalQueue, mentions, readRegionRule, regionalTarget, regionRuleProblems, REGION_RULE_DEFAULTS, TOCANTINS_RULE } from "@/lib/chat/regional-routing";
+import { chatScopeRule, nonRegionalQueue, regionFilterWhere, scopeAllows, cepInText, dddOf, decideRegion, keepsRegionalQueue, mentions, readRegionRule, regionalTarget, regionRuleProblems, REGION_RULE_DEFAULTS, TOCANTINS_RULE } from "@/lib/chat/regional-routing";
 import { advance, triggerMatches, type EnginePorts, type ExecutionState } from "@/lib/automations/engine";
 import { NODE_DEF, outputHandles, sanitizeGraph, validateGraph, type FlowGraph, type FlowNode } from "@/lib/automations/nodes";
 
@@ -157,5 +157,21 @@ describe("regional queue isolation in /chat", () => {
     const queues = [{ id: "geral", name: "Atendimento Geral" }, { id: "vendas", name: "Vendas" }, { id: "queue-vendas-tocantins", name: "Vendas Tocantins" }];
     expect(nonRegionalQueue(queues, regional, "Vendas Tocantins")?.id).toBe("vendas");
     expect(nonRegionalQueue(queues, regional, null)?.id).toBe("geral");
+  });
+});
+
+describe("store and state filters in /chat", () => {
+  it("store filter matches the VMSet store code of the contact", () => {
+    expect(regionFilterWhere("13", null)).toEqual([{ contact: { store: "13" } }]);
+    expect(regionFilterWhere(null, null)).toEqual([]);
+  });
+
+  it("state filter uses the routing tag, the registration UF and, without UF, the store and then the DDD", () => {
+    const [where] = regionFilterWhere(null, { uf: "TO", storeCodes: ["301", "307"], ddds: ["63"], tags: ["Tocantins"] });
+    const json = JSON.stringify(where);
+    expect(json).toContain('"hasSome":["Tocantins"]');
+    expect(json).toContain('"equals":"TO"');
+    expect(json).toContain('"in":["301","307"]');
+    expect(json).toContain('"startsWith":"5563"');
   });
 });

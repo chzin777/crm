@@ -1,10 +1,11 @@
 "use client";
-import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { prefetchMessages } from "@/lib/chat/message-cache";
-import { AlertCircle, Archive, CalendarClock, Check, CheckCheck, ChevronDown, Clock, Crown, Hourglass, Loader2, Megaphone, Timer, MessageSquare, Mic, RotateCw, Search, SearchX, ShieldCheck, ShoppingBag, SlidersHorizontal, Smile, Trash2, X } from "lucide-react";
+import { AlertCircle, Archive, CalendarClock, Check, CheckCheck, ChevronDown, Clock, Crown, Hourglass, Loader2, MapPin, Megaphone, Timer, MessageSquare, Mic, RotateCw, Search, SearchX, ShieldCheck, ShoppingBag, SlidersHorizontal, Smile, Store, Trash2, X } from "lucide-react";
 import { FloatingMenu } from "@/components/chat/FloatingMenu";
 import { usePhoneDisplay } from "@/hooks/usePhoneDisplay";
 import { AttendantFilter, type Attendant } from "@/components/chat/AttendantFilter";
+import { SearchSelectFilter } from "@/components/chat/SearchSelectFilter";
 import { displayName, initials, relativeTime, waitingLabel } from "@/lib/chat/format";
 import { PRIORITY_LABELS, RECENT_CLOSED_DAYS, SLA_BREACH_MINUTES, SLA_WARN_MINUTES, type ChatCounts, type ChatDelivery, type ChatPriority, type ChatTab, type ConversationItem } from "@/lib/chat/types";
 
@@ -190,6 +191,12 @@ type Props = {
   assigneeId: string;
   onAssignee: (value: string) => void;
   attendants: Attendant[];
+  /** Filtros de Loja e Estado: só para visão global (admin); ausente = filtros escondidos. */
+  regionFilter?: { stores: { code: string; name: string; state: string | null }[]; states: string[] } | null;
+  storeCode?: string;
+  onStore?: (value: string) => void;
+  uf?: string;
+  onUf?: (value: string) => void;
   /** IA em Modo Triagem Silenciosa (filtra robôs/ruídos pós-campanha, respostas automáticas desligadas). */
   silentTriage?: boolean;
   loading: boolean;
@@ -245,7 +252,7 @@ function FilterSelect({ label, value, placeholder, options, onChange }: FilterSe
   );
 }
 
-export function ConversationList({ items, counts, tab, onTab, search, onSearch, queueId, onQueue, priority, onPriority, queues, assigneeId, onAssignee, attendants, silentTriage, loading, searching = false, onRetry, error, selectedId, onSelect, onDelete, onContextMenu, onEndReached, hasMore = false, onSearchContacts, loadingMore = false, moreError = false, actions }: Props) {
+export function ConversationList({ items, counts, tab, onTab, search, onSearch, queueId, onQueue, priority, onPriority, queues, assigneeId, onAssignee, attendants, regionFilter, storeCode = "", onStore, uf = "", onUf, silentTriage, loading, searching = false, onRetry, error, selectedId, onSelect, onDelete, onContextMenu, onEndReached, hasMore = false, onSearchContacts, loadingMore = false, moreError = false, actions }: Props) {
   const phoneDisplay = usePhoneDisplay();
   // Lista só troca para "Buscando..." se a busca demorar: resposta rápida não pisca carregamento.
   const [slowSearch, setSlowSearch] = useState(false);
@@ -261,12 +268,17 @@ export function ConversationList({ items, counts, tab, onTab, search, onSearch, 
   const sectioned = tab === "all" && !search.trim();
   const [showFilters, setShowFilters] = useState(false);
   const hoverTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const activeFilters = (queueId ? 1 : 0) + (priority ? 1 : 0) + (assigneeId && tab !== "mine" ? 1 : 0);
+  const showRegion = Boolean(regionFilter && onStore && onUf);
+  const activeFilters = (queueId ? 1 : 0) + (priority ? 1 : 0) + (assigneeId && tab !== "mine" ? 1 : 0) + (showRegion && storeCode ? 1 : 0) + (showRegion && uf ? 1 : 0);
+  const storeOptions = useMemo(() => (regionFilter?.stores ?? []).map((store) => ({ value: store.code, label: `Loja ${store.code}`, hint: store.state ?? undefined })), [regionFilter]);
+  const stateOptions = useMemo(() => (regionFilter?.states ?? []).map((state) => ({ value: state, label: state })), [regionFilter]);
   const moreActive = MORE_TABS.find((item) => item.id === tab);
   const clearFilters = () => {
     onQueue("");
     onPriority("");
     onAssignee("");
+    onStore?.("");
+    onUf?.("");
   };
   const tabButton = (active: boolean) => `relative flex h-8 min-w-0 flex-1 cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-md px-2 text-xs font-semibold transition-colors ${
     active ? "bg-white text-[#051647] shadow-xs dark:bg-white/10 dark:text-white" : "text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white"
@@ -341,7 +353,7 @@ export function ConversationList({ items, counts, tab, onTab, search, onSearch, 
             onClick={() => setShowFilters((value) => !value)}
             aria-expanded={showFilters}
             aria-controls="chat-filtros"
-            title="Filtros: fila, prioridade e atendente"
+            title={showRegion ? "Filtros: fila, prioridade, atendente, loja e estado" : "Filtros: fila, prioridade e atendente"}
             className={`relative inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold transition-colors ${
               showFilters || activeFilters
                 ? "border-[#002187]/30 bg-[#002187]/5 text-[#002187] dark:border-[#C4D600]/40 dark:bg-[#C4D600]/10 dark:text-[#C4D600]"
@@ -383,6 +395,12 @@ export function ConversationList({ items, counts, tab, onTab, search, onSearch, 
               />
             </div>
             <AttendantFilter value={tab === "mine" ? "" : assigneeId} onChange={onAssignee} attendants={attendants} lockedLabel={tab === "mine" ? "Meus atendimentos" : undefined} />
+            {showRegion && (
+              <div className="grid grid-cols-2 gap-2">
+                <SearchSelectFilter name="loja" value={storeCode} onChange={onStore!} options={storeOptions} allLabel="Todas as lojas" icon={<Store className="h-3.5 w-3.5" />} />
+                <SearchSelectFilter name="estado" value={uf} onChange={onUf!} options={stateOptions} allLabel="Todos os estados" icon={<MapPin className="h-3.5 w-3.5" />} />
+              </div>
+            )}
           </div>
         )}
         {/* Uma linha só: 3 abas principais + "Mais" com as demais (com contador e alerta de atrasos). */}
