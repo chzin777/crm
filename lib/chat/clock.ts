@@ -5,7 +5,9 @@ import { brDay } from "@/lib/br-time";
 import { retryInboundMedia } from "@/lib/chat/inbound";
 import { conversationEngaged, customerInteracted } from "@/lib/chat/noise-db";
 import { planInactivity } from "@/lib/chat/inactivity";
-import { resolveChatCapabilities } from "@/lib/permissions";
+import { isAdminRole, resolveChatCapabilities } from "@/lib/permissions";
+import { chatScopeRule, scopeAllows } from "@/lib/chat/regional-routing";
+import { regionalQueueIds } from "@/lib/chat/regional-routing-db";
 import { closeConversation } from "@/lib/chat/actions";
 import { firstDispatch, isWindowOpen, readChatSettings } from "@/lib/chat/conversation";
 import { readMenuState, saveMenuState, sendMenu } from "@/lib/chat/menu";
@@ -48,15 +50,24 @@ const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve,
 const MEDIA_RETRY_HOURS = 48;
 const MEDIA_RETRY_BATCH = 5;
 
-async function supervisors() {
-  const users = await prisma.user.findMany({ where: { banned: false }, select: { id: true, role: true, roleRef: { select: { permissions: true } } } });
-  return users.filter((user) => resolveChatCapabilities(user.role, user.roleRef?.permissions)["chat.viewAll"]).map((user) => user.id);
+/** Quem tem "Ver todas as conversas" e enxerga a fila (filas regionais ficam isoladas das outras equipes). */
+async function supervisors(queueId: string | null) {
+  const [users, regional] = await Promise.all([
+    prisma.user.findMany({ where: { banned: false }, select: { id: true, role: true, roleRef: { select: { permissions: true } }, chatQueues: { select: { queueId: true } } } }),
+    regionalQueueIds(),
+  ]);
+  return users.filter((user) => {
+    const viewAll = resolveChatCapabilities(user.role, user.roleRef?.permissions)["chat.viewAll"];
+    if (!viewAll) return false;
+    const actor = { id: user.id, isAdmin: isAdminRole(user.role), viewAll, queueIds: user.chatQueues.map((item) => item.queueId) };
+    return scopeAllows(chatScopeRule(actor, regional), actor, { queueId, assigneeId: null });
+  }).map((user) => user.id);
 }
 
 async function queueTeam(queueId: string | null) {
   const [members, chiefs] = await Promise.all([
     queueId ? prisma.chatQueueMember.findMany({ where: { queueId }, select: { userId: true } }) : [],
-    supervisors(),
+    supervisors(queueId),
   ]);
   return [...members.map((member) => member.userId), ...chiefs];
 }
@@ -124,7 +135,7 @@ export async function runClock() {
       }
       if (now - since.getTime() >= 8 * MINUTE && (await firstDispatch(`wait8:${row.id}:${since.toISOString()}`))) {
         await prisma.chatConversation.update({ where: { id: row.id }, data: { priority: PRIORITY_STEP[row.priority] } });
-        await notify(await supervisors(), { conversationId: row.id, type: "escalation", title: "Conversa esperando há 8 minutos", detail, href });
+        await notify(await supervisors(row.queueId), { conversationId: row.id, type: "escalation", title: "Conversa esperando há 8 minutos", detail, href });
         summary.wait8 += 1;
       }
     }
@@ -166,7 +177,7 @@ export async function runClock() {
       // Conversa com a IA (status bot) não ocupa atendente: fica fora da contagem da fila.
       const open = await prisma.chatConversation.count({ where: { queueId: queue.id, closedAt: null, status: { not: "bot" } } });
       if (open < capacity || !(await firstDispatch(`queue-full:${queue.id}:${hour}`))) continue;
-      await notify(await supervisors(), { type: "queue", title: "Fila no limite", detail: `${queue.name}: ${open} conversas para capacidade ${capacity}`, href: "/filas" });
+      await notify(await supervisors(queue.id), { type: "queue", title: "Fila no limite", detail: `${queue.name}: ${open} conversas para capacidade ${capacity}`, href: "/filas" });
       summary.queueFull += 1;
     }
   });

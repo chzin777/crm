@@ -64,7 +64,8 @@ export type RegionRule = {
 export const REGION_RULE_DEFAULTS: RegionRule = {
   name: "", uf: "", tag: "", queueId: "", cities: [], ddds: [], cepFrom: "", cepTo: "", adIds: [], adKeywords: [],
   adMarkers: DEFAULT_AD_MARKERS, useRecurring: true, useAds: true, useRegistration: true, useDdd: true,
-  fallbackWhenOffline: true, handoffOverride: true, keepQueues: DEFAULT_KEEP_QUEUES, botTriage: false, triagePrompt: DEFAULT_TRIAGE_PROMPT,
+  // Desligado: cliente da região espera na fila da região mesmo sem ninguém online (nunca vaza para outra equipe).
+  fallbackWhenOffline: false, handoffOverride: true, keepQueues: DEFAULT_KEEP_QUEUES, botTriage: false, triagePrompt: DEFAULT_TRIAGE_PROMPT,
 };
 
 /** Região Tocantins pronta (fluxo padrão). */
@@ -248,4 +249,35 @@ export function keepsRegionalQueue(target: { name: string | null; source?: strin
     const word = words(keep);
     return word.length >= 2 && ` ${name} `.includes(` ${word}`);
   });
+}
+
+/**
+ * Isolamento das filas regionais no /chat (visão e alertas). Admin vê tudo. Quem é da fila de uma região vê só as
+ * próprias filas e as conversas atribuídas a ele, mesmo com "Ver todas as conversas". Os demais com
+ * "Ver todas as conversas" veem tudo, menos as filas regionais das quais não fazem parte.
+ */
+export type ChatScopeRule = { mode: "all" } | { mode: "own" } | { mode: "except"; blockedQueueIds: string[] };
+
+export function chatScopeRule(actor: { isAdmin: boolean; viewAll: boolean; queueIds: string[] }, regionalQueueIds: string[]): ChatScopeRule {
+  if (actor.isAdmin) return { mode: "all" };
+  if (!actor.viewAll || regionalQueueIds.some((id) => actor.queueIds.includes(id))) return { mode: "own" };
+  const blockedQueueIds = [...new Set(regionalQueueIds)].filter((id) => !actor.queueIds.includes(id));
+  return blockedQueueIds.length ? { mode: "except", blockedQueueIds } : { mode: "all" };
+}
+
+/** A conversa (fila + atendente) está dentro da visão da regra. */
+export function scopeAllows(rule: ChatScopeRule, actor: { id: string; queueIds: string[] }, conversation: { queueId: string | null; assigneeId: string | null }) {
+  if (rule.mode === "all" || conversation.assigneeId === actor.id) return true;
+  if (rule.mode === "own") return Boolean(conversation.queueId && actor.queueIds.includes(conversation.queueId));
+  return !conversation.queueId || !rule.blockedQueueIds.includes(conversation.queueId);
+}
+
+/**
+ * Fila não regional que substitui uma fila regional escolhida para cliente de fora da região: a de nome contido no
+ * nome escolhido ("Vendas Tocantins" → "Vendas"), senão a primeira ativa.
+ */
+export function nonRegionalQueue<T extends { id: string; name: string }>(queues: T[], regionalQueueIds: string[], chosenName: string | null): T | null {
+  const options = queues.filter((queue) => !regionalQueueIds.includes(queue.id));
+  const chosen = ` ${words(chosenName ?? "")} `;
+  return options.find((queue) => words(queue.name).length >= 3 && chosen.includes(` ${words(queue.name)} `)) ?? options[0] ?? null;
 }

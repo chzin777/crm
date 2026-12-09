@@ -1,7 +1,8 @@
 import "server-only";
 import type { ChatConversation } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
-import { resolveChatCapabilities } from "@/lib/permissions";
+import { isAdminRole, resolveChatCapabilities } from "@/lib/permissions";
+import { regionalQueueIds } from "@/lib/chat/regional-routing-db";
 import type { ChatActor } from "@/lib/chat/access";
 import { AUTO_REPLY_COOLDOWN_MS, GLOBAL_HOURS_SCOPE, OFF_HOURS_TAG, autoReplyText, isOpenAt, sanitizeSchedule, type HoursRule } from "@/lib/chat/hours";
 import { readMenuState, saveMenuState } from "@/lib/chat/menu";
@@ -68,9 +69,10 @@ async function actorFor(userId: string): Promise<ChatActor | null> {
   return {
     id: userId,
     name: record.name,
-    isAdmin: false,
+    isAdmin: isAdminRole(record.role),
     capabilities: resolveChatCapabilities(record.role, record.roleRef?.permissions),
     queueIds: record.chatQueues.map((item) => item.queueId),
+    regionalQueueIds: await regionalQueueIds(),
   };
 }
 

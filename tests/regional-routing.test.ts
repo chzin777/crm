@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cepInText, dddOf, decideRegion, keepsRegionalQueue, mentions, readRegionRule, regionalTarget, regionRuleProblems, REGION_RULE_DEFAULTS, TOCANTINS_RULE } from "@/lib/chat/regional-routing";
+import { chatScopeRule, nonRegionalQueue, scopeAllows, cepInText, dddOf, decideRegion, keepsRegionalQueue, mentions, readRegionRule, regionalTarget, regionRuleProblems, REGION_RULE_DEFAULTS, TOCANTINS_RULE } from "@/lib/chat/regional-routing";
 import { advance, triggerMatches, type EnginePorts, type ExecutionState } from "@/lib/automations/engine";
 import { NODE_DEF, outputHandles, sanitizeGraph, validateGraph, type FlowGraph, type FlowNode } from "@/lib/automations/nodes";
 
@@ -62,8 +62,9 @@ describe("regional routing rules (Tocantins as parameters)", () => {
   it("falls back to the normal queue without linked or online attendants", () => {
     const base = { rule, queueActive: true, fallbackQueueId: "geral" };
     expect(regionalTarget({ ...base, members: 0, online: 0 })).toMatchObject({ queueId: "geral", routed: false });
-    expect(regionalTarget({ ...base, members: 2, online: 0 })).toMatchObject({ queueId: "geral", routed: false });
-    expect(regionalTarget({ ...base, rule: { ...rule, fallbackWhenOffline: false }, members: 2, online: 0 })).toMatchObject({ queueId: rule.queueId, routed: true });
+    // Padrão: ninguém online, o cliente espera na fila da região (não vaza para outra equipe).
+    expect(regionalTarget({ ...base, members: 2, online: 0 })).toMatchObject({ queueId: rule.queueId, routed: true });
+    expect(regionalTarget({ ...base, rule: { ...rule, fallbackWhenOffline: true }, members: 2, online: 0 })).toMatchObject({ queueId: "geral", routed: false });
     expect(regionalTarget({ ...base, members: 2, online: 1 })).toMatchObject({ queueId: rule.queueId, routed: true });
     expect(regionalTarget({ ...base, queueActive: false, members: 2, online: 1 })).toMatchObject({ routed: false });
   });
@@ -126,5 +127,35 @@ describe("automation: Nova conversa → Rotear por região", () => {
     expect(result.status).toBe("completed");
     expect(tags).toEqual(["Tocantins"]);
     expect(result.state.context.vars["regiao.fila"]).toBe("Vendas Tocantins");
+  });
+});
+
+describe("regional queue isolation in /chat", () => {
+  const regional = ["queue-vendas-tocantins"];
+  const thamyres = { id: "t", isAdmin: false, viewAll: true, queueIds: ["geral", "vendas"] };
+  const jullyana = { id: "j", isAdmin: false, viewAll: true, queueIds: ["queue-vendas-tocantins"] };
+  const admin = { id: "a", isAdmin: true, viewAll: true, queueIds: ["financeiro"] };
+  const sees = (actor: typeof thamyres, conversation: { queueId: string | null; assigneeId: string | null }) => scopeAllows(chatScopeRule(actor, regional), actor, conversation);
+
+  it("Tocantins attendant sees only her queue and her own conversations, even with view-all", () => {
+    expect(sees(jullyana, { queueId: "queue-vendas-tocantins", assigneeId: null })).toBe(true);
+    expect(sees(jullyana, { queueId: "geral", assigneeId: null })).toBe(false);
+    expect(sees(jullyana, { queueId: null, assigneeId: null })).toBe(false);
+    expect(sees(jullyana, { queueId: "vendas", assigneeId: "j" })).toBe(true);
+  });
+
+  it("other attendants with view-all never see the Tocantins queue; admin sees everything", () => {
+    expect(sees(thamyres, { queueId: "queue-vendas-tocantins", assigneeId: null })).toBe(false);
+    expect(sees(thamyres, { queueId: "financeiro", assigneeId: null })).toBe(true);
+    expect(sees(thamyres, { queueId: null, assigneeId: null })).toBe(true);
+    expect(sees(thamyres, { queueId: "queue-vendas-tocantins", assigneeId: "t" })).toBe(true);
+    expect(sees(admin, { queueId: "queue-vendas-tocantins", assigneeId: null })).toBe(true);
+    expect(chatScopeRule({ ...thamyres, viewAll: false }, regional)).toEqual({ mode: "own" });
+  });
+
+  it("regional queue chosen for an out-of-region customer becomes the general equivalent", () => {
+    const queues = [{ id: "geral", name: "Atendimento Geral" }, { id: "vendas", name: "Vendas" }, { id: "queue-vendas-tocantins", name: "Vendas Tocantins" }];
+    expect(nonRegionalQueue(queues, regional, "Vendas Tocantins")?.id).toBe("vendas");
+    expect(nonRegionalQueue(queues, regional, null)?.id).toBe("geral");
   });
 });

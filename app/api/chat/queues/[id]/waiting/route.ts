@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { requireChatActor } from "@/lib/chat/access";
+import { requireChatActor, scopeWhere } from "@/lib/chat/access";
 import { readMenuState } from "@/lib/chat/menu";
 
 type Context = { params: Promise<{ id: string }> };
@@ -14,7 +14,7 @@ export async function GET(_request: Request, context: Context) {
   const { id } = await context.params;
 
   const rows = await prisma.chatConversation.findMany({
-    where: { queueId: id, status: "waiting", closedAt: null },
+    where: { AND: [{ queueId: id, status: "waiting", closedAt: null }, scopeWhere(guard.actor)] },
     orderBy: [{ waitingSince: { sort: "asc", nulls: "last" } }, { id: "asc" }],
     take: LIMIT,
     select: {

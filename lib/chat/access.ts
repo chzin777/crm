@@ -3,6 +3,8 @@ import { getUserAccess, requireApiSession } from "@/lib/api-auth";
 import { prisma } from "@/lib/prisma";
 import { resolveChatCapabilities, type ChatCapabilities, type ChatCapability, type ModuleKey } from "@/lib/permissions";
 import type { Prisma } from "@/generated/prisma/client";
+import { chatScopeRule } from "@/lib/chat/regional-routing";
+import { regionalQueueIds } from "@/lib/chat/regional-routing-db";
 
 export type ChatActor = {
   id: string;
@@ -10,6 +12,8 @@ export type ChatActor = {
   isAdmin: boolean;
   capabilities: ChatCapabilities;
   queueIds: string[];
+  /** Filas regionais (passos "Rotear por região" + Vendas Tocantins): isoladas das outras equipes. */
+  regionalQueueIds: string[];
 };
 
 type ActorGuard = { actor: ChatActor; response?: undefined } | { actor?: undefined; response: Response };
@@ -41,13 +45,17 @@ export async function requireChatActor(capability?: ChatCapability, modules: Mod
       isAdmin: access.isAdmin,
       capabilities,
       queueIds: record.chatQueues.map((item) => item.queueId),
+      regionalQueueIds: await regionalQueueIds(),
     },
   };
 }
 
 export function scopeWhere(actor: ChatActor): Prisma.ChatConversationWhereInput {
-  if (actor.capabilities["chat.viewAll"]) return {};
-  return { OR: [{ assigneeId: actor.id }, { queueId: { in: actor.queueIds } }] };
+  const rule = chatScopeRule({ isAdmin: actor.isAdmin, viewAll: actor.capabilities["chat.viewAll"], queueIds: actor.queueIds }, actor.regionalQueueIds);
+  if (rule.mode === "all") return {};
+  if (rule.mode === "own") return { OR: [{ assigneeId: actor.id }, { queueId: { in: actor.queueIds } }] };
+  // queueId nulo precisa entrar explícito: NOT IN com NULL no SQL descartaria a conversa.
+  return { OR: [{ assigneeId: actor.id }, { queueId: null }, { queueId: { notIn: rule.blockedQueueIds } }] };
 }
 
 /** Conversa fora do escopo volta como inexistente, para não revelar que ela existe. */
