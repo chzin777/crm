@@ -63,6 +63,22 @@ export function parseNps10(text: string, choiceId?: string | null): number | nul
   return isNpsScore(score) ? score : null;
 }
 
+/**
+ * Nota dentro de uma frase, só logo depois da pesquisa e sem atendimento aberto: "o atendimento é ótimo, minha nota
+ * só pode ser 10". Exige a palavra "nota" e um único número de 0 a 10 ("nota 10 para os 2 óculos" não vale).
+ */
+export function parseNpsInSentence(text: string): number | null {
+  const clean = plain(text.replace(EMOJI, " ")).replace(/\s+/g, " ").trim();
+  if (!/\bnota\b/.test(clean)) return null;
+  const numbers = clean.match(/\b\d+\b/g) ?? [];
+  if (numbers.length !== 1) return null;
+  const score = Number(numbers[0]);
+  return isNpsScore(score) ? score : null;
+}
+
+/** Só a nota, sem mais nada ("10", "Nota 10", título da linha da lista): repetição da nota, não comentário. */
+export const isBareScore = (text: string) => /^\s*(?:nota\s*)?\d{1,2}\s*[!.]*\s*$/i.test(text.replace(EMOJI, ""));
+
 // ---------------------------------------------------------------- Indicadores
 
 export type NpsMetrics = {

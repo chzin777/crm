@@ -6,7 +6,8 @@ import { firstDispatch, isWindowOpen, readChatSettings } from "@/lib/chat/conver
 import { resendAutomatic, sendAutomaticMessage } from "@/lib/chat/outbound";
 import { phoneVariants } from "@/lib/chat/phone";
 import { NPS_LEGACY_SCALES, NPS_SCALE_TEXT, NPS_SCORE_EMOJIS, NPS_SCORE_LABELS as SCORE_LABELS, npsCommentPrompt, npsPrompt, npsScoreTitle, type ChatMenuSettings } from "@/lib/chat/settings";
-import { NPS_LIST_FOOTER, NPS_SCALE, buildNpsList, npsListText, parseNps10, type NpsSurveyType } from "@/lib/nps-scale";
+import { NPS_LIST_FOOTER, NPS_SCALE, buildNpsList, isBareScore, npsListText, parseNps10, parseNpsInSentence, type NpsSurveyType } from "@/lib/nps-scale";
+import { isPostCloseCourtesy } from "@/lib/chat/post-close";
 import type { ChatInteractiveList } from "@/lib/chat/types";
 import { npsAttribution } from "@/lib/chat/nps-attribution";
 import { recordNpsDispatch } from "@/lib/nps-dispatch";
@@ -229,13 +230,35 @@ async function recordComment(reply: { externalId: string; text: string; received
 }
 
 /**
+ * Nota repetida logo depois de respondida (digitou "10" e depois tocou "Nota 10" na lista): fica na conversa da
+ * pesquisa e atualiza a nota, sem abrir outro atendimento. Com atendimento aberto, segue para o atendente.
+ */
+async function recordRepeatedScore(reply: { externalId: string; text: string; choiceId?: string | null; receivedAt: Date }, phones: string[]) {
+  const tapped = !!reply.choiceId && /^nps_\d{1,2}$/.test(reply.choiceId);
+  if (!tapped && !isBareScore(reply.text)) return false;
+  const last = await prisma.npsFeedback.findFirst({ where: { phone: { in: phones }, status: "ANSWERED" }, orderBy: { answeredAt: "desc" } });
+  if (!last?.answeredAt || last.scale !== NPS_SCALE) return false;
+  if (reply.receivedAt.getTime() - last.answeredAt.getTime() > surveyHours(last) * 3_600_000) return false;
+  const score = parseNps10(reply.text, reply.choiceId);
+  if (score === null) return false;
+  const open = await prisma.chatConversation.findFirst({ where: { phone: { in: phones }, closedAt: null }, select: { id: true } });
+  if (open && !(open.id === last.conversationId && (await surveyHasTheFloor(open.id, last.answeredAt)))) return false;
+  if (!(await storeCustomerMessage(last.conversationId, reply))) return true;
+  if (score !== last.score) await prisma.npsFeedback.update({ where: { id: last.id }, data: { score } });
+  return true;
+}
+
+/**
  * Devolve true quando a mensagem é a nota: ela fica na conversa da pesquisa e não abre atendimento.
  * Qualquer outra resposta encerra a pesquisa e segue o fluxo normal, para nada se perder.
  */
 export async function recordSurveyReply(reply: { externalId: string; phone: string; text: string; choiceId?: string | null; isText: boolean; receivedAt: Date }) {
   const phones = phoneVariants(reply.phone);
   const pending = await prisma.npsFeedback.findFirst({ where: { phone: { in: phones }, status: "PENDING" }, orderBy: { createdAt: "desc" } });
-  if (!pending) return reply.isText ? recordComment(reply, phones) : false;
+  if (!pending) {
+    if (await recordRepeatedScore(reply, phones)) return true;
+    return reply.isText ? recordComment(reply, phones) : false;
+  }
 
   // Com conversa aberta, um "2" responde ao atendente, não à pesquisa. Exceções: o toque na lista da pesquisa
   // e o número digitado logo depois da lista enviada nessa mesma conversa (janela de 24 h aberta).
@@ -244,8 +267,17 @@ export async function recordSurveyReply(reply: { externalId: string; phone: stri
   const legacy = pending.scale !== NPS_SCALE;
   const tapped = !!reply.choiceId && /^nps_\d{1,2}$/.test(reply.choiceId);
   const surveyTurn = !open || tapped || (open.id === pending.conversationId && (await surveyHasTheFloor(open.id, pending.createdAt)));
-  const score = fresh && surveyTurn ? (legacy ? parseNpsScore(reply.text, reply.choiceId) : parseNps10(reply.text, reply.choiceId)) : null;
+  const parsed = fresh && surveyTurn ? (legacy ? parseNpsScore(reply.text, reply.choiceId) : parseNps10(reply.text, reply.choiceId)) : null;
+  // Sem atendimento aberto, a nota também vale dentro da frase ("minha nota só pode ser 10").
+  const score = parsed ?? (fresh && !open && !legacy && reply.isText ? parseNpsInSentence(reply.text) : null);
   if (score === null) {
+    // "Tchau, bom dia e bom trabalho" / "obrigada 👍" logo depois do encerramento: fica na conversa encerrada,
+    // a pesquisa continua aguardando a nota e não abre atendimento, IA nem fila.
+    if (fresh && !open && reply.isText && pending.conversationId && (await isPostCloseCourtesy(reply.text, pending.conversationId))) {
+      await storeCustomerMessage(pending.conversationId, reply);
+      console.log(`[chat] ${pending.conversationId}: cortesia com a pesquisa pendente registrada sem reabrir`);
+      return true;
+    }
     await prisma.npsFeedback.update({ where: { id: pending.id }, data: { status: "EXPIRED" } });
     return false;
   }

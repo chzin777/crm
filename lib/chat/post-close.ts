@@ -40,6 +40,15 @@ async function aiSaysCourtesy(text: string, context: string) {
 }
 
 /**
+ * Só cortesia ("obrigada", "tchau, bom trabalho", "👍", elogio)? Óbvios na hora; o resto a IA lê com o fim da conversa
+ * como contexto. Texto longo ou descadastro (SAIR/PARAR) nunca é cortesia.
+ */
+export async function isPostCloseCourtesy(text: string, conversationId: string | null) {
+  if (!worthCourtesyCheck(text)) return false;
+  return isCourtesyClosing(text) || aiSaysCourtesy(text, conversationId ? await closingContext(conversationId) : "");
+}
+
+/**
  * Mensagem logo depois do fim do atendimento (encerrado, pesquisa respondida ou conversa excluída) que é só
  * cortesia ("Disponham!", "valeu", "👍", elogio): não abre outro atendimento nem aciona a IA de atendimento.
  * "ok"/"obrigado" óbvios são reconhecidos na hora; o resto a IA lê e interpreta. Encerrada: a mensagem fica nela
@@ -74,8 +83,7 @@ export async function absorbPostCloseCourtesy(reply: { externalId: string; phone
   // Depois da pesquisa, a mensagem fica na conversa da pesquisa (se ainda existir); senão, na última encerrada.
   const surveyConversation = end.kind === "survey" && survey?.conversationId ? await prisma.chatConversation.findUnique({ where: { id: survey.conversationId }, select: { id: true } }) : null;
   const target = end.kind === "deleted" ? null : surveyConversation ?? last;
-  const courtesy = isCourtesyClosing(reply.text) || (await aiSaysCourtesy(reply.text, target ? await closingContext(target.id) : ""));
-  if (!courtesy) return false;
+  if (!(await isPostCloseCourtesy(reply.text, target?.id ?? null))) return false;
 
   if (!target) {
     console.log(`[chat] cortesia de ${reply.phone} depois da conversa excluída: não abre atendimento (${reply.externalId})`);

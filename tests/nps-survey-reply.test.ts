@@ -96,6 +96,12 @@ vi.mock("@/lib/chat/conversation", async () => {
   };
 });
 
+// Leitura de cortesia sem IA no teste: só as despedidas óbvias.
+vi.mock("@/lib/chat/post-close", async () => {
+  const { isCourtesyClosing } = await import("@/lib/ai/closing");
+  return { isPostCloseCourtesy: async (text: string) => isCourtesyClosing(text) || /bom trabalho|tchau/i.test(text) };
+});
+
 import { recordSurveyReply, releaseAutomationSurvey, reserveAutomationSurvey, sendSatisfactionSurvey } from "@/lib/chat/nps";
 import { NPS_LIST_BUTTON, NPS_TEMPLATES, npsDeliveryMode } from "@/lib/nps-scale";
 import type { ChatConversation } from "@/generated/prisma/client";
@@ -232,6 +238,35 @@ describe("pesquisa NPS no WhatsApp (0 a 10)", () => {
     await reserveAutomationSurvey({ contactId: "c1", phone: PHONE, surveyType: "ATENDIMENTO", orderKey: "Centro-300" });
     expect(await recordSurveyReply(reply("quero 2 óculos"))).toBe(false);
     expect(db.feedbacks[0].status).toBe("EXPIRED");
+  });
+
+  it("despedida logo depois do encerramento fica na conversa encerrada e a pesquisa segue aguardando a nota", async () => {
+    const conversation = { id: "encerrada", phone: PHONE, contactId: "c1", lastInboundAt: new Date() } as unknown as ChatConversation;
+    await sendSatisfactionSurvey(conversation, "u1");
+    expect(await recordSurveyReply(reply("👍ótimo dia obrigada  bom trabalho!"))).toBe(true);
+    expect(await recordSurveyReply(reply("Tchau bom dia e bom trabalho", 2))).toBe(true);
+    expect(db.feedbacks[0]).toMatchObject({ status: "PENDING", score: null });
+    expect(db.messages.filter((row) => row.conversationId === "encerrada").map((row) => row.text)).toEqual(["👍ótimo dia obrigada  bom trabalho!", "Tchau bom dia e bom trabalho"]);
+    // A nota que chega depois ainda é gravada na conversa encerrada.
+    expect(await recordSurveyReply({ ...reply("Nota 10", 3), choiceId: "nps_10", isText: false })).toBe(true);
+    expect(db.feedbacks[0]).toMatchObject({ status: "ANSWERED", score: 10, conversationId: "encerrada" });
+  });
+
+  it("nota dentro da frase vale sem atendimento aberto; frase com dois números não", async () => {
+    await reserveAutomationSurvey({ contactId: "c1", phone: PHONE, surveyType: "ATENDIMENTO", orderKey: "Centro-500" });
+    expect(await recordSurveyReply(reply("Ô atendimento é ótimo a minha nota só pode ser 10 👏"))).toBe(true);
+    expect(db.feedbacks[0]).toMatchObject({ status: "ANSWERED", score: 10 });
+  });
+
+  it("digitou 10 e depois tocou Nota 10 na lista: a repetição fica na pesquisa e não abre atendimento", async () => {
+    const conversation = { id: "encerrada", phone: PHONE, contactId: "c1", lastInboundAt: new Date() } as unknown as ChatConversation;
+    await sendSatisfactionSurvey(conversation, "u1");
+    expect(await recordSurveyReply(reply("10"))).toBe(true);
+    expect(await recordSurveyReply({ ...reply("Nota 9", 1.2), choiceId: "nps_9", isText: false })).toBe(true);
+    expect(db.feedbacks[0]).toMatchObject({ status: "ANSWERED", score: 9, comment: null });
+    expect(db.messages.filter((row) => row.conversationId === "encerrada")).toHaveLength(2);
+    // Assunto novo depois da nota segue o fluxo normal (abre atendimento).
+    expect(await recordSurveyReply(reply("Vocês têm lente de contato?", 30))).toBe(false);
   });
 
   it("com atendimento aberto o número é para o atendente, não para a pesquisa", async () => {
