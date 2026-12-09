@@ -4,10 +4,11 @@ import { prisma } from "@/lib/prisma";
 import { getUserAccess, requireModule } from "@/lib/api-auth";
 import { getBulkJob } from "@/lib/bulk-dispatch";
 import { BIRTHDAY_DISPATCH_PREFIX } from "@/lib/birthdays";
-import { firstReplies } from "@/lib/campaign-replies";
+import { firstReplies, repliedContacts } from "@/lib/campaign-replies";
+import { filterReplies, groupReplies, hasReplyFilter, type ReplyFilter } from "@/lib/campaign-reply-filter";
+import { insideWindow, splitByWindow } from "@/lib/whatsapp-window";
 
 const PAGE_SIZE = 25;
-const AUDIENCE_LIMIT = 5000;
 const STATUSES: CampaignMessageStatus[] = ["queued", "sent", "delivered", "read", "replied", "failed"];
 
 /** Destinatários de um disparo com o status individual, paginados e com busca por nome ou telefone. */
@@ -37,31 +38,48 @@ export async function GET(request: Request, context: { params: Promise<{ id: str
     if (where.OR.length === 0) return NextResponse.json({ data: [], total: 0, page, pageSize: PAGE_SIZE });
   }
 
-  // Público do novo disparo para quem respondeu (mesmo recorte de busca do painel): sem opt-out (LGPD) nem número
-  // inválido, 1 por contato, com a última mensagem do cliente para a regra das 24h.
-  if (url.searchParams.get("audience") === "replied") {
-    const replied = await prisma.campaignMessage.findMany({
-      where: { ...where, status: "replied", contactId: { not: null } },
-      orderBy: { repliedAt: "desc" },
-      take: AUDIENCE_LIMIT,
-      select: { contactId: true },
-    });
-    const ids = [...new Set(replied.map((row) => row.contactId!))];
-    const [contacts, inbound] = await Promise.all([
-      prisma.contact.findMany({ where: { id: { in: ids } }, select: { id: true, name: true, phone: true, marketingOptOut: true, invalidWhatsApp: true } }),
-      prisma.chatConversation.groupBy({ by: ["contactId"], where: { contactId: { in: ids } }, _max: { lastInboundAt: true } }),
-    ]);
-    const lastInbound = new Map(inbound.map((row) => [row.contactId, row._max.lastInboundAt]));
-    const byId = new Map(contacts.map((contact) => [contact.id, contact]));
-    const eligible = ids.flatMap((contactId) => {
-      const contact = byId.get(contactId);
-      if (!contact?.phone || contact.marketingOptOut || contact.invalidWhatsApp) return [];
-      return [{ contactId, nome: contact.name, telefone: contact.phone, lastInboundAt: lastInbound.get(contactId)?.toISOString() ?? null }];
-    });
+  // Filtros pelo conteúdo da resposta (respondeu o quê) e pela janela de 24h: valem na lista "Responderam" e no
+  // público do novo disparo, sobre todos que responderam (não só a página), com a busca por nome/telefone acima.
+  const replyFilter: ReplyFilter = {
+    group: url.searchParams.get("reply"),
+    text: url.searchParams.get("replyText"),
+    excludeNegative: url.searchParams.get("noNegative") === "1",
+    window: (["inside", "outside"] as const).find((item) => item === url.searchParams.get("window")) ?? "all",
+  };
+  const audience = url.searchParams.get("audience") === "replied";
+  if (audience || (statusParam === "replied" && (hasReplyFilter(replyFilter) || url.searchParams.get("summary") === "1"))) {
+    const scoped = q ? (await prisma.campaignMessage.findMany({ where: { ...where, status: "replied" }, select: { id: true }, take: 5000 })).map((row) => row.id) : undefined;
+    const all = await repliedContacts(id, scoped);
+    const matched = filterReplies(all, replyFilter);
+    const eligible = matched.filter((item) => !item.optedOut && !item.invalid);
+    if (audience) {
+      return NextResponse.json({
+        data: eligible.map((item) => ({ contactId: item.contactId, nome: item.name, telefone: item.phone, lastInboundAt: item.lastInboundAt })),
+        matched: matched.length,
+        optedOut: matched.filter((item) => item.optedOut).length,
+        invalid: matched.filter((item) => !item.optedOut && item.invalid).length,
+      }, { headers: { "Cache-Control": "no-store, max-age=0" } });
+    }
+    const split = splitByWindow(eligible);
     return NextResponse.json({
-      data: eligible,
-      optedOut: contacts.filter((contact) => contact.marketingOptOut).length,
-      invalid: contacts.filter((contact) => !contact.marketingOptOut && (contact.invalidWhatsApp || !contact.phone)).length,
+      data: matched.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE).map((item) => ({
+        id: item.messageId, name: item.name, phone: item.phone, status: "replied", at: (item.repliedAt ?? new Date()).toISOString(),
+        failureReason: null, reply: item.reply, conversationId: item.conversationId,
+        window: insideWindow(item.lastInboundAt) ? "inside" : "outside", optedOut: item.optedOut,
+      })),
+      total: matched.length,
+      page,
+      pageSize: PAGE_SIZE,
+      summary: {
+        // Atalhos calculados sobre todos que responderam (com a busca por nome): a contagem não some ao escolher um.
+        groups: groupReplies(all),
+        replied: all.length,
+        matched: matched.length,
+        eligible: eligible.length,
+        optedOut: matched.filter((item) => item.optedOut).length,
+        inside: split.inside.length,
+        outside: split.outside.length,
+      },
     }, { headers: { "Cache-Control": "no-store, max-age=0" } });
   }
 
