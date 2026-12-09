@@ -61,6 +61,8 @@ describe("telefone enviado à Meta", () => {
     // wa_id estrangeiro (Irlanda) vai exatamente como a Meta mandou no inbound, sem "55" na frente.
     expect(normalizePhone("353830920584")).toBe("353830920584");
     expect(normalizePhone("+1 (415) 555-2671")).toBe("14155552671");
+    // wa_id dos EUA sem "+" (1 + 10 dígitos) não é celular brasileiro: vai sem "55".
+    expect(normalizePhone("17327918400")).toBe("17327918400");
     expect(normalizePhone("0 62 99273-5920")).toBe("5562992735920");
     expect(normalizePhone("6232345678")).toBe("556232345678");
   });

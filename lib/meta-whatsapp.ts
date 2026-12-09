@@ -228,6 +228,9 @@ export function normalizePhone(phone: string): string {
   if (digits.startsWith("55") && digits.length >= 12) return digits;
   // "+" explícito: o código do país já está no número (ex.: +1 415..., 11 dígitos como um celular brasileiro).
   if (phone.trim().startsWith("+")) return digits;
+  // 11 dígitos sem o 9 de celular depois do DDD não existe no Brasil: é wa_id de EUA/Canadá (1 + 10 dígitos, ex.:
+  // 17327918400). Antes ganhava "55" na frente e a Meta respondia 131026 para a IA e para a equipe.
+  if (digits.length === 11 && digits[2] !== "9") return digits;
   // DDD + número (10 ou 11 dígitos) é brasileiro: ganha o 55.
   if (digits.length <= 11) return `55${digits}`;
   // Já tem código de país (wa_id de outro país, ex.: Irlanda 353...): vai como veio. Antes ganhava "55" na frente
