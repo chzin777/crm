@@ -41,6 +41,9 @@ export type AiCallMeta = {
   trace?: AiCallTrace;
 };
 export type AiCallTrace = { toolCalls: string[] };
+/** Espera antes de cada nova tentativa quando a OpenAI oscila (5xx, 429, rede). */
+export const OPENAI_RETRY_DELAYS_MS = [1_000, 3_000];
+export const retryableStatus = (status: number) => status >= 500 || status === 429;
 /** Rodadas de ferramenta por resposta (evita laço e custo descontrolado). */
 const MAX_TOOL_ROUNDS = 2;
 
@@ -107,6 +110,24 @@ export async function aiJson<T>(messages: ChatMessage[], meta: AiCallMeta): Prom
     return { response, body: (await response.json().catch(() => ({}))) as Body };
   };
 
+  // Oscilação da OpenAI (5xx, 429 sem ser falta de crédito, rede/timeout): tenta de novo com espera curta antes de
+  // desistir; as ferramentas já executadas ficam no histórico e não rodam de novo.
+  const callWithRetry = async (temperature: number | null, withTools: boolean) => {
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        const result = await call(temperature, withTools);
+        const quota = result.body.error?.code === "credit_balance_exhausted" || result.body.error?.type === "insufficient_quota";
+        if (!retryableStatus(result.response.status) || quota || attempt >= OPENAI_RETRY_DELAYS_MS.length) return result;
+        console.warn(`[ai] OpenAI ${result.response.status} (${meta.feature}): nova tentativa ${attempt + 1}`);
+      } catch (error) {
+        // Tempo esgotado (45 s) não repete: o cliente já esperou demais.
+        if (attempt >= OPENAI_RETRY_DELAYS_MS.length || (error instanceof Error && error.name === "TimeoutError")) throw error;
+        console.warn(`[ai] OpenAI sem resposta (${meta.feature}): nova tentativa ${attempt + 1}`);
+      }
+      await new Promise((resolve) => setTimeout(resolve, OPENAI_RETRY_DELAYS_MS[attempt]));
+    }
+  };
+
   // Modelo que já recusou temperatura neste processo vai direto sem ela (sem uma chamada perdida por resposta).
   let temperature = NO_TEMPERATURE_MODELS.has(model) ? null : meta.temperature !== undefined ? meta.temperature : settings.temperature;
   let body: Body = {};
@@ -114,7 +135,7 @@ export async function aiJson<T>(messages: ChatMessage[], meta: AiCallMeta): Prom
     let response: Response;
     const withTools = round < MAX_TOOL_ROUNDS;
     try {
-      ({ response, body } = await call(temperature, withTools));
+      ({ response, body } = await callWithRetry(temperature, withTools));
       // Modelo sem suporte a reasoning_effort: repete sem o parâmetro (e não tenta mais neste processo).
       if (response.status === 400 && reasoning && body.error?.param === "reasoning_effort") {
         reasoning = null;

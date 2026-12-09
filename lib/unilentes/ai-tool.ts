@@ -14,6 +14,10 @@ export const CONSULTAR_PEDIDO_UNILENTES_TOOL = {
     parameters: {
       type: "object",
       properties: {
+        cpf: {
+          type: "string",
+          description: "CPF do titular da compra informado pelo cliente na conversa (só números). Sem ele, a consulta usa o CPF do cadastro ou o ligado ao telefone.",
+        },
         id_pedido: {
           type: "string",
           description: "Número ou identificador do pedido específico na Unilentes (ex.: '123456').",

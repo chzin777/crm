@@ -1,5 +1,6 @@
 import "server-only";
 import { prisma } from "@/lib/prisma";
+import { phoneVariants } from "@/lib/chat/phone";
 import { consultarUnilentesPedidos } from "./unilentes-service";
 import { groupCustomerLab, labFactsForAi, type CustomerLabOrder, type LabFactoryStatus, type VmsetLabItem } from "./customer-lab";
 
@@ -22,16 +23,35 @@ export async function contactCpf(contactId: string) {
   return cpf.length === 11 ? cpf : null;
 }
 
-async function vmsetLabItems(cpf: string, months: number): Promise<VmsetLabItem[] | null> {
+/** CPF pelo telefone da conversa: só quando o número leva a UM único CPF (cadastro do VMSet ou CPF no CRM). */
+export async function phoneCpf(contactId: string) {
+  const contact = await prisma.contact.findUnique({ where: { id: contactId }, select: { phone: true } });
+  if (!contact?.phone) return null;
+  const related = await prisma.contact.findMany({ where: { phone: { in: phoneVariants(contact.phone) } }, select: { cpf: true, sourceKey: true } });
+  const cpfs = new Set(related.map((item) => (item.cpf || (item.sourceKey.startsWith("cpf:") ? item.sourceKey.slice(4) : "")).replace(/\D/g, "")).filter((cpf) => cpf.length === 11));
+  return cpfs.size === 1 ? [...cpfs][0] : null;
+}
+
+async function fetchLabItems(path: string, cpf: string, months: number, label: string): Promise<VmsetLabItem[] | null> {
   try {
-    const response = await fetch(`${API_URL()}/lab/customer?cpf=${cpf}&months=${months}`, { headers: { "x-api-key": API_TOKEN() }, signal: AbortSignal.timeout(TIMEOUT_MS), cache: "no-store" });
+    const response = await fetch(`${API_URL()}${path}?cpf=${cpf}&months=${months}`, { headers: { "x-api-key": API_TOKEN() }, signal: AbortSignal.timeout(TIMEOUT_MS), cache: "no-store" });
     if (!response.ok) return null;
     const data = (await response.json()) as { items?: VmsetLabItem[] };
     return Array.isArray(data.items) ? data.items : [];
   } catch {
-    console.warn("[lentes] consulta ao VMSet falhou");
+    console.warn(`[lentes] consulta ao VMSet (${label}) falhou`);
     return null;
   }
+}
+
+/** OS da rede própria e das franquias (bancos separados, mesma estrutura). null só se a rede própria falhar. */
+async function vmsetLabItems(cpf: string, months: number): Promise<VmsetLabItem[] | null> {
+  const [own, franchise] = await Promise.all([
+    fetchLabItems("/lab/customer", cpf, months, "rede própria"),
+    fetchLabItems("/franchise/lab/customer", cpf, months, "franquias"),
+  ]);
+  if (!own && !franchise) return null;
+  return [...(own ?? []), ...(franchise ?? []).map((item) => ({ ...item, id: `franquia:${item.id}` }))];
 }
 
 async function factoryStatus(labOrder: string): Promise<LabFactoryStatus | null> {
@@ -63,9 +83,12 @@ const NO_DATA = {
   empty: "Não há óculos em produção neste CPF nos últimos 6 meses. Diga isso com naturalidade e pergunte se a compra foi feita em nome de outra pessoa ou se ele tem o número da OS; não invente status.",
 };
 
-/** Fatos de laboratório do cliente da conversa para a IA (ferramenta e contexto do turno). */
-export async function customerLabForAi(contactId: string) {
-  const cpf = await contactCpf(contactId);
+/**
+ * Fatos de laboratório do cliente da conversa para a IA (ferramenta e contexto do turno). CPF: o informado na conversa,
+ * o do cadastro ou o único CPF ligado ao telefone do WhatsApp.
+ */
+export async function customerLabForAi(contactId: string, informedCpf?: string | null) {
+  const cpf = informedCpf || (await contactCpf(contactId)) || (await phoneCpf(contactId).catch(() => null));
   if (!cpf) return { sucesso: false, orientacao: NO_DATA.no_cpf };
   const result = await customerLab(cpf, 6);
   if (result.status !== "ok") return { sucesso: false, orientacao: NO_DATA.unavailable };
@@ -79,10 +102,10 @@ export async function customerLabForAi(contactId: string) {
 }
 
 /** Bloco de contexto do turno quando o cliente pergunta do óculos: os dados vão antes do modelo, sem depender da ferramenta. */
-export async function labTurnFact(contactId: string) {
-  const data = await customerLabForAi(contactId);
+export async function labTurnFact(contactId: string, informedCpf?: string | null) {
+  const data = await customerLabForAi(contactId, informedCpf);
   const { orientacao, ...rest } = data;
-  return `ANDAMENTO DO ÓCULOS (sistema da loja, consultado agora): ${JSON.stringify(rest)}\n${orientacao}`;
+  return { fact: `ANDAMENTO DO ÓCULOS (sistema da loja, consultado agora): ${JSON.stringify(rest)}\n${orientacao}`, data };
 }
 
 const today = () => new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });

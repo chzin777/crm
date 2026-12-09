@@ -41,6 +41,8 @@ GET /orders/credit/customer?order=PEDIDO_SAIDA_ID  (cabeçalho x-api-key)  ->  {
 GET /franchise/sales/range?from=YYYY-MM-DD&to=YYYY-MM-DD  (cabeçalho x-api-key)  ->  {"at", "from", "to", "items", "returns", "stores"}
   - vendas faturadas das FRANQUIAS (banco próprio delas, mesma estrutura do VMSet), mesma regra do /sales/range;
     "stores" = {código: razão social}; 503 "franchise_not_configured" sem o banco das franquias configurado.
+GET /franchise/lab/customer?cpf=CPF&months=12  (cabeçalho x-api-key)  ->  {"items"}
+  - OS de laboratório do CPF no banco das FRANQUIAS (mesma resposta do /lab/customer); 503 sem o banco configurado.
 GET /health
 
 Roda no host como serviço (crm-vmset-stock.service). Ambiente: ORACLE_USER, ORACLE_PASSWORD, ORACLE_DSN,
@@ -287,8 +289,11 @@ ORDER BY PS.PDSD_DT_EMISSAO DESC, PL.PRLA_NR_PROTOCOLO
 MAX_LAB_ITEMS = 60
 
 
-def customer_lab(cpf, months):
-    with pool.acquire() as conn:
+def customer_lab(cpf, months, franchise=False):
+    source = franchise_pool() if franchise else pool
+    if source is None:
+        raise LookupError("franchise_not_configured")
+    with source.acquire() as conn:
         conn.call_timeout = CALL_TIMEOUT_MS * 2
         cur = conn.cursor()
         cur.execute(CUSTOMER_LAB_SQL, cpf=cpf, months=months)
@@ -918,7 +923,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, {"ok": True, "service": "vmset-stock"})
         if url.path not in ("/stock", "/installments", "/events", "/punctuality", "/orders/pending", "/orders/credit",
                             "/orders/credit/history", "/orders/credit/customer", "/sales/today", "/sales/range", "/sellers/active",
-                            "/receivables", "/lab/customer", "/franchise/sales/range", *catalog_cache):
+                            "/receivables", "/lab/customer", "/franchise/lab/customer", "/franchise/sales/range", *catalog_cache):
             return self._send(404, {"error": "not_found"})
         if not TOKEN or not hmac.compare_digest(self.headers.get("x-api-key", ""), TOKEN):
             return self._send(401, {"error": "unauthorized"})
@@ -1050,7 +1055,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(503, {"error": "oracle_unavailable"})
             log(f"títulos em aberto {start}..{end}: {len(items)} em {time.monotonic() - started:.2f}s")
             return self._send(200, {"at": time.strftime("%Y-%m-%dT%H:%M:%S"), "items": items})
-        if url.path == "/lab/customer":
+        if url.path in ("/lab/customer", "/franchise/lab/customer"):
+            franchise = url.path == "/franchise/lab/customer"
             query = parse_qs(url.query)
             cpf = re.sub(r"\D", "", query.get("cpf", [""])[0])
             if not CPF.match(cpf):
@@ -1061,11 +1067,13 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(400, {"error": "months precisa ser número"})
             started = time.monotonic()
             try:
-                items = customer_lab(cpf, months)
+                items = customer_lab(cpf, months, franchise)
+            except LookupError:
+                return self._send(503, {"error": "franchise_not_configured"})
             except Exception as error:
-                log(f"ERRO laboratório ***{cpf[3:6]}***: {str(error)[:200]}")
+                log(f"ERRO laboratório{' franquias' if franchise else ''} ***{cpf[3:6]}***: {str(error)[:200]}")
                 return self._send(503, {"error": "oracle_unavailable"})
-            log(f"laboratório ***{cpf[3:6]}***: {len(items)} itens em {time.monotonic() - started:.2f}s")
+            log(f"laboratório{' franquias' if franchise else ''} ***{cpf[3:6]}***: {len(items)} itens em {time.monotonic() - started:.2f}s")
             return self._send(200, {"items": items})
         if url.path == "/installments":
             cpf = re.sub(r"\D", "", (parse_qs(url.query).get("cpf", [""])[0]))

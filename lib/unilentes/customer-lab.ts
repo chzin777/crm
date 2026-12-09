@@ -106,8 +106,10 @@ export function groupCustomerLab(items: VmsetLabItem[], factories: Map<string, L
   const orders = new Map<string, CustomerLabOrder>();
   for (const item of items) {
     const lens = lensStatus(item, item.labOrder ? factories.get(item.labOrder) ?? null : null, today);
-    const key = item.order || item.protocol;
-    const current = orders.get(key) ?? { order: key, issuedAt: item.issuedAt, store: item.store, stage: "entregue" as LensStage, summary: "", lenses: [] };
+    // Mesmo número de OS pode existir em outra loja (rede própria x franquias): agrupa por loja + OS.
+    const number = item.order || item.protocol;
+    const key = `${item.store}|${number}`;
+    const current = orders.get(key) ?? { order: number, issuedAt: item.issuedAt, store: item.store, stage: "entregue" as LensStage, summary: "", lenses: [] };
     current.lenses.push(lens);
     orders.set(key, current);
   }
@@ -189,4 +191,34 @@ export function labFactsForAi(orders: CustomerLabOrder[], today: string) {
     })),
     ultima_os_entregue: lastDelivered ? { os: lastDelivered.order, entregue: relativeDay(lastDelivered.lenses.find((lens) => lens.at)?.at ?? null, today) } : null,
   };
+}
+
+/** "LJ 35 BETULIA MOTTA GOMES DE OLIVEIRA LTDA" → "loja LJ 35" (sem razão social para o cliente). */
+const storeForCustomer = (store: string | null) => {
+  const code = store?.match(/^\s*LJ\s*\d+/i)?.[0].replace(/\s+/g, " ").trim().toUpperCase();
+  return code ? ` na loja ${code}` : "";
+};
+
+/**
+ * Resposta pronta com o status real da OS, para quando a IA (OpenAI) não responde: o cliente recebe o andamento
+ * em vez de cair na fila. null = nenhuma OS em andamento (a equipe confirma).
+ */
+export function labStatusReply(facts: Pick<ReturnType<typeof labFactsForAi>, "os_em_andamento">, name?: string | null): string | null {
+  const orders = facts.os_em_andamento.slice(0, 3);
+  if (!orders.length) return null;
+  const lines = orders.map((order) => {
+    const os = `OS ${order.os}`;
+    const due = order.lentes.map((lens) => lens.previsao_chegada).find(Boolean);
+    switch (order.cenario) {
+      case "tudo_pronto_aguardando_retirada": return `Seu óculos da ${os} já está pronto para retirada${storeForCustomer(order.loja)}.`;
+      case "parcial_ainda_nao_pode_retirar": return `Na ${os}, parte das lentes já chegou${storeForCustomer(order.loja)}; ${due ? `o restante tem previsão para ${due}` : "o restante ainda está a caminho"}, então ainda não dá para retirar.`;
+      case "a_caminho_da_loja": return `Seu óculos da ${os} já saiu do laboratório e está a caminho da loja${due ? `, com previsão para ${due}` : ""}.`;
+      case "em_producao_atrasado": return `Seu óculos da ${os} ainda está em produção e passou um pouco da previsão. Sinto muito pela espera, a equipe da loja vai acompanhar de perto.`;
+      case "em_producao": return `Seu óculos da ${os} está em produção${due ? `, com previsão de chegada para ${due}` : ""}.`;
+      default: return null;
+    }
+  }).filter((line): line is string => !!line);
+  if (!lines.length) return null;
+  const first = name?.trim().split(/\s+/)[0];
+  return `${first ? `${first[0].toUpperCase()}${first.slice(1).toLowerCase()}, consultei aqui no sistema. ` : "Consultei aqui no sistema. "}${lines.join(" ")}`;
 }

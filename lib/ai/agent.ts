@@ -9,7 +9,7 @@ import { savePrescriptionFromAi } from "@/lib/prescriptions-db";
 import { detectSalesEvents, isSalesQueue, parseBrl, type SalesEvent } from "@/lib/sales-pipeline";
 import { recordSalesEvents } from "@/lib/sales-pipeline-db";
 import { pinHandoffBrief } from "@/lib/commercial/jobs-db";
-import { awaitingIdentity, extractCpf, extractFullName, financialStep, FINANCIAL_ASK_IDENTITY, FINANCIAL_CHECK_CPF, FINANCIAL_INVALID_CPF, FINANCIAL_STILL_WAITING, FINANCIAL_UNAVAILABLE, FINANCIAL_WAIT, isFullName, isInstallmentQuestion, maskCpf, type InstallmentLookup, type PlaygroundFinancial } from "@/lib/ai/installments";
+import { awaitingIdentity, extractCpf, extractFullName, financialStep, isValidCpf, FINANCIAL_ASK_IDENTITY, FINANCIAL_CHECK_CPF, FINANCIAL_INVALID_CPF, FINANCIAL_STILL_WAITING, FINANCIAL_UNAVAILABLE, FINANCIAL_WAIT, isFullName, isInstallmentQuestion, maskCpf, type InstallmentLookup, type PlaygroundFinancial } from "@/lib/ai/installments";
 import { buildApprovalDraft, createFinancialApproval, linkedCpfForPhone, lookupInstallments, pendingApproval, type FinancialApprovalDraft } from "@/lib/ai/installments-db";
 import { readMenuState } from "@/lib/chat/menu";
 import { aiConversationMode, aiTakeoverPatch, handoffPatch, isAiHandling } from "@/lib/chat/queue-rules";
@@ -63,7 +63,7 @@ import { anchoredStoreMatch, deliverLocation, findStores, resolveStoreMatch, res
 import { isCourtesyClosing } from "@/lib/ai/closing";
 import { CONSULTAR_PEDIDO_UNILENTES_TOOL, runConsultarPedidoUnilentes } from "@/lib/unilentes/ai-tool";
 import { customerLabForAi, labTurnFact } from "@/lib/unilentes/customer-lab-db";
-import { asksLabStatus } from "@/lib/unilentes/customer-lab";
+import { asksLabStatus, labStatusReply } from "@/lib/unilentes/customer-lab";
 import { AI_FAREWELL, aiCloseDecision, CLOSE_BLOCK_LABELS, CLOSE_TOOL, runAiClose, type CloseDecision } from "@/lib/ai/ai-close";
 import { sendSatisfactionSurvey } from "@/lib/chat/nps";
 import { applySkillsToSettings, filterToolsBySkills, photoSkillState, skillEnabled } from "@/lib/ai/studio";
@@ -1128,7 +1128,11 @@ Este modelo já foi mostrado nesta conversa (foto/ficha): responda só em texto,
   const unilentesTool = {
     definition: CONSULTAR_PEDIDO_UNILENTES_TOOL,
     // Sem número de pedido nem período: as lentes do próprio cliente da conversa (OS do VMSet pelo CPF + Unilentes).
-    run: async (args: Record<string, unknown>) => (input.contactId && !args.id_pedido && !args.data_inicio && !args.data_fim ? customerLabForAi(input.contactId) : runConsultarPedidoUnilentes(args)),
+    run: async (args: Record<string, unknown>) => {
+      const cpf = typeof args.cpf === "string" ? args.cpf.replace(/\D/g, "") : "";
+      if (cpf && !isValidCpf(cpf)) return { sucesso: false, orientacao: "CPF inválido: peça para o cliente conferir os números, sem prometer status." };
+      return input.contactId && !args.id_pedido && !args.data_inicio && !args.data_fim ? customerLabForAi(input.contactId, cpf || null) : runConsultarPedidoUnilentes(args);
+    },
   };
   // Localização pedida: resolvida antes do modelo (sessão → CRM → ERP); ele confirma com as próprias palavras e o
   // pin sai logo depois da resposta. Mais de uma unidade possível: o modelo pergunta qual, pela ferramenta.
@@ -1143,10 +1147,18 @@ Este modelo já foi mostrado nesta conversa (foto/ficha): responda só em texto,
       turnFacts.push(`LOCALIZAÇÃO JÁ RESOLVIDA: ${requested.nome} (${requested.endereco}). O ${requested.pinNativo ? "pin no mapa" : "link do Google Maps"} sai automaticamente logo depois da sua resposta: confirme curto, com suas palavras, sem repetir o endereço inteiro e sem dizer que não encontrou a loja.`);
     }
   }
-  // Pergunta do andamento do óculos: os dados reais (OS do VMSet + Unilentes) entram no contexto antes do modelo.
-  if (input.contactId && asksLabStatus(input.pendingText)) {
-    const labFact = await labTurnFact(input.contactId).catch(() => null);
-    if (labFact) turnFacts.push(labFact);
+  // Pergunta do andamento do óculos: os dados reais (OS do VMSet rede própria + franquias, e Unilentes) entram no
+  // contexto antes do modelo. Vale também o CPF mandado logo depois da pergunta ("ficou pronto?" → "02527188281");
+  // sem CPF na conversa, usa o do cadastro ou o único CPF ligado ao telefone.
+  const informedCpf = extractCpf(input.pendingText);
+  const labQuestion = asksLabStatus(input.pendingText) || (!!informedCpf?.valid && (input.earlierCustomerTexts ?? []).slice(0, 4).some(asksLabStatus));
+  let labReply: string | null = null;
+  if (input.contactId && labQuestion) {
+    const lab = await labTurnFact(input.contactId, informedCpf?.valid ? informedCpf.cpf : null).catch(() => null);
+    if (lab) {
+      turnFacts.push(lab.fact);
+      labReply = "os_em_andamento" in lab.data ? labStatusReply(lab.data, input.contactName) : null;
+    }
   }
   if (staffRoute) turnFacts.push(`PEDIDO DE PESSOA ESPECÍFICA: o cliente pediu para falar com ${staffRoute.name}. O sistema transfere a conversa para essa pessoa logo depois da sua resposta: confirme isso em uma frase curta e acolhedora, com suas palavras, sem perguntas e sem oferecer produtos (action "reply").`);
   if (documentRoute) turnFacts.push(`DOCUMENTO RECEBIDO: ${documentRoute.kinds.join(" e ")} lido(s). A conversa segue para a equipe${documentRoute.queue ? ` (${documentRoute.queue})` : ""} conferir logo depois da sua resposta: confirme com suas palavras que recebeu e que a equipe vai conferir, sem detalhar graus nem valores e sem perguntas (action "reply").`);
@@ -1158,10 +1170,19 @@ Este modelo já foi mostrado nesta conversa (foto/ficha): responda só em texto,
   const userMessage: ChatMessage = { role: "user", content: sendParts.length ? [{ type: "text", text: context }, ...sendParts] : context };
   // Sem módulo ativo: nenhuma mensagem "system" (o modelo responde como o GPT padrão, só com as ferramentas técnicas).
   const trace: AiCallTrace = { toolCalls: [] };
-  const decision = await aiJson<AgentDecision>(
-    system ? [{ role: "system", content: system }, userMessage] : [userMessage],
-    { ...input.meta, trace, plainText: !wantsJson(system), maxTokens: 700, temperature: conversationTemperature(settings), tools: [...filterToolsBySkills([...(photoQuery ? [] : [preset ? { ...stockTool, run: async () => preset } : stockTool, detailsTool]), locationTool, closeTool, unilentesTool], skills), storesTool, ...(await contactFieldTools(input.contactId))] },
-  );
+  let decision: AgentDecision;
+  try {
+    decision = await aiJson<AgentDecision>(
+      system ? [{ role: "system", content: system }, userMessage] : [userMessage],
+      { ...input.meta, trace, plainText: !wantsJson(system), maxTokens: 700, temperature: conversationTemperature(settings), tools: [...filterToolsBySkills([...(photoQuery ? [] : [preset ? { ...stockTool, run: async () => preset } : stockTool, detailsTool]), locationTool, closeTool, unilentesTool], skills), storesTool, ...(await contactFieldTools(input.contactId))] },
+    );
+  } catch (error) {
+    // OpenAI fora mesmo depois das novas tentativas, mas a OS já foi encontrada: o cliente recebe o status real
+    // em vez de cair na fila. Sem OS em andamento, segue o transbordo de sempre.
+    if (!labReply || !(error instanceof AiError)) throw error;
+    console.warn(`[ai] ${input.meta.conversationId ?? "-"}: OpenAI indisponível, status da OS respondido direto do sistema (${error.message})`);
+    return { outcome: { action: "reply", reply: labReply, reason: "Status da OS pelo sistema (IA indisponível)", queue: "", trigger: "ai" }, media, mediaTriggerSkipped, search, injection, stock, documents, prompt: { system, used: assembled.used, tokens: assembled.tokens, tools: trace.toolCalls } };
+  }
   let outcome = interpretDecision(decision);
   // Transferência já decidida (pessoa pelo nome, documento lido): a confirmação é a que o modelo escreveu; a frase
   // padrão só cobre resposta vazia do modelo.
