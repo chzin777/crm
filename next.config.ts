@@ -3,6 +3,8 @@ import type { NextConfig } from "next";
 const nextConfig: NextConfig = {
   typescript: { ignoreBuildErrors: true },
   output: "standalone",
+  // Commit do deploy (Dockerfile): na troca blue/green o navegador com a versão anterior recarrega a página inteira.
+  deploymentId: process.env.NEXT_DEPLOYMENT_ID && process.env.NEXT_DEPLOYMENT_ID !== "unknown" ? process.env.NEXT_DEPLOYMENT_ID : undefined,
   // /disparos foi unificado em /campanhas (aba "Envios em massa").
   async redirects() {
     return [{ source: "/disparos", destination: "/campanhas?aba=envios", statusCode: 301 }];

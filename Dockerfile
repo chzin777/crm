@@ -13,6 +13,10 @@ WORKDIR /app
 ENV NEXT_TELEMETRY_DISABLED=1
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
+# Versão do deploy (commit) para o Next detectar a troca blue/green: aba aberta na versão anterior recarrega a página
+# inteira em vez de misturar as duas versões ("This page couldn't load" ao navegar logo depois de um deploy).
+ARG GIT_COMMIT=unknown
+ENV NEXT_DEPLOYMENT_ID=$GIT_COMMIT
 # O prisma.config.ts exige as variáveis DB_*; aqui são apenas placeholders de build (nenhuma conexão é aberta).
 RUN DB_HOST=build DB_PORT=5432 DB_NAME=build DB_USER=build DB_PASSWORD=build \
     BETTER_AUTH_SECRET=build-time-placeholder-secret-32-chars-min \
@@ -44,7 +48,8 @@ COPY --from=builder --chown=nextjs:nodejs /app/.next/static ./.next/static
 ARG GIT_COMMIT=unknown
 ARG APP_VERSION=unknown
 ENV GIT_COMMIT=$GIT_COMMIT \
-    APP_VERSION=$APP_VERSION
+    APP_VERSION=$APP_VERSION \
+    NEXT_DEPLOYMENT_ID=$GIT_COMMIT
 
 USER nextjs
 EXPOSE 3000
