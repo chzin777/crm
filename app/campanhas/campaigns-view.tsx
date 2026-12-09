@@ -2475,7 +2475,7 @@ export function CampaignsView({ results }: { results?: CampaignResult[] } = {}) 
                   </section>
                 ))}
             </>}
-            recipients={<CampaignRecipientsLog campaignId={selectedCampaign.id} live={selectedJob?.status === "running"} />}
+            recipients={<CampaignRecipientsLog campaignId={selectedCampaign.id} live={selectedJob?.status === "running"} campaignName={selectedCampaign.nome} />}
             footer={<>
               <div className="flex flex-wrap items-center gap-3">
                 <span className="flex items-center gap-1.5 text-[11px] text-slate-400"><Clock3 className="h-3.5 w-3.5" />Atualizada em {(() => { const time = new Date(selectedCampaign.dataAtualizacao).getTime(); return Number.isNaN(time) ? selectedCampaign.dataAtualizacao : formatDateTime(selectedCampaign.dataAtualizacao); })()}</span>

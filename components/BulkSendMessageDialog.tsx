@@ -2,7 +2,7 @@
 
 import { ATTENDANT_FIELDS } from "@/lib/attendant-variables";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Activity, ArrowLeft, ArrowRight, Check, CheckCircle2, FileText, Image as ImageIcon, Loader2, MessageSquareText, Paperclip, Receipt, Send, Users, Video, X, XCircle } from "lucide-react";
+import { Activity, AlertTriangle, ArrowLeft, ArrowRight, Check, CheckCircle2, Clock3, FileText, Image as ImageIcon, Loader2, MessageSquareText, Paperclip, Receipt, Send, Users, Video, X, XCircle } from "lucide-react";
 import { usePhoneDisplay } from "@/hooks/usePhoneDisplay";
 import { EntityDialog } from "@/components/EntityDialog";
 import { LoadingSpinner } from "@/components/LoadingSpinner";
@@ -10,6 +10,7 @@ import { ChatPreview, formatFileSize } from "@/components/WhatsAppPreview";
 import { BULK_STARTED_EVENT, BulkJobProgress, BulkResultTabs, type BulkJobView, type BulkResultTab } from "@/components/BulkDispatchTracker";
 import { CampaignMetricsPanel } from "@/components/CampaignMetricsPanel";
 import { ownTemplates } from "@/lib/meta-sample-templates";
+import { insideWindow, splitByWindow } from "@/lib/whatsapp-window";
 
 const MAX_FILE_SIZE = 16 * 1024 * 1024;
 const MAX_FILES = 5;
@@ -20,14 +21,22 @@ type Pricing = { marketing: number; utility: number; authentication: number };
 const brl = (value: number) => value.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const CATEGORY_LABEL: Record<string, string> = { MARKETING: "marketing", UTILITY: "utilidade", AUTHENTICATION: "autenticação" };
 
-export interface BulkRecipient { contactId: string; nome: string; telefone: string; }
+export interface BulkRecipient { contactId: string; nome: string; telefone: string; /** Última mensagem do cliente (regra das 24h). */ lastInboundAt?: string | null; }
 export interface BulkSendResult { contactId: string; nome: string; telefone: string; status: "pending" | "sending" | "sent" | "failed"; error?: string; }
 
 type Step = "recipients" | "message" | "progress";
 const fieldClass = "h-10 w-full rounded-lg border border-slate-200 bg-white px-3 text-sm font-normal text-slate-900 outline-none placeholder:text-slate-400 focus:border-[#002187] dark:border-slate-700 dark:bg-slate-800 dark:text-white dark:focus:border-[#C4D600]";
 
 // O progresso aparece no próprio diálogo e o histórico em /campanhas; onComplete fica opcional.
-interface Props { stageName: string; recipients: BulkRecipient[]; onClose: () => void; onComplete?: (results: BulkSendResult[]) => void; }
+interface Props {
+  stageName: string;
+  recipients: BulkRecipient[];
+  onClose: () => void;
+  onComplete?: (results: BulkSendResult[]) => void;
+  /** Regra das 24h do WhatsApp: livre só para quem falou nas últimas 24h; fora disso, só modelo aprovado. */
+  windowRule?: boolean;
+  title?: string;
+}
 
 function isAllowed(file: File) { return file.type.startsWith("image/") || file.type.startsWith("video/") || file.type === "application/pdf"; }
 function formatSize(bytes: number) { return bytes >= 1048576 ? `${(bytes / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`; }
@@ -53,7 +62,7 @@ function resolveParam(param: TemplateParam, recipient?: BulkRecipient) {
   return recipient.telefone;
 }
 
-export function BulkSendMessageDialog({ stageName, recipients, onClose, onComplete }: Props) {
+export function BulkSendMessageDialog({ stageName, recipients, onClose, onComplete, windowRule = false, title = "Envio em massa" }: Props) {
   const phoneDisplay = usePhoneDisplay();
   const [step, setStep] = useState<Step>("recipients");
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set(recipients.map((r) => r.contactId)));
@@ -118,9 +127,9 @@ export function BulkSendMessageDialog({ stageName, recipients, onClose, onComple
   useEffect(() => {
     if (step !== "message") return;
     let cancelled = false;
-    fetch("/api/whatsapp/templates").then((res) => res.json()).then((data) => { if (!cancelled && Array.isArray(data.data)) setTemplates(ownTemplates(data.data as ApiTemplate[])); }).catch(() => { if (!cancelled) setTemplates([]); }).finally(() => { if (!cancelled) setTemplatesLoading(false); });
+    fetch("/api/whatsapp/templates").then((res) => res.json()).then((data) => { if (!cancelled && Array.isArray(data.data)) setTemplates(ownTemplates(data.data as ApiTemplate[]).filter((template) => !windowRule || template.status === "APPROVED")); }).catch(() => { if (!cancelled) setTemplates([]); }).finally(() => { if (!cancelled) setTemplatesLoading(false); });
     return () => { cancelled = true; };
-  }, [step]);
+  }, [step, windowRule]);
 
   const validRecipients = useMemo(() => recipients.filter((r) => r.telefone.replace(/\D/g, "").length >= 10), [recipients]);
   const selectedRecipients = useMemo(() => validRecipients.filter((r) => selectedIds.has(r.contactId)), [validRecipients, selectedIds]);
@@ -140,8 +149,21 @@ export function BulkSendMessageDialog({ stageName, recipients, onClose, onComple
   };
   const removeFile = (index: number) => setFiles((prev) => prev.filter((_, i) => i !== index));
 
+  // Regra das 24h: quantos selecionados podem receber mensagem livre e quantos só modelo.
+  const windowSplit = useMemo(() => splitByWindow(selectedRecipients), [selectedRecipients]);
+  const freeBlocked = windowRule && windowSplit.outside.length > 0;
+  const keepInsideOnly = () => {
+    setSelectedIds(new Set(windowSplit.inside.map((r) => r.contactId)));
+    setMode("free");
+    setError("");
+  };
+  const goToMessage = () => {
+    // Com alguém fora das 24h, começa em "Usar modelo" (o único que chega a todos).
+    if (freeBlocked) { setMode("template"); setFiles([]); }
+    setStep("message");
+  };
   const canProceedToMessage = selectedRecipients.length > 0;
-  const canSend = mode === "free" ? (text.trim().length > 0 || files.length > 0) : (selectedTemplate !== null && templateParams.every((p) => p.source !== "manual" || p.value.trim() !== ""));
+  const canSend = mode === "free" ? !freeBlocked && (text.trim().length > 0 || files.length > 0) : (selectedTemplate !== null && templateParams.every((p) => p.source !== "manual" || p.value.trim() !== ""));
 
   const startSending = async () => {
     if (!canSend) return;
@@ -149,6 +171,7 @@ export function BulkSendMessageDialog({ stageName, recipients, onClose, onComple
     const formData = new FormData();
     formData.set("contactIds", JSON.stringify(selectedRecipients.map((r) => r.contactId)));
     formData.set("stageName", stageName);
+    if (windowRule) formData.set("windowOnly", "1");
     if (mode === "template" && selectedTemplate) { formData.set("templateName", selectedTemplate.name); formData.set("templateLanguage", selectedTemplate.language); formData.set("templateParams", JSON.stringify(templateParams)); }
     else { formData.set("text", text); files.forEach((f) => formData.append("files", f)); }
     try {
@@ -193,7 +216,7 @@ export function BulkSendMessageDialog({ stageName, recipients, onClose, onComple
   const primaryButton = "inline-flex h-10 items-center justify-center gap-1.5 rounded-lg bg-[#051647] px-5 text-sm font-semibold text-white shadow-sm transition-all hover:bg-[#002187] hover:shadow active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50 disabled:active:scale-100 dark:bg-[#C4D600] dark:text-[#051647] dark:hover:brightness-95 cursor-pointer";
 
   return (
-    <EntityDialog titleId="bulk-send-title" title="Envio em massa" description={step === "recipients" ? "Escolha quem recebe a mensagem." : step === "message" ? "Escreva a mensagem ou escolha um modelo aprovado." : "Acompanhe o envio em tempo real."} onClose={handleClose} size="lg">
+    <EntityDialog titleId="bulk-send-title" title={title} description={step === "recipients" ? "Escolha quem recebe a mensagem." : step === "message" ? "Escreva a mensagem ou escolha um modelo aprovado." : "Acompanhe o envio em tempo real."} onClose={handleClose} size="lg">
       <div className="flex h-full min-h-0 flex-col gap-4">
         <div className="flex shrink-0 flex-col gap-3 border-b border-slate-100 pb-4 sm:flex-row sm:items-center sm:justify-between dark:border-slate-800">
           <span className="inline-flex w-fit items-center gap-1.5 rounded-full border border-[#002187]/15 bg-[#002187]/5 px-3 py-1 text-xs font-semibold text-[#002187] dark:border-[#C4D600]/30 dark:bg-[#C4D600]/10 dark:text-[#C4D600]">
@@ -233,17 +256,40 @@ export function BulkSendMessageDialog({ stageName, recipients, onClose, onComple
                     <input type="checkbox" checked={selectedIds.has(r.contactId)} onChange={() => toggleSelect(r.contactId)} className="h-4 w-4 cursor-pointer rounded border-slate-300 accent-[#002187] dark:accent-[#C4D600]" />
                     <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-[#002187]/10 text-[11px] font-bold text-[#002187] dark:bg-[#C4D600]/15 dark:text-[#C4D600]">{r.nome.trim().split(/\s+/).slice(0, 2).map((part) => part[0] ?? "").join("").toUpperCase() || "?"}</span>
                     <div className="min-w-0 flex-1"><p className="truncate text-sm font-semibold text-slate-900 dark:text-white">{r.nome}</p><p className="truncate text-[11px] text-slate-500 dark:text-slate-400">{phoneDisplay.show(r.telefone)}</p></div>
+                    {windowRule && (insideWindow(r.lastInboundAt)
+                      ? <span title="Respondeu há menos de 24h: mensagem livre ou modelo" className="shrink-0 whitespace-nowrap rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300">Dentro de 24h</span>
+                      : <span title="Respondeu há 24h ou mais: só modelo aprovado" className="shrink-0 whitespace-nowrap rounded-full bg-[#F7915E]/15 px-2 py-0.5 text-[10px] font-semibold text-[#9a3d12] dark:text-[#F7915E]">Só modelo</span>)}
                   </label>
                 ))}
               </div>
-              {recipients.length > validRecipients.length && <p className="text-[10px] text-amber-600 dark:text-amber-400">⚠ {recipients.length - validRecipients.length} contato(s) sem telefone válido foram excluídos.</p>}
+              {recipients.length > validRecipients.length && <p className="flex items-center gap-1 text-[10px] text-amber-600 dark:text-amber-400"><AlertTriangle className="h-3 w-3 shrink-0" />{recipients.length - validRecipients.length} contato(s) sem telefone válido foram excluídos.</p>}
             </div>
           )}
 
           {step === "message" && (
             <div className="space-y-4">
+              {windowRule && (
+                <section aria-label="Janela de 24 horas do WhatsApp" className="rounded-xl border border-slate-200 bg-white p-3 dark:border-slate-700 dark:bg-slate-900/40">
+                  <div className="flex min-w-0 items-start gap-2">
+                    <Clock3 className="mt-0.5 h-4 w-4 shrink-0 text-[#002187] dark:text-[#C4D600]" />
+                    <div className="min-w-0 flex-1 space-y-1 break-words text-xs text-slate-600 dark:text-slate-300">
+                      <p className="font-semibold text-slate-900 dark:text-white">
+                        <span className="whitespace-nowrap">{windowSplit.inside.length} dentro de 24h</span>
+                        <span className="mx-1.5 text-slate-300 dark:text-slate-600">·</span>
+                        <span className="whitespace-nowrap">{windowSplit.outside.length} fora de 24h</span>
+                      </p>
+                      <p>Mensagem livre só chega a quem respondeu há menos de 24h. Para quem passou das 24h, só modelo aprovado pela Meta.</p>
+                    </div>
+                  </div>
+                  {freeBlocked && windowSplit.inside.length > 0 && (
+                    <button type="button" onClick={keepInsideOnly} className="mt-2 inline-flex h-8 max-w-full items-center gap-1.5 rounded-lg border border-slate-200 px-3 text-xs font-semibold text-[#002187] transition-colors hover:border-[#002187] hover:bg-[#002187]/5 dark:border-slate-700 dark:text-[#C4D600] dark:hover:border-[#C4D600] cursor-pointer">
+                      <MessageSquareText className="h-3.5 w-3.5 shrink-0" /><span className="truncate">Mensagem livre só para os {windowSplit.inside.length} dentro de 24h</span>
+                    </button>
+                  )}
+                </section>
+              )}
               <div className="flex gap-2 rounded-lg border border-slate-200 p-1 dark:border-slate-700">
-                <button type="button" onClick={() => { setMode("free"); setSelectedTemplate(null); }} className={`flex-1 rounded-md px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${mode === "free" ? "bg-[#051647] text-white dark:bg-[#C4D600] dark:text-[#051647]" : "text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"}`}>Mensagem livre</button>
+                <button type="button" disabled={freeBlocked} title={freeBlocked ? `${windowSplit.outside.length} contato(s) responderam há 24h ou mais: use um modelo aprovado ou envie livre só para quem está dentro de 24h.` : undefined} onClick={() => { setMode("free"); setSelectedTemplate(null); }} className={`flex-1 rounded-md px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-50 ${mode === "free" ? "bg-[#051647] text-white dark:bg-[#C4D600] dark:text-[#051647]" : "text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"}`}>Mensagem livre</button>
                 <button type="button" onClick={() => setMode("template")} className={`flex-1 rounded-md px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${mode === "template" ? "bg-[#051647] text-white dark:bg-[#C4D600] dark:text-[#051647]" : "text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"}`}>Usar modelo</button>
               </div>
               {mode === "template" && (
@@ -321,7 +367,7 @@ export function BulkSendMessageDialog({ stageName, recipients, onClose, onComple
         <div className="flex shrink-0 flex-col-reverse gap-2 border-t border-slate-100 pt-4 sm:flex-row sm:items-center sm:justify-between dark:border-slate-800">
           {step === "recipients" && (<>
             <button type="button" onClick={onClose} className={ghostButton}>Cancelar</button>
-            <button type="button" disabled={!canProceedToMessage} onClick={() => setStep("message")} className={primaryButton}>Próximo<ArrowRight className="h-4 w-4" /></button>
+            <button type="button" disabled={!canProceedToMessage} onClick={goToMessage} className={primaryButton}>Próximo<ArrowRight className="h-4 w-4" /></button>
           </>)}
           {step === "message" && (<>
             <button type="button" onClick={() => setStep("recipients")} className={ghostButton}><ArrowLeft className="h-4 w-4" />Voltar</button>

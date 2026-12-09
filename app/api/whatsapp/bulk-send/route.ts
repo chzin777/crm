@@ -6,6 +6,7 @@ import { friendlyError, listBulkJobs, startBulkJob, toView, type BulkAttachment,
 import { forbidUnless } from "@/lib/api-auth";
 import { BIRTHDAY_DISPATCH_PREFIX } from "@/lib/birthdays";
 import { birthdayEligibleIds } from "@/lib/birthdays-db";
+import { insideWindow } from "@/lib/whatsapp-window";
 
 const MAX_FILES = 5;
 const MAX_FILE_SIZE = 16 * 1024 * 1024;
@@ -91,12 +92,25 @@ export async function POST(request: Request) {
     if (contactIds.length === 0) return Response.json({ error: "Nenhum contato disponível: os selecionados estão bloqueados ou já foram parabenizados nos últimos 30 dias." }, { status: 400 });
   }
 
-  const contacts = await prisma.contact.findMany({
+  let contacts = await prisma.contact.findMany({
     // Opt-out (SAIR/PARAR) e número sem WhatsApp (erro 131026): fora de qualquer envio em massa pago.
     where: { id: { in: contactIds }, marketingOptOut: false, invalidWhatsApp: false },
     select: { id: true, phone: true, name: true },
   });
   if (contacts.length === 0) return Response.json({ error: "Nenhum contato disponível: os selecionados não foram encontrados ou pediram para não receber campanhas." }, { status: 400 });
+
+  // Regra das 24h (novo disparo para quem respondeu à campanha): mensagem livre só para quem falou com a loja nas
+  // últimas 24h; os demais ficam de fora do lote (a Meta recusaria). Modelo aprovado vai para todos.
+  if (formData.get("windowOnly") === "1" && templateName) {
+    const approved = (await listTemplates().catch(() => [])).some((item) => item.name === templateName && item.language === templateLanguage && item.status === "APPROVED");
+    if (!approved) return Response.json({ error: "Este modelo não está aprovado pela Meta. Escolha um modelo aprovado." }, { status: 400 });
+  }
+  if (formData.get("windowOnly") === "1" && !templateName) {
+    const inbound = await prisma.chatConversation.groupBy({ by: ["contactId"], where: { contactId: { in: contacts.map((contact) => contact.id) } }, _max: { lastInboundAt: true } });
+    const open = new Set(inbound.filter((row) => insideWindow(row._max.lastInboundAt)).map((row) => row.contactId));
+    contacts = contacts.filter((contact) => open.has(contact.id));
+    if (contacts.length === 0) return Response.json({ error: "Nenhum contato dentro da janela de 24h: para quem respondeu há mais de 24h, use um modelo aprovado." }, { status: 400 });
+  }
 
   try {
     await ensureInstance();
