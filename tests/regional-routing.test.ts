@@ -175,3 +175,35 @@ describe("store and state filters in /chat", () => {
     expect(json).toContain('"startsWith":"5563"');
   });
 });
+
+describe("regional routing fully parameterized (any state, any team)", () => {
+  const multi = readRegionRule({
+    name: "Norte", ufs: "TO, ma", queueId: "q-norte", tag: "Norte", ddds: ["63", "99"],
+    cepRanges: ["77000-000 a 77999-999", "65000000-65999999", "invalido"],
+    channelIds: ["1234567890"], campaignTags: ["TO -"], fallbackQueueId: "q-vendas",
+  });
+
+  it("reads lists of UFs, CEP ranges, channels, campaigns and the fallback queue", () => {
+    expect(multi.ufs).toEqual(["TO", "MA"]);
+    expect(multi.cepRanges).toEqual(["77000000-77999999", "65000000-65999999"]);
+    expect(multi.channelIds).toEqual(["1234567890"]);
+    expect(multi.fallbackQueueId).toBe("q-vendas");
+    expect(regionRuleProblems(multi)).toEqual([]);
+    // Configuração antiga (uf + CEP inicial/final) continua valendo.
+    expect(readRegionRule({ uf: "TO", cepFrom: "77000000", cepTo: "77999999" })).toMatchObject({ ufs: ["TO"], cepRanges: ["77000000-77999999"] });
+  });
+
+  it("decides by channel, campaign, any listed UF and any CEP range", () => {
+    expect(decideRegion({ channelId: "1234567890", contactState: "GO" }, multi)).toMatchObject({ region: "in", source: "canal" });
+    expect(decideRegion({ campaignName: "TO - Black Friday" }, multi)).toMatchObject({ region: "in", source: "campanha" });
+    expect(decideRegion({ conversationTags: ["to -"] }, multi)).toMatchObject({ region: "in", source: "campanha" });
+    expect(decideRegion({ contactState: "MA" }, multi)).toMatchObject({ region: "in", source: "cadastro" });
+    expect(decideRegion({ contactCep: "65010-000" }, multi)).toMatchObject({ region: "in", source: "cadastro" });
+    expect(decideRegion({ contactState: "GO", phone: "5563999990000" }, multi)).toMatchObject({ region: "out" });
+  });
+
+  it("uses the configured fallback queue when the region queue cannot attend", () => {
+    expect(regionalTarget({ rule: { ...multi, fallbackWhenOffline: true }, queueActive: true, members: 1, online: 0, fallbackQueueId: "atual" })).toMatchObject({ queueId: "q-vendas", routed: false });
+    expect(regionalTarget({ rule: { ...multi, fallbackQueueId: "" }, queueActive: true, members: 0, online: 0, fallbackQueueId: "atual" })).toMatchObject({ queueId: "atual" });
+  });
+});

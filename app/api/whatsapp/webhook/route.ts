@@ -180,6 +180,7 @@ export async function POST(request: Request) {
         messages?: (InboundMessageEvent & MetaInboundMessage)[];
         message_echoes?: (MetaInboundMessage & { to?: string })[];
         contacts?: { wa_id?: string; profile?: { name?: string } }[];
+        metadata?: { phone_number_id?: string; display_phone_number?: string };
         event?: string;
         message_template_id?: string;
         message_template_name?: string;
@@ -250,7 +251,8 @@ export async function POST(request: Request) {
           const profile = profiles.find((item) => item.wa_id === msg.from)?.profile?.name ?? profiles[0]?.profile?.name;
           let recorded;
           try {
-            recorded = await recordInbound(msg, profile);
+            // Número de WhatsApp que recebeu (phone_number_id): parâmetro "canais" do roteamento por região.
+            recorded = await recordInbound(msg, profile, change.value?.metadata?.phone_number_id ?? null);
           } catch (failure) {
             // Sem a conversa gravada, a mensagem se perderia: 500 faz a Meta reenviar o evento.
             console.error("[whatsapp/webhook] gravar conversa:", failure);

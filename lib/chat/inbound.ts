@@ -162,7 +162,7 @@ export type RecordedInbound = {
  * Grava a mensagem no atendimento. Qualquer erro aqui sobe para o webhook responder 500
  * e a Meta reenviar; a idempotência fica no externalId.
  */
-export async function recordInbound(message: MetaInboundMessage, profileName: string | undefined): Promise<RecordedInbound | null> {
+export async function recordInbound(message: MetaInboundMessage, profileName: string | undefined, channelId: string | null = null): Promise<RecordedInbound | null> {
   if (!message.id || !message.from || !isCustomerMessage(message.type)) return null;
   const repeated = await prisma.chatMessage.findUnique({ where: { externalId: message.id }, select: { id: true } });
   if (repeated) return null;
@@ -275,7 +275,10 @@ export async function recordInbound(message: MetaInboundMessage, profileName: st
   // Falha aqui nunca perde a mensagem, já gravada.
   if (created) {
     const ad = message.referral;
-    const vars: Record<string, string> = ad ? { "anuncio.id": ad.source_id ?? "", "anuncio.titulo": ad.headline ?? "", "anuncio.texto": ad.body ?? "", "anuncio.link": ad.source_url ?? "" } : {};
+    const vars: Record<string, string> = {
+      ...(ad ? { "anuncio.id": ad.source_id ?? "", "anuncio.titulo": ad.headline ?? "", "anuncio.texto": ad.body ?? "", "anuncio.link": ad.source_url ?? "" } : {}),
+      ...(channelId ? { "canal.id": channelId } : {}),
+    };
     await ensureRegionalFlow()
       .then(async () => (await import("@/lib/automations/engine-db")).triggerAutomations({ type: "trigger_conversation_opened", text, fromAd: Boolean(ad) }, { contactId: conversation.contactId, conversationId: conversation.id, vars }))
       .catch((error) => console.error("[chat] gatilho de nova conversa:", error));

@@ -43,7 +43,7 @@ export async function regionFilters(actor: ChatActor, store: string | null, uf: 
       uf: state,
       storeCodes: stores.filter((item) => item.state === state).map((item) => item.code),
       ddds: Object.entries(DDD_UF).filter(([, value]) => value === state).map(([ddd]) => ddd),
-      tags: rules.filter((rule) => rule.uf === state && rule.tag).map((rule) => rule.tag),
+      tags: rules.filter((rule) => rule.ufs.includes(state) && rule.tag).map((rule) => rule.tag),
     };
   }
   return regionFilterWhere(code || null, sources);

@@ -278,7 +278,7 @@ export function databasePorts(flowId: string): EnginePorts {
       const referral = vars["anuncio.id"] || vars["anuncio.titulo"] || vars["anuncio.texto"] || vars["anuncio.link"]
         ? { source_id: vars["anuncio.id"], headline: vars["anuncio.titulo"], body: vars["anuncio.texto"], source_url: vars["anuncio.link"] }
         : null;
-      const result = await routeByRegion(conversation.id, rule, { referral, firstMessage: vars.mensagem ?? null });
+      const result = await routeByRegion(conversation.id, rule, { referral, firstMessage: vars.mensagem ?? null, channelId: vars["canal.id"] || null });
       notifyChatChange();
       return { outcome: result.outcome, message: result.message, region: rule.name, reason: result.decision.reason, queueName: result.queueName };
     },

@@ -2,12 +2,14 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { AlertTriangle, BadgeCheck, Bot, ExternalLink, Hash, MapPin, Megaphone, Phone, UserRoundCheck, Users, Workflow } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { AlertTriangle, BadgeCheck, Bot, ExternalLink, Hash, Loader2, MapPin, Megaphone, MessageCircle, Phone, Plus, Tag, UserRoundCheck, Users, Workflow } from "lucide-react";
 import { LoadingSpinner } from "@/components/LoadingSpinner";
 
 type Region = {
   flowId: string; flowName: string; status: string; nodeId: string | null;
-  name: string; uf: string; tag: string; cities: number; ddds: string[]; cepFrom: string; cepTo: string; adIds: number;
+  name: string; ufs: string[]; tag: string; cities: number; ddds: string[]; cepRanges: string[]; adIds: number;
+  channelIds: string[]; campaignTags: string[]; fallbackQueue: string | null;
   signals: { recurring: boolean; ads: boolean; registration: boolean; ddd: boolean };
   botTriage: boolean; fallbackWhenOffline: boolean; handoffOverride: boolean;
   queue: { id: string; name: string | null; active: boolean; members: number; online: number };
@@ -36,6 +38,21 @@ function Chip({ on, icon: Icon, label }: { on: boolean; icon: typeof MapPin; lab
 export function RegionalRoutingPanel() {
   const [regions, setRegions] = useState<Region[] | null>(null);
   const [error, setError] = useState("");
+  const [creating, setCreating] = useState(false);
+  const [createError, setCreateError] = useState("");
+  const router = useRouter();
+  const createRegion = async () => {
+    setCreating(true);
+    setCreateError("");
+    const response = await fetch("/api/chat/regional-routing", { method: "POST" }).catch(() => null);
+    const body = (await response?.json().catch(() => null)) as { flowId?: string; error?: string } | null;
+    if (!response?.ok || !body?.flowId) {
+      setCreating(false);
+      setCreateError(body?.error ?? "Não foi possível criar a região.");
+      return;
+    }
+    router.push(`/automacoes/${body.flowId}`);
+  };
 
   const load = useCallback(async () => {
     const response = await fetch("/api/chat/regional-routing", { cache: "no-store" }).catch(() => null);
@@ -60,11 +77,17 @@ export function RegionalRoutingPanel() {
     <div className="min-w-0 space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs dark:border-slate-800 dark:bg-[#07194f]">
         <p className="min-w-0 flex-1 break-words text-xs text-slate-500 dark:text-slate-400">
-          O roteamento por região é uma automação: gatilho <strong className="text-slate-700 dark:text-slate-200">Nova conversa no WhatsApp</strong> e passo <strong className="text-slate-700 dark:text-slate-200">Rotear por região</strong>, com UF, cidades, DDDs, CEP, anúncios, fila, etiqueta e triagem como parâmetros. Para outra região, duplique o fluxo e troque os parâmetros.
+          O roteamento por região é uma automação: gatilho <strong className="text-slate-700 dark:text-slate-200">Nova conversa no WhatsApp</strong> e passo <strong className="text-slate-700 dark:text-slate-200">Rotear por região</strong>, com UFs, cidades, DDDs, faixas de CEP, canais do WhatsApp, campanhas, anúncios, fila, fila de fallback, etiqueta e triagem como parâmetros. O cliente vai sempre para a fila; quem atende é quem está vinculado a ela.
         </p>
-        <Link href="/automacoes" className="inline-flex h-9 shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap rounded-lg bg-[#051647] px-3 text-xs font-semibold text-white hover:bg-[#002187] dark:bg-[#C4D600] dark:text-[#051647]">
-          <Workflow className="h-4 w-4" />Automações
-        </Link>
+        <div className="flex shrink-0 flex-wrap gap-2">
+          <button type="button" disabled={creating} onClick={() => void createRegion()} className="inline-flex h-9 cursor-pointer items-center gap-2 whitespace-nowrap rounded-lg border border-slate-200 px-3 text-xs font-semibold text-[#002187] hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60 dark:border-slate-700 dark:text-[#C4D600] dark:hover:bg-slate-800">
+            {creating ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}Nova região
+          </button>
+          <Link href="/automacoes" className="inline-flex h-9 cursor-pointer items-center gap-2 whitespace-nowrap rounded-lg bg-[#051647] px-3 text-xs font-semibold text-white hover:bg-[#002187] dark:bg-[#C4D600] dark:text-[#051647]">
+            <Workflow className="h-4 w-4" />Automações
+          </Link>
+        </div>
+        {createError && <p role="alert" className="w-full break-words text-xs font-medium text-[#9a3d12] dark:text-[#F7915E]">{createError}</p>}
       </div>
 
       {regions.length === 0 ? (
@@ -80,7 +103,7 @@ export function RegionalRoutingPanel() {
                   <div className="min-w-0">
                     <h2 className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-white">
                       <MapPin className="h-4 w-4 shrink-0 text-[#002187] dark:text-[#C4D600]" />
-                      <span className="break-words">{region.name || "(sem nome)"}{region.uf ? ` (${region.uf})` : ""}</span>
+                      <span className="break-words">{region.name || "(sem nome)"}{region.ufs.length ? ` (${region.ufs.join(", ")})` : ""}</span>
                       <span className="font-normal text-slate-400">→</span>
                       <span className="break-words">{region.queue.name ?? "(fila não encontrada)"}</span>
                     </h2>
@@ -97,7 +120,7 @@ export function RegionalRoutingPanel() {
                 {!ready && (
                   <p role="status" className="mt-3 flex items-start gap-2 rounded-lg bg-[#F7915E]/10 p-2.5 text-xs text-[#9a3d12] dark:text-[#F7915E]">
                     <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                    <span className="min-w-0 break-words">A fila ainda não tem atendentes vinculados (aba Equipe ou cartão da fila). Até lá, as conversas da região seguem na fila normal com a etiqueta: nada fica parado.</span>
+                    <span className="min-w-0 break-words">A fila ainda não tem atendentes vinculados (aba Equipe ou cartão da fila). Até lá, as conversas da região seguem na fila {region.fallbackQueue ?? "normal"} com a etiqueta: nada fica parado.</span>
                   </p>
                 )}
 
@@ -106,12 +129,15 @@ export function RegionalRoutingPanel() {
                   <Chip on={region.signals.ads} icon={Megaphone} label={`Anúncio${region.adIds ? ` (${region.adIds} ids)` : ""}`} />
                   <Chip on={region.signals.registration} icon={MapPin} label={`Cadastro (${region.cities} cidades)`} />
                   <Chip on={region.signals.ddd} icon={Phone} label={`DDD ${region.ddds.join(", ") || "-"}`} />
+                  {region.channelIds.length > 0 && <Chip on icon={MessageCircle} label={`${region.channelIds.length} canal${region.channelIds.length === 1 ? "" : "is"} do WhatsApp`} />}
+                  {region.campaignTags.length > 0 && <Chip on icon={Tag} label={`Campanhas: ${region.campaignTags.join(", ")}`} />}
                   <Chip on={region.botTriage} icon={Bot} label="Triagem pela IA" />
                 </div>
 
                 <dl className="mt-3 grid grid-cols-1 gap-x-4 gap-y-1 text-[11px] text-slate-500 min-[400px]:grid-cols-2 dark:text-slate-400">
-                  <div className="flex min-w-0 items-center gap-1"><Hash className="h-3 w-3 shrink-0" /><dt className="whitespace-nowrap">CEP:</dt><dd className="min-w-0 break-words">{region.cepFrom ? `${cep(region.cepFrom)} a ${cep(region.cepTo)}` : "-"}</dd></div>
-                  <div className="min-w-0 break-words">Sem ninguém online: {region.fallbackWhenOffline ? "fila normal" : "espera na fila da região"}</div>
+                  <div className="flex min-w-0 items-center gap-1"><Hash className="h-3 w-3 shrink-0" /><dt className="whitespace-nowrap">CEP:</dt><dd className="min-w-0 break-words">{region.cepRanges.length ? region.cepRanges.map((range) => range.split("-").map(cep).join(" a ")).join("; ") : "-"}</dd></div>
+                  <div className="min-w-0 break-words">Sem ninguém online: {region.fallbackWhenOffline ? `fila ${region.fallbackQueue ?? "normal"}` : "espera na fila da região"}</div>
+                  <div className="min-w-0 break-words min-[400px]:col-span-2">Fila de fallback: {region.fallbackQueue ?? "fila atual (normal)"}</div>
                   <div className="min-w-0 break-words min-[400px]:col-span-2">Transbordo da IA/menu: {region.handoffOverride ? "vai para a fila da região" : "mantém a fila escolhida"}</div>
                 </dl>
 

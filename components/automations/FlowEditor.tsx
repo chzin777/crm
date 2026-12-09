@@ -127,7 +127,7 @@ function summary(kind: NodeType, config: Record<string, unknown>, options: Optio
     case "delay": { const { amount, unit } = readDuration(config, "hours"); return `${durationLabel(amount, unit)}${config.businessHours ? " · horário comercial" : ""}`; }
     case "ai_agent": return String(config.objective || "Atendimento pela IA");
     case "assign": return options.queues.find((queue) => queue.id === config.queueId)?.name ?? "(escolha a fila)";
-    case "route_region": return config.name ? `${String(config.name)}${config.uf ? ` (${String(config.uf)})` : ""} → ${options.queues.find((queue) => queue.id === config.queueId)?.name ?? "(escolha a fila)"}${config.botTriage ? " · triagem IA" : ""}` : "(configure a região)";
+    case "route_region": return config.name ? `${String(config.name)}${Array.isArray(config.ufs) && config.ufs.length ? ` (${config.ufs.join(", ")})` : config.uf ? ` (${String(config.uf)})` : ""} → ${options.queues.find((queue) => queue.id === config.queueId)?.name ?? "(escolha a fila)"}${config.botTriage ? " · triagem IA" : ""}` : "(configure a região)";
     case "trigger_conversation_opened": return config.onlyAds ? "Só leads de anúncio" : "Toda conversa nova";
     case "distribute_lead": {
       const rule = readDistribute(config);

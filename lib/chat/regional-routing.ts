@@ -1,13 +1,16 @@
 /**
  * Roteamento por região do WhatsApp (função pura, testada em tests/regional-routing.test.ts).
  *
- * As regras são parâmetros do passo "Rotear por região" das automações (/automacoes): UF, cidades, DDDs, faixa de CEP,
- * anúncios, fila de destino, etiqueta, triagem pela IA e quais sinais valem. Cascata, parando no primeiro sinal
- * conclusivo (cada sinal pode ser desligado no passo):
+ * Nenhuma região, fila ou atendente fica no código: as regras são parâmetros do passo "Rotear por região" das
+ * automações (/automacoes): UFs, cidades, DDDs, faixas de CEP, canais do WhatsApp (phone_number_id), campanhas/etiquetas,
+ * anúncios, fila de destino, fila de fallback, etiqueta, triagem pela IA e quais sinais valem. O roteamento sempre
+ * aponta para uma fila; quem atende é quem está vinculado a ela em /filas. Cascata, parando no primeiro sinal conclusivo:
+ *   0. Canal: a mensagem chegou por um número de WhatsApp (phone_number_id) da região.
  *   1. Cliente recorrente: loja da última compra no VMSet ou loja do cadastro (da região ou de outro estado).
- *   2. Lead de anúncio (Click-to-WhatsApp): id do anúncio ou texto do anúncio/link/mensagem pronta citando a região.
- *   3. Cadastro: UF, cidade da região ou CEP na faixa (UF de outro estado encerra como "fora").
- *   4. DDD (só confirma a região; outro DDD não descarta).
+ *   2. Campanha: a conversa tem etiqueta da região ou veio de campanha cujo nome começa com o prefixo da região.
+ *   3. Lead de anúncio (Click-to-WhatsApp): id do anúncio ou texto do anúncio/link/mensagem pronta citando a região.
+ *   4. Cadastro: UF, cidade da região ou CEP numa faixa (UF de outro estado encerra como "fora").
+ *   5. DDD (só confirma a região; outro DDD não descarta).
  * Com a triagem pela IA ligada, a resposta do cliente (cidade ou CEP) também conta.
  */
 
@@ -15,6 +18,7 @@ import type { Prisma } from "@/generated/prisma/client";
 
 /** Configuração antiga (v2.1.0, tela /filas): vira o fluxo padrão "Roteamento por região: Tocantins". */
 export const REGIONAL_ROUTING_KEY = "chat:regional-routing";
+/** Só para criar uma vez a fila e o fluxo padrão (semente editável); nenhuma regra depende destes valores. */
 export const TOCANTINS_QUEUE_ID = "queue-vendas-tocantins";
 export const TOCANTINS_QUEUE_NAME = "Vendas Tocantins";
 
@@ -32,15 +36,26 @@ export const DEFAULT_TRIAGE_PROMPT = "TRIAGEM DE REGIÃO: ainda não sabemos de 
 export type RegionRule = {
   /** Nome da região nas notas ("Tocantins"). */
   name: string;
-  /** UF do cadastro do cliente e das lojas ("TO"). */
+  /** UFs atendidas (cadastro do cliente e lojas): ["TO"]. */
+  ufs: string[];
+  /** Primeira UF (compatibilidade e resumo). */
   uf: string;
   /** Etiqueta aplicada na conversa da região (também marca a conversa para o transbordo da IA/menu). */
   tag: string;
   queueId: string;
   cities: string[];
   ddds: string[];
+  /** Faixas de CEP "77000000-77999999". */
+  cepRanges: string[];
+  /** Primeira faixa (configuração antiga: CEP inicial/final). */
   cepFrom: string;
   cepTo: string;
+  /** Números de WhatsApp da região (phone_number_id da Meta): mensagem que chega por eles é da região. */
+  channelIds: string[];
+  /** Etiquetas da conversa ou prefixos do nome da campanha que indicam a região ("TO -", "Palmas"). */
+  campaignTags: string[];
+  /** Fila usada quando a da região não pode atender (inativa, sem atendentes ou ninguém online com o fallback ligado). Vazio = fila atual/normal. */
+  fallbackQueueId: string;
   /** Ids de anúncio (source_id do Click-to-WhatsApp) da região. */
   adIds: string[];
   /** Palavras no anúncio (título, texto, link) ou na mensagem pronta que indicam a região; vazio = nome + cidades. */
@@ -64,7 +79,7 @@ export type RegionRule = {
 
 /** Valores do passo novo (sem região escolhida ainda). */
 export const REGION_RULE_DEFAULTS: RegionRule = {
-  name: "", uf: "", tag: "", queueId: "", cities: [], ddds: [], cepFrom: "", cepTo: "", adIds: [], adKeywords: [],
+  name: "", ufs: [], uf: "", tag: "", queueId: "", cities: [], ddds: [], cepRanges: [], cepFrom: "", cepTo: "", channelIds: [], campaignTags: [], fallbackQueueId: "", adIds: [], adKeywords: [],
   adMarkers: DEFAULT_AD_MARKERS, useRecurring: true, useAds: true, useRegistration: true, useDdd: true,
   // Desligado: cliente da região espera na fila da região mesmo sem ninguém online (nunca vaza para outra equipe).
   fallbackWhenOffline: false, handoffOverride: true, keepQueues: DEFAULT_KEEP_QUEUES, botTriage: false, triagePrompt: DEFAULT_TRIAGE_PROMPT,
@@ -73,8 +88,8 @@ export const REGION_RULE_DEFAULTS: RegionRule = {
 /** Região Tocantins pronta (fluxo padrão). */
 export const TOCANTINS_RULE: RegionRule = {
   ...REGION_RULE_DEFAULTS,
-  name: "Tocantins", uf: "TO", tag: "Tocantins", queueId: TOCANTINS_QUEUE_ID, cities: TOCANTINS_CITIES, ddds: ["63"],
-  cepFrom: "77000000", cepTo: "77999999", adKeywords: ["Tocantins", ...TOCANTINS_CITIES],
+  name: "Tocantins", ufs: ["TO"], uf: "TO", tag: "Tocantins", queueId: TOCANTINS_QUEUE_ID, cities: TOCANTINS_CITIES, ddds: ["63"],
+  cepRanges: ["77000000-77999999"], cepFrom: "77000000", cepTo: "77999999", adKeywords: ["Tocantins", ...TOCANTINS_CITIES],
 };
 
 const digitsOnly = (value: string) => value.replace(/\D/g, "");
@@ -93,15 +108,30 @@ export function readRegionRule(stored: unknown, defaults: RegionRule = REGION_RU
   const text = (key: keyof RegionRule, max: number) => (typeof raw[key] === "string" ? (raw[key] as string).trim().slice(0, max) : (defaults[key] as string));
   const bool = (key: keyof RegionRule) => (typeof raw[key] === "boolean" ? (raw[key] as boolean) : (defaults[key] as boolean));
   const name = text("name", 60);
+  const legacyUf = text("uf", 2).toUpperCase();
+  const ufs = raw.ufs !== undefined
+    ? strings(raw.ufs, (item) => item.trim().toUpperCase(), []).filter((item) => /^[A-Z]{2}$/.test(item))
+    : raw.uf !== undefined ? (/^[A-Z]{2}$/.test(legacyUf) ? [legacyUf] : []) : defaults.ufs;
+  const cepFrom = cep8(raw.cepFrom, defaults.cepFrom);
+  const cepTo = cep8(raw.cepTo, defaults.cepTo);
+  const cepRanges = raw.cepRanges !== undefined
+    ? strings(raw.cepRanges, (item) => cepRangeOf(item) ?? "", [])
+    : raw.cepFrom !== undefined || raw.cepTo !== undefined ? (cepFrom && cepTo && cepFrom <= cepTo ? [`${cepFrom}-${cepTo}`] : []) : defaults.cepRanges;
+  const [firstFrom, firstTo] = cepRanges[0]?.split("-") ?? [cepFrom, cepTo];
   return {
     name,
-    uf: text("uf", 2).toUpperCase(),
+    ufs,
+    uf: ufs[0] ?? "",
     tag: text("tag", 60) || name,
     queueId: text("queueId", 80),
     cities: strings(raw.cities, (item) => item.trim().slice(0, 60), defaults.cities),
     ddds: strings(raw.ddds, (item) => digitsOnly(item).slice(0, 2), defaults.ddds).filter((item) => item.length === 2),
-    cepFrom: cep8(raw.cepFrom, defaults.cepFrom),
-    cepTo: cep8(raw.cepTo, defaults.cepTo),
+    cepRanges,
+    cepFrom: raw.cepRanges !== undefined ? firstFrom ?? "" : cepFrom,
+    cepTo: raw.cepRanges !== undefined ? firstTo ?? "" : cepTo,
+    channelIds: strings(raw.channelIds, (item) => digitsOnly(item).slice(0, 30), defaults.channelIds),
+    campaignTags: strings(raw.campaignTags, (item) => item.trim().slice(0, 60), defaults.campaignTags),
+    fallbackQueueId: text("fallbackQueueId", 80),
     adIds: strings(raw.adIds, (item) => item.trim().slice(0, 80), defaults.adIds),
     adKeywords: strings(raw.adKeywords, (item) => item.trim().slice(0, 60), defaults.adKeywords),
     adMarkers: strings(raw.adMarkers, (item) => item.trim().slice(0, 60), defaults.adMarkers),
@@ -121,7 +151,8 @@ export function readRegionRule(stored: unknown, defaults: RegionRule = REGION_RU
 export function regionRuleProblems(rule: RegionRule): string[] {
   const problems: string[] = [];
   if (!rule.name) problems.push("Rotear por região: informe o nome da região.");
-  if (!/^[A-Z]{2}$/.test(rule.uf) && !rule.cities.length && !rule.ddds.length) problems.push("Rotear por região: informe a UF, as cidades ou os DDDs da região.");
+  if (!rule.ufs.length && !rule.cities.length && !rule.ddds.length && !rule.channelIds.length && !rule.campaignTags.length) problems.push("Rotear por região: informe as UFs, as cidades, os DDDs, os canais ou as campanhas da região.");
+  if (rule.fallbackQueueId && rule.fallbackQueueId === rule.queueId) problems.push("Rotear por região: a fila de fallback precisa ser diferente da fila da região.");
   if (!rule.queueId) problems.push("Rotear por região: escolha a fila da região.");
   if ((rule.cepFrom || rule.cepTo) && !(rule.cepFrom && rule.cepTo && rule.cepFrom <= rule.cepTo)) problems.push("Rotear por região: a faixa de CEP precisa de início e fim (8 dígitos, início menor ou igual ao fim).");
   return problems;
@@ -137,9 +168,19 @@ export function dddOf(phone: string | null | undefined) {
   return digits.length >= 10 ? digits.slice(0, 2) : null;
 }
 
-export const cepInRange = (cep: string, rule: Pick<RegionRule, "cepFrom" | "cepTo">) => {
+/** Faixa "77000-000 a 77999-999", "77000000-77999999" ou "77000000 77999999" → "77000000-77999999" (início ≤ fim). */
+export function cepRangeOf(value: string): string | null {
+  const parts = value.match(/\d{5}-?\d{3}/g)?.map(digitsOnly) ?? [];
+  if (parts.length !== 2 || parts[0] > parts[1]) return null;
+  return `${parts[0]}-${parts[1]}`;
+}
+
+export const cepInRange = (cep: string, rule: Pick<RegionRule, "cepRanges">) => {
   const digits = digitsOnly(cep);
-  return Boolean(rule.cepFrom && rule.cepTo) && digits.length === 8 && digits >= rule.cepFrom && digits <= rule.cepTo;
+  return digits.length === 8 && rule.cepRanges.some((range) => {
+    const [from, to] = range.split("-");
+    return Boolean(from && to) && digits >= from && digits <= to;
+  });
 };
 
 /** CEP escrito no texto ("77015-000", "cep 77015000"). */
@@ -174,24 +215,43 @@ export type RegionSignals = {
   firstMessage?: string | null;
   /** Resposta à triagem da IA (só com a triagem ligada). */
   triageText?: string | null;
+  /** Número de WhatsApp (phone_number_id) que recebeu a mensagem. */
+  channelId?: string | null;
+  /** Nome da campanha que o cliente respondeu e etiquetas da conversa. */
+  campaignName?: string | null;
+  conversationTags?: string[];
 };
 
-export type RegionSource = "recorrente" | "anuncio" | "cadastro" | "ddd" | "triagem";
+export type RegionSource = "canal" | "recorrente" | "campanha" | "anuncio" | "cadastro" | "ddd" | "triagem";
 /** in = cliente da região; out = de outra região (sinal conclusivo); null = sem sinal. */
 export type RegionDecision = { region: "in" | "out" | null; source: RegionSource | null; reason: string };
 
 const ufOf = (uf: string | null | undefined) => (uf ?? "").trim().toUpperCase().match(/^[A-Z]{2}$/)?.[0] ?? null;
 
 export function decideRegion(signals: RegionSignals, rule: RegionRule): RegionDecision {
-  const inRegion = (uf: string | null) => Boolean(uf && rule.uf && uf === rule.uf);
+  const inRegion = (uf: string | null) => Boolean(uf && rule.ufs.includes(uf));
+  const hasUfs = rule.ufs.length > 0;
   const keywords = rule.adKeywords.length ? rule.adKeywords : [rule.name, ...rule.cities].filter(Boolean);
+  // 0. Canal: número de WhatsApp da região.
+  const channel = digitsOnly(signals.channelId ?? "");
+  if (channel && rule.channelIds.includes(channel)) return { region: "in", source: "canal", reason: `Mensagem pelo número de WhatsApp da região (${channel})` };
   // 1. Cliente recorrente: a loja onde comprou por último manda.
   if (rule.useRecurring) {
     for (const [state, label] of [[signals.lastPurchaseStoreState, `última compra na ${signals.lastPurchaseStoreName ?? "loja da região"}`], [signals.contactStoreState, "loja do cadastro na região"]] as const) {
       const uf = ufOf(state);
       if (inRegion(uf)) return { region: "in", source: "recorrente", reason: `Cliente recorrente: ${label}` };
-      if (uf && rule.uf) return { region: "out", source: "recorrente", reason: `Cliente recorrente de outra região (${uf})` };
+      if (uf && hasUfs) return { region: "out", source: "recorrente", reason: `Cliente recorrente de outra região (${uf})` };
     }
+  }
+  // 2. Campanha: etiqueta da conversa ou nome da campanha respondida começando com o prefixo da região.
+  if (rule.campaignTags.length) {
+    const tags = (signals.conversationTags ?? []).map(plainText);
+    const campaign = plainText(signals.campaignName ?? "");
+    const match = rule.campaignTags.find((item) => {
+      const target = plainText(item);
+      return target.length >= 2 && (tags.includes(target) || (campaign && campaign.startsWith(target)));
+    });
+    if (match) return { region: "in", source: "campanha", reason: signals.campaignName && plainText(signals.campaignName).startsWith(plainText(match)) ? `Respondeu à campanha "${signals.campaignName}"` : `Conversa com a etiqueta "${match}"` };
   }
   // 2. Lead de anúncio: id do anúncio cadastrado ou texto do anúncio/mensagem pronta citando a região.
   if (rule.useAds) {
@@ -213,7 +273,7 @@ export function decideRegion(signals: RegionSignals, rule: RegionRule): RegionDe
     if (inRegion(uf)) return { region: "in", source: "cadastro", reason: `Cadastro com UF ${uf}` };
     if (city && rule.cities.some((item) => plainText(item) === city)) return { region: "in", source: "cadastro", reason: `Cadastro em ${signals.contactCity}` };
     if (signals.contactCep && cepInRange(signals.contactCep, rule)) return { region: "in", source: "cadastro", reason: `CEP do cadastro ${signals.contactCep}` };
-    if (uf && rule.uf) return { region: "out", source: "cadastro", reason: `Cadastro de outra UF (${uf})` };
+    if (uf && hasUfs) return { region: "out", source: "cadastro", reason: `Cadastro de outra UF (${uf})` };
   }
   // Triagem: o que o cliente respondeu à pergunta de cidade (ou CEP escrito).
   if (signals.triageText) {
@@ -232,8 +292,10 @@ export function decideRegion(signals: RegionSignals, rule: RegionRule): RegionDe
  * Fila final da conversa da região. Sem atendente vinculado (ou ninguém online, com o transbordo ligado) a conversa
  * não fica parada numa fila vazia: segue na fila normal, com a etiqueta da região e o motivo para a equipe.
  */
-export function regionalTarget(input: { rule: Pick<RegionRule, "queueId" | "fallbackWhenOffline">; queueName?: string | null; queueActive: boolean; members: number; online: number; fallbackQueueId: string | null }) {
+export function regionalTarget(input: { rule: Pick<RegionRule, "queueId" | "fallbackWhenOffline"> & Partial<Pick<RegionRule, "fallbackQueueId">>; queueName?: string | null; queueActive: boolean; members: number; online: number; fallbackQueueId: string | null }) {
   const name = input.queueName ?? "da região";
+  // Fila de fallback do passo (quando escolhida) vale antes da fila atual/normal.
+  input = { ...input, fallbackQueueId: input.rule.fallbackQueueId || input.fallbackQueueId };
   if (!input.queueActive) return { queueId: input.fallbackQueueId, routed: false, note: `fila ${name} inativa` };
   if (input.members === 0) return { queueId: input.fallbackQueueId, routed: false, note: `fila ${name} ainda sem atendentes vinculados` };
   if (input.online === 0 && input.rule.fallbackWhenOffline) return { queueId: input.fallbackQueueId, routed: false, note: `ninguém online na fila ${name}` };
