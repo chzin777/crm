@@ -22,7 +22,7 @@ import { cadenceWaitMs, insideWindow, nextWindowStart, normalizeCadence, normali
 export type DispatchRecipient = { id: string; nome: string; telefone: string; email: string; dataNascimento: string; segmento: string; origens?: string[] };
 
 type CampaignTemplate = { name: string; language: string; params: string[]; hasImage?: boolean; buttons?: { type: string; text: string }[] };
-type CampaignRecord = {
+export type CampaignRecord = {
   id: string;
   nome: string;
   status: string;
@@ -146,14 +146,31 @@ async function readRecipients(campaignId: string): Promise<DispatchRecipient[]> 
   return Array.isArray(row?.value) ? (row.value as unknown as DispatchRecipient[]) : [];
 }
 
-async function readCampaign(campaignId: string): Promise<CampaignRecord | null> {
+export async function readCampaign(campaignId: string): Promise<CampaignRecord | null> {
   const row = await prisma.crmWorkspaceData.findUnique({ where: { key: "campaigns" }, select: { value: true } });
   const list = Array.isArray(row?.value) ? (row.value as unknown as CampaignRecord[]) : [];
   return list.find((item) => item.id === campaignId) ?? null;
 }
 
+/** Inclui uma campanha criada pelo servidor (novo disparo para quem respondeu) no topo da lista, na mesma fila de gravação. */
+export async function addCampaignRecord(record: CampaignRecord) {
+  const previous = globalState.__dispatchCampaignLock ?? Promise.resolve();
+  const task = previous.then(async () => {
+    const row = await prisma.crmWorkspaceData.findUnique({ where: { key: "campaigns" }, select: { value: true } });
+    const list = Array.isArray(row?.value) ? (row.value as unknown as CampaignRecord[]).filter((item) => item.id !== record.id) : [];
+    await prisma.crmWorkspaceData.upsert({
+      where: { key: "campaigns" },
+      create: { key: "campaigns", value: asJson([record]) },
+      update: { value: asJson([record, ...list]) },
+    });
+    await invalidateCache("dashboard");
+  });
+  globalState.__dispatchCampaignLock = task.catch(() => undefined);
+  await task;
+}
+
 // Serializa as gravações da lista de campanhas feitas pelo servidor.
-async function patchCampaign(campaignId: string, patch: Partial<CampaignRecord>) {
+export async function patchCampaign(campaignId: string, patch: Partial<CampaignRecord>) {
   const previous = globalState.__dispatchCampaignLock ?? Promise.resolve();
   const task = previous.then(async () => {
     const row = await prisma.crmWorkspaceData.findUnique({ where: { key: "campaigns" }, select: { value: true } });

@@ -29,7 +29,7 @@ async function loadSnapshots(): Promise<CampaignSnapshot[]> {
   const rankable = new Map<string, Pick<CampaignPerformance, "name" | "origin">>([
     ...campaigns.map((campaign) => [campaign.id, { name: campaign.nome?.trim() || "Campanha sem nome", origin: "Campanha" as const }] as const),
     ...bulkJobs
-      .filter((job) => !job.single && !isBirthdayDispatch(job.stageName))
+      .filter((job) => !job.single && !job.campaignId && !isBirthdayDispatch(job.stageName))
       .map((job) => [bulkCampaignId(job.id), { name: `Pipeline · Etapa ${job.stageName}${job.retryOf ? " (reenvio)" : ""}`, origin: "Pipeline" as const }] as const),
   ]);
   const templateOf = new Map<string, Template>([

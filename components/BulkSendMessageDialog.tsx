@@ -36,6 +36,8 @@ interface Props {
   /** Regra das 24h do WhatsApp: livre só para quem falou nas últimas 24h; fora disso, só modelo aprovado. */
   windowRule?: boolean;
   title?: string;
+  /** Campanha de origem (novo disparo para quem respondeu): o envio vira uma campanha própria em /campanhas. */
+  sourceCampaignId?: string;
 }
 
 function isAllowed(file: File) { return file.type.startsWith("image/") || file.type.startsWith("video/") || file.type === "application/pdf"; }
@@ -62,7 +64,7 @@ function resolveParam(param: TemplateParam, recipient?: BulkRecipient) {
   return recipient.telefone;
 }
 
-export function BulkSendMessageDialog({ stageName, recipients, onClose, onComplete, windowRule = false, title = "Envio em massa" }: Props) {
+export function BulkSendMessageDialog({ stageName, recipients, onClose, onComplete, windowRule = false, title = "Envio em massa", sourceCampaignId }: Props) {
   const phoneDisplay = usePhoneDisplay();
   const [step, setStep] = useState<Step>("recipients");
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set(recipients.map((r) => r.contactId)));
@@ -172,6 +174,7 @@ export function BulkSendMessageDialog({ stageName, recipients, onClose, onComple
     formData.set("contactIds", JSON.stringify(selectedRecipients.map((r) => r.contactId)));
     formData.set("stageName", stageName);
     if (windowRule) formData.set("windowOnly", "1");
+    if (sourceCampaignId) formData.set("sourceCampaignId", sourceCampaignId);
     if (mode === "template" && selectedTemplate) { formData.set("templateName", selectedTemplate.name); formData.set("templateLanguage", selectedTemplate.language); formData.set("templateParams", JSON.stringify(templateParams)); }
     else { formData.set("text", text); files.forEach((f) => formData.append("files", f)); }
     try {
@@ -356,6 +359,7 @@ export function BulkSendMessageDialog({ stageName, recipients, onClose, onComple
           {step === "progress" && pollWarning && <p role="status" className="mb-3 rounded-lg bg-[#F7915E]/10 p-2 text-xs text-[#9a3d12] dark:text-[#F7915E]">{pollWarning}</p>}
           {step === "progress" && job && (
             <div className="space-y-4">
+              {job.campaignId && <p role="status" className="rounded-lg bg-[#C4D600]/15 p-2 text-xs font-medium text-[#051647] break-words dark:text-[#C4D600]">Criada uma campanha nova em Campanhas para acompanhar este disparo (entregas, leituras, respostas e vendas).</p>}
               <BulkResultTabs tab={resultTab} onChange={setResultTab} firstLabel="Progresso" />
               <div key={resultTab} className="soft-pop-in">
                 {resultTab === "resultados" ? <CampaignMetricsPanel type="bulk" id={job.id} /> : <BulkJobProgress job={job} />}

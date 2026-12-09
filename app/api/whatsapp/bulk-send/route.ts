@@ -7,6 +7,9 @@ import { forbidUnless } from "@/lib/api-auth";
 import { BIRTHDAY_DISPATCH_PREFIX } from "@/lib/birthdays";
 import { birthdayEligibleIds } from "@/lib/birthdays-db";
 import { insideWindow } from "@/lib/whatsapp-window";
+import { readCampaign } from "@/lib/campaign-dispatch";
+import { FIXED_PREFIX } from "@/lib/campaign-wizard";
+import { formatBr } from "@/lib/br-time";
 
 const MAX_FILES = 5;
 const MAX_FILE_SIZE = 16 * 1024 * 1024;
@@ -127,6 +130,25 @@ export async function POST(request: Request) {
     const category = templateName
       ? (await listTemplates().catch(() => [])).find((item) => item.name === templateName && item.language === templateLanguage)?.category
       : undefined;
+    // Novo disparo para quem respondeu: vira uma campanha própria em /campanhas (funil, respostas e vendas).
+    const sourceId = String(formData.get("sourceCampaignId") ?? "").trim();
+    const source = sourceId && formData.get("windowOnly") === "1" ? await readCampaign(sourceId) : null;
+    const campaign = source ? {
+      nome: `${source.nome} · novo disparo (respostas ${formatBr(new Date(), { day: "2-digit", month: "2-digit" })})`,
+      publico: `Responderam "${source.nome}"`,
+      audienceDescription: `${contacts.length} contatos que responderam "${source.nome}"${templateName ? "" : " (dentro da janela de 24h)"}.`,
+      resendOf: source.id,
+      rotuloDisparos: "contatos no público",
+      taxaResposta: 0,
+      mensagem: templateName ? "" : text,
+      anexos: attachments.map((file) => ({ name: file.fileName, size: 0, type: file.mimetype })),
+      modelo: templateName
+        ? { name: templateName, language: templateLanguage, params: templateParams.map((param) => (param.source === "manual" ? `${FIXED_PREFIX}${param.value}` : param.source)) }
+        : null,
+      ...(templateName ? { metaApprovalStatus: "APPROVED" } : {}),
+      ...(typeof source.aiAutoReplyEnabled === "boolean" ? { aiAutoReplyEnabled: source.aiAutoReplyEnabled } : {}),
+      ...(source.attributionWindowDays != null ? { attributionWindowDays: source.attributionWindowDays } : {}),
+    } : undefined;
     const job = await startBulkJob({
       userId: user.id,
       stageName,
@@ -134,6 +156,7 @@ export async function POST(request: Request) {
       text,
       template: templateName ? { name: templateName, language: templateLanguage, params: templateParams, category } : null,
       attachments,
+      campaign,
     });
     return Response.json({ data: toView(job, true) }, { status: 202 });
   } catch (error) {

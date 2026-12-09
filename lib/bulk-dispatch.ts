@@ -9,6 +9,8 @@ import { chatPhone, recordDispatchInChat, renderTemplateText } from "@/lib/chat/
 import { downloadMedia, storeDispatchMedia } from "@/lib/chat/dispatch-media";
 import { phoneVariants } from "@/lib/chat/phone";
 import { reportError } from "@/lib/monitoring/error-reporter";
+import { addCampaignRecord, patchCampaign, type CampaignRecord } from "@/lib/campaign-dispatch";
+import { formatBr } from "@/lib/br-time";
 
 export type BulkParamSource = "primeiro_nome" | "nome" | "telefone" | "nome_atendente" | "primeiro_nome_atendente" | "manual";
 export type BulkTemplateParam = { source: BulkParamSource; value: string };
@@ -33,6 +35,8 @@ export type BulkJob = {
   retryOf?: string;
   /** Envio individual (card do pipeline, notificação de modelo): registrado como lote de 1. */
   single?: boolean;
+  /** Lote que virou campanha própria em /campanhas (novo disparo para quem respondeu): id da campanha ("bulk:<id>"). */
+  campaignId?: string;
   createdAt: string;
   finishedAt?: string;
 };
@@ -55,6 +59,7 @@ export type BulkJobView = {
   pending: number;
   retryOf?: string;
   single?: boolean;
+  campaignId?: string;
   createdAt: string;
   finishedAt?: string;
   items?: BulkItem[];
@@ -107,6 +112,7 @@ export function toView(job: BulkJob, withItems = false): BulkJobView {
     pending,
     retryOf: job.retryOf,
     single: job.single,
+    campaignId: job.campaignId,
     createdAt: job.createdAt,
     finishedAt: job.finishedAt,
     ...(withItems ? { items: job.items } : {}),
@@ -124,6 +130,7 @@ async function writeJob(job: BulkJob) {
     create: { key: jobKey(job.id), value: asJson(job) },
     update: { value: asJson(job) },
   });
+  await syncLinkedCampaign(job);
 }
 
 function resolveParam(param: BulkTemplateParam, item: BulkItem, attendant?: AttendantValues) {
@@ -412,6 +419,32 @@ async function userName(userId: string) {
   return user?.name || user?.email || "";
 }
 
+/** Status da campanha ligada ao lote, no mesmo padrão do disparo de campanha. */
+function linkedCampaignStatus(job: BulkJob) {
+  if (job.status === "running") return "Enviando";
+  if (job.status === "paused") return "Envio pausado";
+  if (job.failed === 0 && job.sent > 0) return "Enviada";
+  if (job.sent > 0) return "Envio parcial";
+  return "Falha no envio";
+}
+
+const syncedCampaignStatus = new Map<string, string>();
+
+/** Atualiza a campanha ligada ao lote só quando o status muda (enviando, pausado, concluído). */
+async function syncLinkedCampaign(job: BulkJob) {
+  if (!job.campaignId) return;
+  const status = linkedCampaignStatus(job);
+  if (syncedCampaignStatus.get(job.id) === status) return;
+  syncedCampaignStatus.set(job.id, status);
+  const note = job.status === "running"
+    ? `Disparo em andamento (${job.sent + job.failed} de ${job.total})`
+    : `${formatBr(new Date(), { dateStyle: "short", timeStyle: "medium" })} · ${job.sent} enviados, ${job.failed} falhas`;
+  await patchCampaign(job.campaignId, { status, disparos: job.sent, dataAtualizacao: note }).catch((error) => {
+    syncedCampaignStatus.delete(job.id);
+    console.error("[bulk-dispatch] atualizar campanha ligada:", error);
+  });
+}
+
 export async function startBulkJob(input: {
   userId: string;
   stageName: string;
@@ -420,6 +453,8 @@ export async function startBulkJob(input: {
   template: BulkJob["template"];
   attachments: BulkAttachment[];
   retryOf?: string;
+  /** Cria uma campanha própria para acompanhar o lote (id "bulk:<id>", status segue o envio). */
+  campaign?: Partial<CampaignRecord> & { nome: string; mensagem: string };
 }) {
   const job: BulkJob = {
     id: randomUUID(),
@@ -437,6 +472,17 @@ export async function startBulkJob(input: {
     retryOf: input.retryOf,
     createdAt: new Date().toISOString(),
   };
+  if (input.campaign) {
+    job.campaignId = bulkCampaignId(job.id);
+    // Antes de enfileirar: o lote pode terminar rápido e precisa achar a campanha para marcar "Enviada".
+    await addCampaignRecord({
+      ...input.campaign,
+      id: job.campaignId,
+      status: "Enviando",
+      disparos: 0,
+      dataAtualizacao: `Disparo em andamento (0 de ${job.total})`,
+    });
+  }
   await writeJob(job);
   enqueue(job.id);
   return job;

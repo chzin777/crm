@@ -312,6 +312,7 @@ export function CampaignRecipientsLog({ campaignId, live, campaignName }: { camp
           stageName={`Respostas: ${campaignName}`.slice(0, 120)}
           recipients={resend}
           windowRule
+          sourceCampaignId={campaignId}
           onClose={() => setResend(null)}
         />
       )}

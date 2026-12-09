@@ -600,6 +600,7 @@ export function CampaignsView({ results }: { results?: CampaignResult[] } = {}) 
     }
   }, [reloadCampaigns]);
 
+  const linkedBulkRef = useRef<string | null>(null);
   /** Métricas rápidas por disparo e lotes enviados pelo pipeline (entram na mesma listagem). */
   const loadListExtras = useCallback(async () => {
     const [statsBody, bulkBody] = await Promise.all([
@@ -608,12 +609,28 @@ export function CampaignsView({ results }: { results?: CampaignResult[] } = {}) 
     ]);
     if (statsBody?.data) setStats(statsBody.data);
     // Parabéns de /aniversariantes ("Aniversariantes do dia · 02/12") não é campanha: fica fora da listagem.
-    if (bulkBody?.data) setBulkJobs(bulkBody.data.filter((job) => !isBirthdayDispatch(job.stageName)));
-  }, []);
+    if (bulkBody?.data) {
+      setBulkJobs(bulkBody.data.filter((job) => !isBirthdayDispatch(job.stageName)));
+      // Lote ligado a uma campanha mudou de status (novo, concluído, pausado): recarrega a lista de campanhas.
+      const linked = bulkBody.data.filter((job) => job.campaignId).map((job) => `${job.id}:${job.status}`).join("|");
+      if (linkedBulkRef.current !== null && linkedBulkRef.current !== linked) {
+        const refreshed = await reloadCampaigns().catch(() => null);
+        if (refreshed) setSelectedCampaign((current) => current ? refreshed.find((item) => item.id === current.id) ?? current : current);
+      }
+      linkedBulkRef.current = linked;
+    }
+  }, [reloadCampaigns]);
 
   const refreshAll = useCallback(async () => {
     await Promise.all([loadDispatchJobs(), loadListExtras()]);
   }, [loadDispatchJobs, loadListExtras]);
+
+  // Novo disparo iniciado no modal (ex.: para quem respondeu): atualiza a lista na hora, sem esperar a próxima consulta.
+  useEffect(() => {
+    const onStarted = () => void refreshAll();
+    window.addEventListener(BULK_STARTED_EVENT, onStarted);
+    return () => window.removeEventListener(BULK_STARTED_EVENT, onStarted);
+  }, [refreshAll]);
 
   const hasActiveJob = dispatchJobs.some((job) => job.status === "running") || bulkJobs.some((job) => job.status === "running");
   useEffect(() => {
@@ -779,7 +796,8 @@ export function CampaignsView({ results }: { results?: CampaignResult[] } = {}) 
         job,
       };
     }),
-    ...bulkJobs.map((job): UnifiedRow => ({
+    // Lote que virou campanha própria (novo disparo para quem respondeu) aparece só como campanha.
+    ...bulkJobs.filter((job) => !job.campaignId).map((job): UnifiedRow => ({
       key: `b:${job.id}`,
       kind: "bulk",
       id: job.id,
