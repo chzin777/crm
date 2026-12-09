@@ -14,6 +14,9 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: "number is required" }, { status: 400 });
     }
 
+    // Loja inativa (fechada) não volta a ficar ativa pela sincronização do ERP: reativar só pela tela /lojas.
+    const current = await prisma.store.findUnique({ where: { number }, select: { active: true } });
+    const keepActive = current ? current.active && active !== false : active !== false;
     const store = await prisma.store.upsert({
       where: { number },
       update: {
@@ -25,7 +28,7 @@ export async function POST(request: NextRequest) {
         city: city ?? null,
         state: state ?? null,
         neighborhoods: neighborhoods ?? [],
-        active: active ?? true,
+        active: keepActive,
         kind: kind ?? null,
         unitIds: unitIds ?? [],
       },

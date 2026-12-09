@@ -4,7 +4,7 @@ import { cached } from "@/lib/cache";
 import { addDays, brDay } from "@/lib/br-time";
 import { storeErpCode, storeFriendlyLabel, titlePlace } from "@/lib/stores";
 import { getMetaPricing } from "@/lib/meta-pricing";
-import { buildOrders, changedOrders, isCrmOrder, dayKpis, parseReturns, phoneKey, type LiveEvent, type LiveOrder, type LiveSnapshot, type SaleItem } from "@/lib/sales-live/feed";
+import { CLOSED_TAG, buildOrders, changedOrders, isCrmOrder, dayKpis, parseReturns, phoneKey, type LiveEvent, type LiveOrder, type LiveSnapshot, type SaleItem } from "@/lib/sales-live/feed";
 import { orderCampaign, type CampaignTouch } from "@/lib/sales-live/campaign";
 
 /**
@@ -42,14 +42,14 @@ const state: State = (globalState.__salesLive ??= { snapshot: null, items: [], c
 state.crmConversations ??= new Map();
 state.campaigns ??= new Map();
 
-type StoreRow = { number: number; name: string; neighborhoods: string[]; city: string | null; address: string | null; state: string | null };
+type StoreRow = { number: number; name: string; neighborhoods: string[]; city: string | null; address: string | null; state: string | null; active: boolean };
 const STORE_TTL_MS = 10 * 60_000;
 const storeCache = ((globalState as { __salesLiveStores?: { at: number; rows: StoreRow[] } }).__salesLiveStores ??= { at: 0, rows: [] });
 
 /** Cadastro de lojas (nome, bairro e cidade) para o rótulo da unidade; relido a cada 10 min. */
 async function storeRows(): Promise<StoreRow[]> {
   if (storeCache.rows.length && Date.now() - storeCache.at < STORE_TTL_MS) return storeCache.rows;
-  const rows = await prisma.store.findMany({ select: { number: true, name: true, neighborhoods: true, city: true, address: true, state: true } }).catch((error) => {
+  const rows = await prisma.store.findMany({ select: { number: true, name: true, neighborhoods: true, city: true, address: true, state: true, active: true } }).catch((error) => {
     console.error("[vendas-ao-vivo] cadastro de lojas:", error);
     return null;
   });
@@ -57,15 +57,33 @@ async function storeRows(): Promise<StoreRow[]> {
   return storeCache.rows;
 }
 
-/** Rótulo da loja do VMSet com o lugar da unidade ("Loja 18 · Setor Bueno"); sem cadastro, só o código. */
+/**
+ * Rótulo da loja do VMSet com o lugar da unidade ("Loja 18 · Setor Bueno"); sem cadastro, só o código. Loja inativa
+ * no cadastro (/lojas) leva "(Encerrada)": o histórico de vendas dela continua aparecendo.
+ */
 const labelerFor = (rows: StoreRow[]) => {
   const memo = new Map<string, string>();
+  const closed = closedCodes(rows);
   return (store: string) => {
     let label = memo.get(store);
-    if (label === undefined) memo.set(store, (label = storeFriendlyLabel(rows, store)));
+    if (label === undefined) {
+      label = storeFriendlyLabel(rows, store);
+      if (closed.has(store.replace(/^0+(?=\d)/, "")) && !label.includes(CLOSED_TAG)) label = `${label} ${CLOSED_TAG}`;
+      memo.set(store, label);
+    }
     return label;
   };
 };
+
+/** Códigos do VMSet ("LJ 129") cujos cadastros estão todos inativos. */
+function closedCodes(rows: StoreRow[]) {
+  const status = new Map<string, boolean>();
+  for (const row of rows) {
+    const code = storeErpCode(row.name);
+    if (code) status.set(code, (status.get(code) ?? false) || row.active);
+  }
+  return new Set([...status].filter(([, active]) => !active).map(([code]) => code));
+}
 
 /** Texto de busca da loja: nome no cadastro, endereço, bairros e cidade (ex.: "GYN SHOPPING", "Flamboyant"). */
 const storeSearchText = (rows: StoreRow[], store: string) => {
