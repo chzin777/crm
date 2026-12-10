@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Activity, BellOff, PhoneOff } from "lucide-react";
+import { Activity, BellOff, Flower2, PhoneOff } from "lucide-react";
 import { useToast } from "@/components/ToastProvider";
+import { isDeceasedReason } from "@/lib/marketing-opt-out";
 
 type State = {
   marketingOptOut: boolean; marketingOptOutAt: string | null; marketingOptOutReason: string | null;
@@ -26,19 +27,26 @@ export function MarketingOptOutBadge({ contactId, canWrite = true }: { contactId
 
   if (!state) return null;
 
-  const toggle = async () => {
-    const next = !state.marketingOptOut;
-    if (next && !window.confirm("Descadastrar este cliente? Ele deixa de receber campanhas e envios em massa.")) return;
+  const deceased = state.marketingOptOut && isDeceasedReason(state.marketingOptOutReason);
+
+  const toggle = async (markDeceased = false) => {
+    const next = markDeceased || !state.marketingOptOut;
+    const question = markDeceased
+      ? "Marcar este cliente como falecido? Ele deixa de receber aniversário, campanhas, automações e cobranças, e não é reativado por mensagem no mesmo número."
+      : deceased
+        ? "Este cliente está marcado como falecido. Remover a marcação e voltar a enviar campanhas?"
+        : next ? "Descadastrar este cliente? Ele deixa de receber campanhas e envios em massa." : null;
+    if (question && !window.confirm(question)) return;
     setSaving(true);
     try {
       const response = await fetch(`/api/contacts/${encodeURIComponent(contactId)}/marketing`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ optOut: next }),
+        body: JSON.stringify({ optOut: next, deceased: markDeceased }),
       });
       if (!response.ok) throw new Error();
       setState((await response.json()) as State);
-      toast.success(next ? "Cliente descadastrado." : "Cliente volta a receber campanhas.");
+      toast.success(markDeceased ? "Cliente marcado como falecido. Nenhum envio automático será feito." : next ? "Cliente descadastrado." : "Cliente volta a receber campanhas.");
     } catch {
       toast.error("Não foi possível alterar o opt-out.");
     } finally {
@@ -49,7 +57,12 @@ export function MarketingOptOutBadge({ contactId, canWrite = true }: { contactId
   const since = state.marketingOptOutAt ? new Date(state.marketingOptOutAt).toLocaleDateString("pt-BR") : null;
   return (
     <div className="flex flex-wrap items-center gap-2 text-[11px]">
-      {state.marketingOptOut ? (
+      {deceased ? (
+        <span title={[since && `Desde ${since}`, state.marketingOptOutReason].filter(Boolean).join(" · ")} className="inline-flex items-center gap-1 rounded-full bg-slate-200 px-2 py-0.5 font-semibold text-slate-700 dark:bg-slate-700 dark:text-slate-200">
+          <Flower2 className="h-3 w-3" aria-hidden="true" />
+          Falecido
+        </span>
+      ) : state.marketingOptOut ? (
         <span title={[since && `Desde ${since}`, state.marketingOptOutReason].filter(Boolean).join(" · ")} className="inline-flex items-center gap-1 rounded-full bg-[#F7915E]/15 px-2 py-0.5 font-semibold text-[#c25a26] dark:text-[#F7915E]">
           <BellOff className="h-3 w-3" aria-hidden="true" />
           Descadastrado
@@ -71,7 +84,12 @@ export function MarketingOptOutBadge({ contactId, canWrite = true }: { contactId
       )}
       {canWrite && (
         <button type="button" onClick={() => void toggle()} disabled={saving} className="cursor-pointer rounded-md px-1.5 py-0.5 font-medium text-[#002187] underline-offset-2 hover:underline disabled:cursor-not-allowed disabled:opacity-50 dark:text-[#C4D600]">
-          {state.marketingOptOut ? "Reativar campanhas" : "Descadastrar"}
+          {deceased ? "Remover marcação" : state.marketingOptOut ? "Reativar campanhas" : "Descadastrar"}
+        </button>
+      )}
+      {canWrite && !deceased && (
+        <button type="button" onClick={() => void toggle(true)} disabled={saving} className="cursor-pointer rounded-md px-1.5 py-0.5 font-medium text-slate-500 underline-offset-2 hover:underline disabled:cursor-not-allowed disabled:opacity-50 dark:text-slate-400">
+          Marcar como falecido
         </button>
       )}
     </div>
