@@ -1,13 +1,14 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
 import dynamic from "next/dynamic";
-import { AlertTriangle, CheckCircle2, ChevronDown, ChevronUp, CornerDownRight, Hand, List, ListTree, MessageCircleQuestion, MessagesSquare, Plus, Save, Star, Timer, Trash2, Workflow, X } from "lucide-react";
+import { AlertTriangle, CheckCircle2, ChevronDown, ChevronUp, Clock, CornerDownRight, Hand, List, ListTree, MessageCircleQuestion, MessagesSquare, Plus, Save, Star, Timer, Trash2, Workflow, X } from "lucide-react";
 import { LoadingSpinner } from "@/components/LoadingSpinner";
 import { useToast } from "@/components/ToastProvider";
 import { ChoiceCards, DurationField, MessageField, SettingCard, Switch, SwitchRow, fieldClass, labelClass } from "@/components/chat/MenuFormParts";
 import { CUSTOMER_VARIABLES, MenuOptionFields, menuActionSummary, type MenuPeople } from "@/components/chat/MenuOptionFields";
 import { MenuSimulator } from "@/components/chat/MenuSimulator";
 import { ClosingSimulator } from "@/components/chat/ClosingSimulator";
+import { ResumeTemplatesSettings } from "@/components/chat/ResumeTemplatesSettings";
 import { NPS_BANDS, NPS_BAND_BADGE } from "@/lib/nps-scale";
 import { DEFAULT_CHAT_SETTINGS, npsCommentPrompt, addToTree, moveInTree, newMenuOption, removeFromTree, silenceDurationText, updateTree, type ChatMenuSettings, type MenuOption } from "@/lib/chat/settings";
 
@@ -17,7 +18,7 @@ const MenuFlowCanvas = dynamic(() => import("@/components/chat/MenuFlowCanvas").
 });
 
 type Queues = MenuPeople;
-type Section = "menu" | "silence" | "closing";
+type Section = "menu" | "silence" | "closing" | "window";
 type MenuView = "list" | "canvas";
 
 const field = fieldClass;
@@ -192,6 +193,7 @@ export function MenuSettingsPanel({ queues, agents }: { queues: Queues; agents: 
     { id: "menu", label: "Menu do WhatsApp", status: `${settings.enabled ? "Ligado" : "Desligado"} · ${settings.options.length} ${settings.options.length === 1 ? "opção" : "opções"}`, icon: ListTree },
     { id: "silence", label: "Silêncio do cliente", status: settings.silenceEnabled ? `${silenceDurationText(settings.silenceAskMinutes)} + ${silenceDurationText(settings.silenceCloseMinutes)}` : "Desligado", icon: Timer },
     { id: "closing", label: "Encerramento e fila", status: `${settings.farewellText.trim() ? "Despedida ativa" : "Sem despedida"} · ${settings.npsEnabled ? "com pesquisa" : "sem pesquisa"}`, icon: CheckCircle2 },
+    { id: "window", label: "Janela de 24h", status: settings.resumeTemplates.length ? `${settings.resumeTemplates.length} ${settings.resumeTemplates.length === 1 ? "modelo de retomada" : "modelos de retomada"}` : "Modelos de retomada automáticos", icon: Clock },
   ];
 
   const issuesBanner = issues.length > 0 && (
@@ -319,6 +321,8 @@ export function MenuSettingsPanel({ queues, agents }: { queues: Queues; agents: 
               </section>
             </>
           )}
+
+          {section === "window" && <ResumeTemplatesSettings value={settings.resumeTemplates} onChange={(value) => set("resumeTemplates", value)} />}
 
           {section === "silence" && (
             <SettingCard

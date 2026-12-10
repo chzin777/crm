@@ -291,7 +291,7 @@ export function Composer({ conversation, agentName, canWrite, replyTo, onCancelR
   return (
     <div className={footer}>
       {error && <p role="alert" className="mb-2 rounded-lg bg-red-50 px-3 py-2 text-xs font-medium text-red-700 dark:bg-red-500/15 dark:text-red-300">{error}</p>}
-      {(blocked || windowClosed) && <div className="mb-2">{modeSwitch}</div>}
+      {(blocked || windowClosed) && <div className={`mb-2 ${windowClosed ? "mx-auto w-full max-w-3xl" : ""}`}>{modeSwitch}</div>}
       {replyTo && !internal && (
         <div className="mb-2 flex items-start gap-2 rounded-lg border-l-4 border-[#002187] bg-slate-100 px-3 py-2 dark:border-[#C4D600] dark:bg-slate-800">
           <p className="min-w-0 flex-1 truncate text-xs text-slate-600 dark:text-slate-300">{replyTo.text || "Anexo"}</p>

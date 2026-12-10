@@ -42,6 +42,8 @@ export type ChatMenuSettings = {
   npsThanksText: string;
   /** Convite ao comentário opcional, enviado depois de qualquer nota; vazio, a nota recebe direto o agradecimento. */
   npsCommentText: string;
+  /** Modelos aprovados oferecidos no /chat para retomar a conversa com a janela de 24h encerrada ("nome" ou "nome|idioma"). Vazio = escolha automática. */
+  resumeTemplates: string[];
   options: MenuOption[];
   canvas: MenuCanvas;
 };
@@ -71,6 +73,7 @@ export const DEFAULT_CHAT_SETTINGS: ChatMenuSettings = {
   npsPromptText: "Olá, {{nome}}! 😊 Passando rapidinho para saber como foi sua experiência com a nossa equipe hoje na Óticas Brasil. Sua opinião ajuda muito a gente a melhorar cada vez mais! Toque no botão abaixo e escolha uma nota de 0 a 10:",
   npsThanksText: "Agradecemos pela sua avaliação! Ela é muito importante para nós.",
   npsCommentText: "Muito obrigado pela sua nota! 💚 Se quiser, conta pra gente em poucas palavras o que motivou sua avaliação. É opcional, mas ajuda demais a Óticas Brasil a melhorar.",
+  resumeTemplates: [],
   options: [],
   canvas: { positions: {}, drafts: [] },
 };
@@ -250,6 +253,7 @@ export function mergeChatSettings(stored: unknown): ChatMenuSettings {
     silenceAskMinutes: silenceMinutes(value.silenceAskMinutes),
     silenceCloseMinutes: silenceMinutes(value.silenceCloseMinutes),
     silenceAskText: !value.silenceAskText || LEGACY_SILENCE_ASK_TEXTS.includes(value.silenceAskText) ? SILENCE_ASK_TEXT : value.silenceAskText,
+    resumeTemplates: Array.isArray(value.resumeTemplates) ? value.resumeTemplates.filter((item): item is string => typeof item === "string") : [],
     options: (value.options ?? []).map(withOptionDefaults),
     canvas: {
       positions: value.canvas?.positions ?? {},
