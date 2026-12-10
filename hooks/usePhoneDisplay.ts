@@ -5,7 +5,7 @@ import { formatPhone, maskPhone } from "@/lib/chat/phone";
 
 /**
  * Telefone do cliente conforme a permissão "Ver número completo do cliente" (contatos.verTelefone):
- * com ela, o número formatado; sem ela (ou enquanto carrega), só os 4 primeiros dígitos.
+ * com ela, o número formatado; sem ela (ou enquanto carrega), só os 4 últimos dígitos.
  */
 export function usePhoneDisplay() {
   const { can, isLoading } = usePermissions();

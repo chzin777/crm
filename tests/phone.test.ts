@@ -2,10 +2,10 @@ import { describe, expect, it } from "vitest";
 import { formatPhone, maskPhone, phoneVariants } from "@/lib/chat/phone";
 
 describe("telefone oculto (sem permissão de ver o número completo)", () => {
-  it("mostra só os 4 primeiros dígitos, sem DDI e sem formatação", () => {
-    expect(maskPhone("5562999998888")).toBe("6299****");
-    expect(maskPhone("+55 (62) 99999-8888")).toBe("6299****");
-    expect(maskPhone("(66) 9619-3228")).toBe("6696****");
+  it("mostra só os 4 últimos dígitos", () => {
+    expect(maskPhone("5562999998888")).toBe("****-8888");
+    expect(maskPhone("+55 (62) 99999-8888")).toBe("****-8888");
+    expect(maskPhone("(66) 9619-3228")).toBe("****-3228");
     expect(maskPhone("")).toBe("");
     expect(maskPhone(null)).toBe("");
   });

@@ -63,7 +63,7 @@ export const ACTION_PERMISSIONS = [
   { key: "indicacoes.regras", module: "indicacoes", label: "Gerenciar regras de indicação", description: "Criar, editar e desligar campanhas/regras e prêmios da Indicação Premiada" },
   { key: "indicacoes.resgates", module: "indicacoes", label: "Dar baixa em prêmios de indicação", description: "Registrar a entrega/uso do prêmio, liberar ou cancelar indicações" },
   { key: "presenca.configurar", module: "configuracoes", label: "Configurar presença", description: "Tempo de inatividade até ficar Offline" },
-  { key: "contatos.verTelefone", module: "contatos", label: "Ver número completo do cliente", description: "Sem ela o telefone do cliente aparece só com os 4 primeiros dígitos (ex.: 6299****) no atendimento, contatos e demais telas" },
+  { key: "contatos.verTelefone", module: "contatos", label: "Ver número completo do cliente", description: "Sem ela o telefone do cliente aparece só com os 4 últimos dígitos (ex.: ****-8989) no atendimento, contatos e demais telas" },
   { key: "usuarios.vmset", module: "usuarios", label: "Vínculos do VMSet", description: "Lojas e CPF (vendedor VMSet) vinculados ao usuário" },
   { key: "financeiro.regua", module: "financeiro", label: "Configurar régua de cobrança", description: "Modelos, atraso mínimo e intervalo da 1ª e 2ª chamada" },
   { key: "financeiro.disparar", module: "financeiro", label: "Disparar cobrança", description: "Criar, pausar e cancelar campanhas de cobrança no WhatsApp" },

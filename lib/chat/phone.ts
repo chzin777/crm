@@ -19,14 +19,13 @@ export function formatPhone(phone: string) {
 }
 
 /**
- * Telefone oculto (sem a permissão "Ver número completo do cliente"): só os 4 primeiros dígitos, sem o DDI 55.
- * "+55 (62) 99999-9999" → "6299****".
+ * Telefone oculto (sem a permissão "Ver número completo do cliente"): só os 4 últimos dígitos.
+ * "+55 (62) 99999-8989" → "****-8989".
  */
 export function maskPhone(phone: string | null | undefined) {
   const digits = (phone ?? "").replace(/\D/g, "");
   if (!digits) return "";
-  const local = digits.startsWith("55") && (digits.length === 12 || digits.length === 13) ? digits.slice(2) : digits;
-  return `${local.slice(0, 4)}****`;
+  return `****-${digits.slice(-4)}`;
 }
 
 /**
