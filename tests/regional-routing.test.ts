@@ -6,9 +6,9 @@ import { NODE_DEF, outputHandles, sanitizeGraph, validateGraph, type FlowGraph, 
 const rule = { ...TOCANTINS_RULE, adIds: ["120210000001"] };
 
 describe("regional routing rules (Tocantins as parameters)", () => {
-  it("recurring customer wins over every other signal", () => {
+  it("recurring customer wins over every signal except the region DDD", () => {
     expect(decideRegion({ lastPurchaseStoreState: "TO", lastPurchaseStoreName: "LJ 301", phone: "5562999990000" }, rule)).toMatchObject({ region: "in", source: "recorrente" });
-    expect(decideRegion({ lastPurchaseStoreState: "GO", contactState: "TO", phone: "5563999990000" }, rule)).toMatchObject({ region: "out", source: "recorrente" });
+    expect(decideRegion({ lastPurchaseStoreState: "GO", contactState: "TO", phone: "5562999990000" }, rule)).toMatchObject({ region: "out", source: "recorrente" });
     expect(decideRegion({ contactStoreState: "TO" }, rule)).toMatchObject({ region: "in", source: "recorrente" });
   });
 
@@ -25,10 +25,15 @@ describe("regional routing rules (Tocantins as parameters)", () => {
     expect(decideRegion({ contactState: "to" }, rule)).toMatchObject({ region: "in", source: "cadastro" });
     expect(decideRegion({ contactCity: "ARAGUAINA" }, rule)).toMatchObject({ region: "in", source: "cadastro" });
     expect(decideRegion({ contactCep: "77015-000" }, rule)).toMatchObject({ region: "in", source: "cadastro" });
-    expect(decideRegion({ contactState: "GO", phone: "5563999990000" }, rule)).toMatchObject({ region: "out", source: "cadastro" });
+    expect(decideRegion({ contactState: "GO", phone: "5562999990000" }, rule)).toMatchObject({ region: "out", source: "cadastro" });
   });
 
-  it("DDD is the last tie-breaker and each signal can be turned off", () => {
+  it("region DDD wins over purchases and registration in another state", () => {
+    expect(decideRegion({ contactState: "GO", phone: "5563999990000" }, rule)).toMatchObject({ region: "in", source: "ddd" });
+    expect(decideRegion({ lastPurchaseStoreState: "GO", phone: "5563981234567" }, rule)).toMatchObject({ region: "in", source: "ddd" });
+  });
+
+  it("DDD signal and each other signal can be turned off", () => {
     expect(decideRegion({ phone: "5563981234567" }, rule)).toMatchObject({ region: "in", source: "ddd" });
     expect(decideRegion({ phone: "5562981234567" }, rule)).toMatchObject({ region: null });
     expect(decideRegion({ phone: "5563981234567" }, { ...rule, useDdd: false }).region).toBeNull();
@@ -207,7 +212,8 @@ describe("regional routing fully parameterized (any state, any team)", () => {
     expect(decideRegion({ conversationTags: ["to -"] }, multi)).toMatchObject({ region: "in", source: "campanha" });
     expect(decideRegion({ contactState: "MA" }, multi)).toMatchObject({ region: "in", source: "cadastro" });
     expect(decideRegion({ contactCep: "65010-000" }, multi)).toMatchObject({ region: "in", source: "cadastro" });
-    expect(decideRegion({ contactState: "GO", phone: "5563999990000" }, multi)).toMatchObject({ region: "out" });
+    expect(decideRegion({ contactState: "GO", phone: "5562999990000" }, multi)).toMatchObject({ region: "out" });
+    expect(decideRegion({ contactState: "GO", phone: "5563999990000" }, multi)).toMatchObject({ region: "in", source: "ddd" });
   });
 
   it("uses the configured fallback queue when the region queue cannot attend", () => {

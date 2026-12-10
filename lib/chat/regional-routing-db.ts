@@ -8,7 +8,7 @@ import { phoneVariants } from "@/lib/chat/phone";
 import { campaignNames } from "@/lib/chat/campaign-origin";
 import {
   REGIONAL_ROUTING_KEY, TOCANTINS_QUEUE_ID, TOCANTINS_QUEUE_NAME, TOCANTINS_RULE,
-  decideRegion, keepsRegionalQueue, nonRegionalQueue, readRegionRule, regionalTarget,
+  dddOf, decideRegion, keepsRegionalQueue, nonRegionalQueue, readRegionRule, regionalTarget,
   type AdReferral, type RegionDecision, type RegionRule,
 } from "@/lib/chat/regional-routing";
 
@@ -187,7 +187,9 @@ export async function regionalHandoffQueue(conversation: Pick<ChatConversation, 
     return (await detectRegion(conversation.contactId, conversation.phone, { tags: conversation.tags, campaignId: conversation.campaignId ?? null }, rule).catch(() => null))?.region ?? null;
   };
   for (const rule of rules) {
-    if (!rule.handoffOverride || target.id === rule.queueId || !keepsRegionalQueue(target, rule.keepQueues)) continue;
+    // DDD da região vai para a fila da região em qualquer assunto (Financeiro, Pós-venda...); só a transferência manual da equipe é respeitada.
+    const byDdd = rule.useDdd && rule.ddds.includes(dddOf(conversation.phone) ?? "") && target.source !== "staff";
+    if (!rule.handoffOverride || target.id === rule.queueId || (!byDdd && !keepsRegionalQueue(target, rule.keepQueues))) continue;
     if ((await regionOf(rule)) !== "in") continue;
     const availability = await queueAvailability(rule.queueId);
     const choice = regionalTarget({ rule, queueActive: availability.active, members: availability.members, online: availability.online, fallbackQueueId: target.id });

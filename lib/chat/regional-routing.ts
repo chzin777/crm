@@ -235,6 +235,9 @@ export function decideRegion(signals: RegionSignals, rule: RegionRule): RegionDe
   // 0. Canal: número de WhatsApp da região.
   const channel = digitsOnly(signals.channelId ?? "");
   if (channel && rule.channelIds.includes(channel)) return { region: "in", source: "canal", reason: `Mensagem pelo número de WhatsApp da região (${channel})` };
+  // 1. DDD da região manda: todo telefone com o DDD vai para a região, mesmo com compra ou cadastro em outra UF.
+  const ddd = rule.useDdd ? dddOf(signals.phone) : null;
+  if (ddd && rule.ddds.includes(ddd)) return { region: "in", source: "ddd", reason: `Telefone com DDD ${ddd}` };
   // 1. Cliente recorrente: a loja onde comprou por último manda.
   if (rule.useRecurring) {
     for (const [state, label] of [[signals.lastPurchaseStoreState, `última compra na ${signals.lastPurchaseStoreName ?? "loja da região"}`], [signals.contactStoreState, "loja do cadastro na região"]] as const) {
@@ -282,9 +285,6 @@ export function decideRegion(signals: RegionSignals, rule: RegionRule): RegionDe
     const word = mentions(signals.triageText, [rule.name, ...rule.cities].filter(Boolean));
     if (word) return { region: "in", source: "triagem", reason: `Cliente informou ser de ${word}` };
   }
-  // 4. DDD: desempate final (só confirma a região).
-  const ddd = rule.useDdd ? dddOf(signals.phone) : null;
-  if (ddd && rule.ddds.includes(ddd)) return { region: "in", source: "ddd", reason: `Telefone com DDD ${ddd}` };
   return { region: null, source: null, reason: "Sem sinal de região" };
 }
 
