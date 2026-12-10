@@ -239,10 +239,35 @@ export function normalizePhone(phone: string): string {
 }
 
 /**
+ * Número da empresa que responde ao cliente: o mesmo pelo qual ele escreveu por último (a janela de 24h da
+ * Meta é por número). Sem registro, ou se a consulta falhar, sai pelo número principal.
+ */
+async function senderFor(phone: string) {
+  const { phoneNumberId } = getConfig();
+  try {
+    const { channelForPhone } = await import("@/lib/chat/channel");
+    return (await channelForPhone(phone)) ?? phoneNumberId;
+  } catch {
+    return phoneNumberId;
+  }
+}
+
+/** Número da empresa que recebeu a mensagem (confirmação de leitura e "digitando..."). */
+async function receiverOf(messageId: string) {
+  const { phoneNumberId } = getConfig();
+  try {
+    const { channelForMessage } = await import("@/lib/chat/channel");
+    return (await channelForMessage(messageId)) ?? phoneNumberId;
+  } catch {
+    return phoneNumberId;
+  }
+}
+
+/**
  * Send a text message via Meta WhatsApp Cloud API.
  */
 export async function sendText(phone: string, text: string, replyToId?: string) {
-  const { phoneNumberId } = getConfig();
+  const phoneNumberId = await senderFor(phone);
   const to = normalizePhone(phone);
 
   return graph<{ messages: { id: string }[] }>(`/${phoneNumberId}/messages`, {
@@ -260,7 +285,7 @@ export async function sendText(phone: string, text: string, replyToId?: string) 
 
 /** Localização nativa (pin no mapa do WhatsApp). */
 export async function sendLocation(phone: string, location: { latitude: number; longitude: number; name: string; address: string }) {
-  const { phoneNumberId } = getConfig();
+  const phoneNumberId = await senderFor(phone);
   return graph<{ messages: { id: string }[] }>(`/${phoneNumberId}/messages`, {
     method: "POST",
     body: JSON.stringify({ messaging_product: "whatsapp", recipient_type: "individual", to: normalizePhone(phone), type: "location", location }),
@@ -269,7 +294,7 @@ export async function sendLocation(phone: string, location: { latitude: number; 
 
 /** Lista interativa: comporta mais opções que os botões, limitados a 3 pela Meta. */
 export async function sendList(phone: string, list: { header?: string; body: string; footer?: string; button: string; rows: { id: string; title: string; description?: string }[] }) {
-  const { phoneNumberId } = getConfig();
+  const phoneNumberId = await senderFor(phone);
 
   return graph<{ messages: { id: string }[] }>(`/${phoneNumberId}/messages`, {
     method: "POST",
@@ -291,7 +316,7 @@ export async function sendList(phone: string, list: { header?: string; body: str
 
 /** Vitrine como Lista Interativa nativa (limites da Meta aplicados em interactiveListPayload para não tomar HTTP 400). */
 export async function sendWhatsAppInteractiveList(phone: string, list: InteractiveShowcase) {
-  const { phoneNumberId } = getConfig();
+  const phoneNumberId = await senderFor(phone);
   return graph<{ messages: { id: string }[] }>(`/${phoneNumberId}/messages`, {
     method: "POST",
     body: JSON.stringify(interactiveListPayload(normalizePhone(phone), list)),
@@ -322,8 +347,11 @@ export async function downloadMedia(mediaId: string, maxBytes: number) {
  * Upload media to Meta's servers and return the media ID.
  * Required before sending media messages.
  */
-export async function uploadMedia(file: { mimetype: string; fileName: string; base64?: string; url?: string }): Promise<string> {
-  const { phoneNumberId, accessToken } = getConfig();
+export async function uploadMedia(file: { mimetype: string; fileName: string; base64?: string; url?: string }, senderId?: string): Promise<string> {
+  const config = getConfig();
+  const accessToken = config.accessToken;
+  // A mídia é enviada pelo mesmo número que vai mandar a mensagem.
+  const phoneNumberId = senderId ?? config.phoneNumberId;
 
   // If we have a URL, download it first to get a buffer
   let buffer: Buffer;
@@ -368,11 +396,11 @@ export async function sendMedia(
   caption?: string,
   options: { asDocument?: boolean; replyToId?: string } = {},
 ) {
-  const { phoneNumberId } = getConfig();
+  const phoneNumberId = await senderFor(phone);
   const to = normalizePhone(phone);
 
   // Upload media first
-  const mediaId = await uploadMedia(file);
+  const mediaId = await uploadMedia(file, phoneNumberId);
   if (file.mimetype.startsWith("audio/")) console.log(`[whatsapp/media] áudio enviado à Meta: mime=${file.mimetype} media_id=${mediaId}`);
 
   // Determine media type
@@ -417,8 +445,8 @@ export async function sendMedia(
 export async function sendTypingIndicator(messageId: string | null | undefined) {
   if (!messageId) return false;
   try {
-    const { phoneNumberId, accessToken } = getConfig();
-    return await sendWhatsAppTypingIndicator({ phoneNumberId, accessToken, messageId });
+    const { accessToken } = getConfig();
+    return await sendWhatsAppTypingIndicator({ phoneNumberId: await receiverOf(messageId), accessToken, messageId });
   } catch (error) {
     console.warn(`[meta] digitando... sem configuração: ${error instanceof Error ? error.message : error}`);
     return false;
@@ -427,7 +455,7 @@ export async function sendTypingIndicator(messageId: string | null | undefined) 
 
 /** Confirma a leitura da mensagem recebida (tiques azuis no celular do cliente). */
 export async function markMessageRead(messageId: string) {
-  const { phoneNumberId } = getConfig();
+  const phoneNumberId = await receiverOf(messageId);
   return graph<{ success: boolean }>(`/${phoneNumberId}/messages`, {
     method: "POST",
     body: JSON.stringify({ messaging_product: "whatsapp", status: "read", message_id: messageId }),

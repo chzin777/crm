@@ -293,7 +293,8 @@ export async function recordInbound(message: MetaInboundMessage, profileName: st
   // A Meta pode reenviar mensagem antiga depois de uma nova: as datas da conversa nunca voltam no tempo.
   await prisma.chatConversation.updateMany({
     where: { id: conversation.id, OR: [{ lastInboundAt: null }, { lastInboundAt: { lt: receivedAt } }] },
-    data: { lastInboundAt: receivedAt },
+    // A janela de 24h é por número da empresa: a resposta sai pelo mesmo número que o cliente escreveu.
+    data: { lastInboundAt: receivedAt, ...(channelId ? { channelId } : {}) },
   });
   await prisma.chatConversation.updateMany({
     where: { id: conversation.id, OR: [{ lastMessageAt: null }, { lastMessageAt: { lt: receivedAt } }] },

@@ -538,6 +538,8 @@ model ChatConversation {
   waitingSince           DateTime?
   lastMessageAt          DateTime?
   lastInboundAt          DateTime?
+  /// Número de WhatsApp da empresa (phone_number_id da Meta) que recebeu a última mensagem do cliente; as respostas saem por ele.
+  channelId              String?
   tags                   String[]                    @default([])
   menuState              Json?
   campaignId             String?
