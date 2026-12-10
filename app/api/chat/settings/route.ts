@@ -43,6 +43,7 @@ const settings = z.object({
   npsPromptText: z.string().max(1000).default(""),
   npsThanksText: z.string().max(1000).default(""),
   npsCommentText: z.string().max(1000).default(""),
+  npsCooldownDays: z.number().int().min(0).max(90).default(7),
   resumeTemplates: z.array(z.string().trim().min(1).max(600)).max(50).default([]),
   options: z.array(option).max(20),
   canvas: z

@@ -27,6 +27,7 @@ import { ChatTierBadge } from "@/components/TierBadge";
 import { ReferralBadge } from "@/components/chat/ReferralBadge";
 import type { TemplateChoice } from "@/components/chat/TemplatePicker";
 import { TransferDialog } from "@/components/chat/TransferDialog";
+import { CloseConversationDialog } from "@/components/chat/CloseConversationDialog";
 import { alertsEnabled, disableAlerts, enableAlerts } from "@/lib/chat/alerts";
 import { displayName, initials, relativeTime, waitingLabel } from "@/lib/chat/format";
 import { usePhoneDisplay } from "@/hooks/usePhoneDisplay";
@@ -80,6 +81,8 @@ function ChatWorkspace() {
   const [isAdmin, setIsAdmin] = useState(false);
   const phoneDisplay = usePhoneDisplay();
   const [deleteTarget, setDeleteTarget] = useState<{ id: string; name: string; campaign: string | null } | null>(null);
+  /** Finalizar atendimento: diálogo com a escolha de enviar ou não a pesquisa NPS. */
+  const [closeTarget, setCloseTarget] = useState<{ id: string; name: string } | null>(null);
   // Conversas excluídas aguardando o prazo do Desfazer: ocultas da lista mesmo se o recarregamento as trouxer.
   const [hiddenIds, setHiddenIds] = useState<Set<string>>(() => new Set());
   const pendingDeletes = useRef(new Map<string, DeleteReason>());
@@ -612,7 +615,7 @@ function ChatWorkspace() {
       { label: "Devolver para a IA", icon: <Bot className="h-4 w-4" />, onSelect: () => run("/ai-resume", "Conversa devolvida para a IA"), hidden: !canWrite || !!conversation.closedAt || (!conversation.assignee && conversation.status !== "in_progress" && conversation.status !== "waiting") },
       { label: "Transferir conversa", icon: <ArrowRightLeft className="h-4 w-4" />, onSelect: () => setShowTransfer(true), hidden: !capabilities["chat.transfer"] || !!conversation.closedAt },
       { label: "Marcar como não lida", icon: <Mail className="h-4 w-4" />, onSelect: () => run("/read", "Marcada como não lida", { body: JSON.stringify({ unread: true }) }), hidden: !!conversation.closedAt },
-      { label: "Finalizar atendimento", icon: <CheckCircle2 className="h-4 w-4" />, onSelect: () => run("/close", "Atendimento finalizado"), hidden: !capabilities["chat.close"] || !!conversation.closedAt },
+      { label: "Finalizar atendimento", icon: <CheckCircle2 className="h-4 w-4" />, onSelect: () => setCloseTarget({ id: conversation.id, name: displayName(phoneDisplay.name(conversation.name)) }), hidden: !capabilities["chat.close"] || !!conversation.closedAt },
       { label: "Reabrir atendimento", icon: <RotateCcw className="h-4 w-4" />, onSelect: () => run("/reopen", "Atendimento reaberto"), hidden: !capabilities["chat.reopen"] || !canWrite || !conversation.closedAt },
       {
         label: conversation.blocked ? "Desbloquear contato" : "Bloquear contato",
@@ -750,7 +753,7 @@ function ChatWorkspace() {
                     <button
                       type="button"
                       data-desktop-only
-                      onClick={() => void conversationAction("/close", undefined, open.id, "Atendimento finalizado")}
+                      onClick={() => setCloseTarget({ id: open.id, name: displayName(phoneDisplay.name(open.name)) })}
                       title="Finalizar atendimento"
                       aria-label="Finalizar atendimento"
                       className="grid h-9 w-9 cursor-pointer place-items-center rounded-lg text-slate-500 transition-colors hover:bg-emerald-50 hover:text-emerald-600 dark:text-slate-400 dark:hover:bg-emerald-500/10 dark:hover:text-emerald-300"
@@ -894,6 +897,19 @@ function ChatWorkspace() {
 
         {showTransfer && open && (
           <TransferDialog conversationId={open.id} currentQueueId={open.queue?.id ?? null} onClose={() => setShowTransfer(false)} onDone={() => { setShowTransfer(false); refreshOpen(); }} />
+        )}
+
+        {closeTarget && (
+          <CloseConversationDialog
+            key={closeTarget.id}
+            conversationId={closeTarget.id}
+            name={closeTarget.name}
+            onClose={() => setCloseTarget(null)}
+            onConfirm={async (sendNps) => {
+              await conversationAction("/close", { body: JSON.stringify({ sendNps }) }, closeTarget.id, sendNps ? "Atendimento finalizado" : "Atendimento finalizado sem NPS");
+              setCloseTarget(null);
+            }}
+          />
         )}
 
         {deleteTarget && (

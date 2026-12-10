@@ -93,7 +93,7 @@ export async function assignFromMenu(conversation: ChatConversation, userId: str
 }
 
 /** Grava o encerramento antes da despedida: falha no envio não deixa a conversa aberta. */
-export async function closeConversation(conversation: ChatConversation, actor: ChatActor | null, systemText: string, farewell?: string, expectedLastMessageAt?: Date | null) {
+export async function closeConversation(conversation: ChatConversation, actor: ChatActor | null, systemText: string, farewell?: string, expectedLastMessageAt?: Date | null, auditAfter?: Record<string, unknown>) {
   const updated = await prisma.chatConversation.updateMany({
     where: {
       id: conversation.id,
@@ -106,7 +106,7 @@ export async function closeConversation(conversation: ChatConversation, actor: C
   if (updated.count === 0) throw new ChatRuleError("Esta conversa já está encerrada.", 409);
 
   await addSystemMessage(conversation.id, systemText);
-  await addAudit({ userId: actor?.id ?? null, action: "conversation.close", targetId: conversation.id, before: { status: conversation.status } });
+  await addAudit({ userId: actor?.id ?? null, action: "conversation.close", targetId: conversation.id, before: { status: conversation.status }, ...(auditAfter ? { after: auditAfter } : {}) });
   const text = farewell ?? (await readChatSettings()).farewellText;
   if (text.trim() && isWindowOpen(conversation.lastInboundAt)) {
     const contact = await prisma.contact.findUnique({ where: { id: conversation.contactId }, select: { name: true } });

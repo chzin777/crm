@@ -394,6 +394,10 @@ export function MenuSettingsPanel({ queues, agents }: { queues: Queues; agents: 
                     <MessageField id="menu-nps-comment" label="Convite ao comentário (qualquer nota)" rows={2} value={npsCommentPrompt(settings)} onChange={(value) => set("npsCommentText", value)} hint="Enviado depois de qualquer nota, inclusive 9 e 10. A resposta do cliente nos 10 minutos seguintes vira o comentário. Vazio: a nota recebe direto o agradecimento." />
                     <MessageField id="menu-nps-thanks" label="Agradecimento" rows={2} value={settings.npsThanksText} onChange={(value) => set("npsThanksText", value)} hint="Enviado depois do comentário (ou logo após a nota, sem convite ao comentário). Vazio: nada é enviado." />
                     <div>
+                      <DurationField label="Intervalo mínimo entre pesquisas" value={settings.npsCooldownDays} onChange={(value) => set("npsCooldownDays", value)} unit="dias" min={0} max={90} step={1} presets={[3, 7, 15, 30].map((value) => ({ value, label: `${value} dias` }))} />
+                      <p className="mt-1 text-[10px] text-slate-400">Ao finalizar, se o cliente recebeu ou respondeu a pesquisa (ou teve outro atendimento encerrado) dentro desse período, o /chat já deixa marcado “Encerrar sem NPS”. O atendente sempre pode trocar. 0: sem sugestão.</p>
+                    </div>
+                    <div>
                       <p className={labelClass}>Escala de notas (0 a 10)</p>
                       <ul className="flex flex-wrap gap-1.5" aria-label="Escala de notas">
                         {(Object.keys(NPS_BANDS) as (keyof typeof NPS_BANDS)[]).map((band) => (

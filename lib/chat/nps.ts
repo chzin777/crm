@@ -107,6 +107,60 @@ export async function sendSatisfactionSurvey(conversation: ChatConversation, att
   }
 }
 
+const DAY_MS = 24 * 60 * 60_000;
+
+export type CloseNpsContext = {
+  /** A pesquisa sai neste encerramento se o atendente quiser (NPS ligado e janela de 24h aberta). */
+  canSend: boolean;
+  /** Por que não pode sair, quando canSend é falso. */
+  blockedReason: "disabled" | "window" | null;
+  cooldownDays: number;
+  /** Última pesquisa de atendimento enviada ao número dentro do período (respondida ou não). */
+  lastSurveyAt: string | null;
+  lastAnsweredAt: string | null;
+  lastScore: number | null;
+  /** Último atendimento encerrado do contato dentro do período (outro que não este). */
+  lastClosedAt: string | null;
+  /** Pré-seleção "Encerrar sem NPS": houve pesquisa ou encerramento dentro do período. */
+  recommendSkip: boolean;
+};
+
+/** O que o diálogo de encerramento precisa para sugerir (ou não) encerrar sem pesquisa. */
+export async function closeNpsContext(conversation: Pick<ChatConversation, "id" | "contactId" | "phone" | "lastInboundAt">): Promise<CloseNpsContext> {
+  const settings = await readChatSettings();
+  const cooldownDays = settings.npsCooldownDays;
+  const blockedReason = !settings.npsEnabled ? "disabled" : !isWindowOpen(conversation.lastInboundAt) ? "window" : null;
+  if (cooldownDays <= 0) return { canSend: !blockedReason, blockedReason, cooldownDays, lastSurveyAt: null, lastAnsweredAt: null, lastScore: null, lastClosedAt: null, recommendSkip: false };
+  const since = new Date(Date.now() - cooldownDays * DAY_MS);
+  const [survey, answered, closed] = await Promise.all([
+    prisma.npsFeedback.findFirst({
+      where: { surveyType: "ATENDIMENTO", createdAt: { gte: since }, OR: [{ contactId: conversation.contactId }, { phone: { in: phoneVariants(conversation.phone) } }] },
+      orderBy: { createdAt: "desc" },
+      select: { createdAt: true },
+    }),
+    prisma.npsFeedback.findFirst({
+      where: { surveyType: "ATENDIMENTO", answeredAt: { gte: since }, OR: [{ contactId: conversation.contactId }, { phone: { in: phoneVariants(conversation.phone) } }] },
+      orderBy: { answeredAt: "desc" },
+      select: { answeredAt: true, score: true },
+    }),
+    prisma.chatConversation.findFirst({
+      where: { contactId: conversation.contactId, id: { not: conversation.id }, closedAt: { gte: since } },
+      orderBy: { closedAt: "desc" },
+      select: { closedAt: true },
+    }),
+  ]);
+  return {
+    canSend: !blockedReason,
+    blockedReason,
+    cooldownDays,
+    lastSurveyAt: survey?.createdAt.toISOString() ?? null,
+    lastAnsweredAt: answered?.answeredAt?.toISOString() ?? null,
+    lastScore: answered?.score ?? null,
+    lastClosedAt: closed?.closedAt?.toISOString() ?? null,
+    recommendSkip: !!(survey || answered || closed),
+  };
+}
+
 /** Reenvio da pesquisa que caiu por falta de conexão (lista volta como lista; a antiga de 1 a 5, como lista antiga; a de texto, como texto). */
 export async function resendSurvey(message: { id: string; text: string }, conversation: ChatConversation) {
   const scale = scaleOf(message.text);
