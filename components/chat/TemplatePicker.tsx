@@ -103,11 +103,13 @@ export function TemplatePicker({ onSend, requireNotice = true, customerName, age
             <div className="min-w-0 flex-1">
               <p className="break-words text-sm font-semibold text-[#051647] dark:text-white">Janela de 24h do WhatsApp encerrada</p>
               <p className="break-words text-xs leading-relaxed text-slate-600 dark:text-slate-300">
-                Não é erro do sistema. O cliente não responde há mais de 24h, e por isso o WhatsApp só deixa enviar um modelo aprovado. <span className="font-semibold text-[#051647] dark:text-white">Envie um modelo de retomada abaixo</span> e, quando o cliente responder, a digitação livre volta sozinha.
+                {/* Celular e telas baixas (14" 720px): texto curto para não apertar o histórico. */}
+                <span className="max-sm:hidden [@media(max-height:780px)]:hidden">Não é erro do sistema. O cliente não responde há mais de 24h, e por isso o WhatsApp só deixa enviar um modelo aprovado. <span className="font-semibold text-[#051647] dark:text-white">Envie um modelo de retomada abaixo</span> e, quando o cliente responder, a digitação livre volta sozinha.</span>
+                <span className="hidden max-sm:inline [@media(max-height:780px)]:inline">Não é erro: o cliente está há mais de 24h sem responder. <span className="font-semibold text-[#051647] dark:text-white">Envie um modelo de retomada</span> e a digitação volta quando ele responder.</span>{" "}
+                <button type="button" onClick={() => setExplain((value) => !value)} aria-expanded={explain} className="inline-flex cursor-pointer items-center gap-0.5 whitespace-nowrap text-[11px] font-semibold text-[#002187] hover:underline dark:text-[#C4D600]">
+                  {explain ? "Ocultar detalhes" : "Por que?"}<ChevronDown className={`h-3.5 w-3.5 transition-transform ${explain ? "rotate-180" : ""}`} />
+                </button>
               </p>
-              <button type="button" onClick={() => setExplain((value) => !value)} aria-expanded={explain} className="mt-1 inline-flex cursor-pointer items-center gap-1 text-[11px] font-semibold text-[#002187] hover:underline dark:text-[#C4D600]">
-                {explain ? "Ocultar detalhes" : "Por que isso acontece?"}<ChevronDown className={`h-3.5 w-3.5 transition-transform ${explain ? "rotate-180" : ""}`} />
-              </button>
               {explain && (
                 <ul className="mt-1.5 space-y-1 text-[11px] leading-relaxed text-slate-600 dark:text-slate-300">
                   <li className="flex min-w-0 gap-1.5"><ShieldCheck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#002187] dark:text-[#C4D600]" /><span className="min-w-0 break-words">É uma regra oficial do WhatsApp (Meta) para empresas: 24 horas depois da última mensagem do cliente, mensagens livres ficam bloqueadas.</span></li>
