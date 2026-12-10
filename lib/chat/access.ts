@@ -53,7 +53,10 @@ export async function requireChatActor(capability?: ChatCapability, modules: Mod
 export function scopeWhere(actor: ChatActor): Prisma.ChatConversationWhereInput {
   const rule = chatScopeRule({ isAdmin: actor.isAdmin, viewAll: actor.capabilities["chat.viewAll"], queueIds: actor.queueIds }, actor.regionalQueueIds);
   if (rule.mode === "all") return {};
-  if (rule.mode === "own") return { OR: [{ assigneeId: actor.id }, { queueId: { in: actor.queueIds } }] };
+  if (rule.mode === "own") {
+    // Vendedor (sem "Ver todas as conversas"): as dele e as da fila ainda sem atendente, nunca as de outro vendedor.
+    return { OR: [{ assigneeId: actor.id }, rule.team ? { queueId: { in: actor.queueIds } } : { queueId: { in: actor.queueIds }, assigneeId: null }] };
+  }
   // queueId nulo precisa entrar explícito: NOT IN com NULL no SQL descartaria a conversa.
   return { OR: [{ assigneeId: actor.id }, { queueId: null }, { queueId: { notIn: rule.blockedQueueIds } }] };
 }

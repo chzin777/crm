@@ -316,15 +316,17 @@ export function keepsRegionalQueue(target: { name: string | null; source?: strin
 }
 
 /**
- * Isolamento das filas regionais no /chat (visão e alertas). Admin vê tudo. Quem é da fila de uma região vê só as
- * próprias filas e as conversas atribuídas a ele, mesmo com "Ver todas as conversas". Os demais com
+ * Isolamento no /chat (visão e alertas). Admin vê tudo. Sem "Ver todas as conversas" (vendedor), vê só as conversas
+ * atribuídas a ele e as das filas dele ainda sem atendente: nunca as de outro vendedor (team: false). Quem é da fila
+ * de uma região e tem "Ver todas as conversas" vê as próprias filas inteiras (team: true). Os demais com
  * "Ver todas as conversas" veem tudo, menos as filas regionais das quais não fazem parte.
  */
-export type ChatScopeRule = { mode: "all" } | { mode: "own" } | { mode: "except"; blockedQueueIds: string[] };
+export type ChatScopeRule = { mode: "all" } | { mode: "own"; team: boolean } | { mode: "except"; blockedQueueIds: string[] };
 
 export function chatScopeRule(actor: { isAdmin: boolean; viewAll: boolean; queueIds: string[] }, regionalQueueIds: string[]): ChatScopeRule {
   if (actor.isAdmin) return { mode: "all" };
-  if (!actor.viewAll || regionalQueueIds.some((id) => actor.queueIds.includes(id))) return { mode: "own" };
+  if (!actor.viewAll) return { mode: "own", team: false };
+  if (regionalQueueIds.some((id) => actor.queueIds.includes(id))) return { mode: "own", team: true };
   const blockedQueueIds = [...new Set(regionalQueueIds)].filter((id) => !actor.queueIds.includes(id));
   return blockedQueueIds.length ? { mode: "except", blockedQueueIds } : { mode: "all" };
 }
@@ -332,7 +334,7 @@ export function chatScopeRule(actor: { isAdmin: boolean; viewAll: boolean; queue
 /** A conversa (fila + atendente) está dentro da visão da regra. */
 export function scopeAllows(rule: ChatScopeRule, actor: { id: string; queueIds: string[] }, conversation: { queueId: string | null; assigneeId: string | null }) {
   if (rule.mode === "all" || conversation.assigneeId === actor.id) return true;
-  if (rule.mode === "own") return Boolean(conversation.queueId && actor.queueIds.includes(conversation.queueId));
+  if (rule.mode === "own") return Boolean(conversation.queueId && actor.queueIds.includes(conversation.queueId) && (rule.team || !conversation.assigneeId));
   return !conversation.queueId || !rule.blockedQueueIds.includes(conversation.queueId);
 }
 

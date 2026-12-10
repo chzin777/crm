@@ -191,6 +191,8 @@ type Props = {
   assigneeId: string;
   onAssignee: (value: string) => void;
   attendants: Attendant[];
+  /** Filtro de atendente: só para quem supervisiona (admin ou "Ver todas as conversas"). */
+  showAttendantFilter?: boolean;
   /** Filtros de Loja e Estado: só para visão global (admin); ausente = filtros escondidos. */
   regionFilter?: { stores: { code: string; name: string; state: string | null }[]; states: string[] } | null;
   storeCode?: string;
@@ -252,7 +254,7 @@ function FilterSelect({ label, value, placeholder, options, onChange }: FilterSe
   );
 }
 
-export function ConversationList({ items, counts, tab, onTab, search, onSearch, queueId, onQueue, priority, onPriority, queues, assigneeId, onAssignee, attendants, regionFilter, storeCode = "", onStore, uf = "", onUf, silentTriage, loading, searching = false, onRetry, error, selectedId, onSelect, onDelete, onContextMenu, onEndReached, hasMore = false, onSearchContacts, loadingMore = false, moreError = false, actions }: Props) {
+export function ConversationList({ items, counts, tab, onTab, search, onSearch, queueId, onQueue, priority, onPriority, queues, assigneeId, onAssignee, attendants, showAttendantFilter = true, regionFilter, storeCode = "", onStore, uf = "", onUf, silentTriage, loading, searching = false, onRetry, error, selectedId, onSelect, onDelete, onContextMenu, onEndReached, hasMore = false, onSearchContacts, loadingMore = false, moreError = false, actions }: Props) {
   const phoneDisplay = usePhoneDisplay();
   // Lista só troca para "Buscando..." se a busca demorar: resposta rápida não pisca carregamento.
   const [slowSearch, setSlowSearch] = useState(false);
@@ -269,7 +271,7 @@ export function ConversationList({ items, counts, tab, onTab, search, onSearch, 
   const [showFilters, setShowFilters] = useState(false);
   const hoverTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const showRegion = Boolean(regionFilter && onStore && onUf);
-  const activeFilters = (queueId ? 1 : 0) + (priority ? 1 : 0) + (assigneeId && tab !== "mine" ? 1 : 0) + (showRegion && storeCode ? 1 : 0) + (showRegion && uf ? 1 : 0);
+  const activeFilters = (queueId ? 1 : 0) + (priority ? 1 : 0) + (showAttendantFilter && assigneeId && tab !== "mine" ? 1 : 0) + (showRegion && storeCode ? 1 : 0) + (showRegion && uf ? 1 : 0);
   const storeOptions = useMemo(() => (regionFilter?.stores ?? []).map((store) => ({ value: store.code, label: store.name || `Loja ${store.code}`, hint: store.state ?? undefined })), [regionFilter]);
   const stateOptions = useMemo(() => (regionFilter?.states ?? []).map((state) => ({ value: state, label: state })), [regionFilter]);
   const moreActive = MORE_TABS.find((item) => item.id === tab);
@@ -353,7 +355,7 @@ export function ConversationList({ items, counts, tab, onTab, search, onSearch, 
             onClick={() => setShowFilters((value) => !value)}
             aria-expanded={showFilters}
             aria-controls="chat-filtros"
-            title={showRegion ? "Filtros: fila, prioridade, atendente, loja e estado" : "Filtros: fila, prioridade e atendente"}
+            title={`Filtros: fila, prioridade${showAttendantFilter ? ", atendente" : ""}${showRegion ? ", loja e estado" : ""}`}
             className={`relative inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 text-xs font-semibold transition-colors ${
               showFilters || activeFilters
                 ? "border-[#002187]/30 bg-[#002187]/5 text-[#002187] dark:border-[#C4D600]/40 dark:bg-[#C4D600]/10 dark:text-[#C4D600]"
@@ -394,7 +396,7 @@ export function ConversationList({ items, counts, tab, onTab, search, onSearch, 
                 onChange={onPriority}
               />
             </div>
-            <AttendantFilter value={tab === "mine" ? "" : assigneeId} onChange={onAssignee} attendants={attendants} lockedLabel={tab === "mine" ? "Meus atendimentos" : undefined} />
+            {showAttendantFilter && <AttendantFilter value={tab === "mine" ? "" : assigneeId} onChange={onAssignee} attendants={attendants} lockedLabel={tab === "mine" ? "Meus atendimentos" : undefined} />}
             {showRegion && (
               <div className="grid grid-cols-2 gap-2">
                 <SearchSelectFilter name="loja" value={storeCode} onChange={onStore!} options={storeOptions} allLabel="Todas as lojas" icon={<Store className="h-3.5 w-3.5" />} />

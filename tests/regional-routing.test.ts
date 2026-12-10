@@ -150,7 +150,15 @@ describe("regional queue isolation in /chat", () => {
     expect(sees(thamyres, { queueId: null, assigneeId: null })).toBe(true);
     expect(sees(thamyres, { queueId: "queue-vendas-tocantins", assigneeId: "t" })).toBe(true);
     expect(sees(admin, { queueId: "queue-vendas-tocantins", assigneeId: null })).toBe(true);
-    expect(chatScopeRule({ ...thamyres, viewAll: false }, regional)).toEqual({ mode: "own" });
+    expect(chatScopeRule({ ...thamyres, viewAll: false }, regional)).toEqual({ mode: "own", team: false });
+  });
+
+  it("seller without view-all sees her own and unassigned queue conversations, never another seller's", () => {
+    const seller = { ...jullyana, viewAll: false };
+    expect(sees(seller, { queueId: "queue-vendas-tocantins", assigneeId: null })).toBe(true);
+    expect(sees(seller, { queueId: "queue-vendas-tocantins", assigneeId: "j" })).toBe(true);
+    expect(sees(seller, { queueId: "queue-vendas-tocantins", assigneeId: "other" })).toBe(false);
+    expect(sees(jullyana, { queueId: "queue-vendas-tocantins", assigneeId: "other" })).toBe(true);
   });
 
   it("regional queue chosen for an out-of-region customer becomes the general equivalent", () => {

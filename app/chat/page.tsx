@@ -649,6 +649,7 @@ function ChatWorkspace() {
             assigneeId={assigneeId}
             onAssignee={setAssigneeId}
             attendants={attendants}
+            showAttendantFilter={isAdmin || capabilities["chat.viewAll"] === true}
             regionFilter={regionFilter}
             storeCode={storeCode}
             onStore={setStoreCode}
