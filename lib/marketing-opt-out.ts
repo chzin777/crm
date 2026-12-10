@@ -2,10 +2,6 @@ import { phoneVariants } from "@/lib/chat/phone";
 
 export type OptOutCommand = "opt_out" | "opt_in";
 
-/** Motivo gravado no opt-out de cliente falecido: bloqueia tudo e não volta com REATIVAR/VOLTAR. */
-export const DECEASED_REASON_PREFIX = "Falecido";
-export const isDeceasedReason = (reason: string | null | undefined) => !!reason?.startsWith(DECEASED_REASON_PREFIX);
-
 // Inclui os textos do botão de descadastro de marketing da Meta ("Parar promoções" / "Stop promotions").
 const OPT_OUT_WORDS = new Set([
   // "CANCELAR" e "REMOVER" sozinhos ficam de fora: o cliente pode estar falando de um pedido.

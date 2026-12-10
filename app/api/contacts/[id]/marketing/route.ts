@@ -2,7 +2,6 @@ import { prisma } from "@/lib/prisma";
 import { requireApiSession } from "@/lib/api-auth";
 import { cancelAutomationsForContacts } from "@/lib/automations/engine-db";
 import { forbidUnless } from "@/lib/api-auth";
-import { DECEASED_REASON_PREFIX } from "@/lib/marketing-opt-out";
 
 const select = {
   marketingOptOut: true, marketingOptOutAt: true, marketingOptOutReason: true,
@@ -27,17 +26,15 @@ export async function PATCH(request: Request, context: RouteContext<"/api/contac
   if (forbidden) return forbidden;
   const user = await requireApiSession();
   if (!user) return Response.json({ error: "Não autenticado." }, { status: 401 });
-  const body = (await request.json().catch(() => null)) as { optOut?: unknown; deceased?: unknown } | null;
+  const body = (await request.json().catch(() => null)) as { optOut?: unknown } | null;
   if (typeof body?.optOut !== "boolean") return Response.json({ error: "Informe optOut (true/false)." }, { status: 400 });
-  const deceased = body.optOut && body.deceased === true;
   const { id } = await context.params;
   const exists = await prisma.contact.findUnique({ where: { id }, select: { id: true } });
   if (!exists) return Response.json({ error: "Contato não encontrado." }, { status: 404 });
-  const author = user.name ?? user.email;
   const contact = await prisma.contact.update({
     where: { id },
     data: body.optOut
-      ? { marketingOptOut: true, marketingOptOutAt: new Date(), marketingOptOutReason: (deceased ? `${DECEASED_REASON_PREFIX} (marcado por ${author})` : `Manual: ${author}`).slice(0, 200) }
+      ? { marketingOptOut: true, marketingOptOutAt: new Date(), marketingOptOutReason: `Manual: ${user.name ?? user.email}`.slice(0, 200) }
       : { marketingOptOut: false, marketingOptOutAt: null, marketingOptOutReason: null },
     select,
   });

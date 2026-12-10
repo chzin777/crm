@@ -1,15 +1,11 @@
 import "server-only";
 import { prisma } from "@/lib/prisma";
 import { phoneVariants } from "@/lib/chat/phone";
-import { DECEASED_REASON_PREFIX, optOutKeys, type OptOutCommand } from "@/lib/marketing-opt-out";
+import { optOutKeys, type OptOutCommand } from "@/lib/marketing-opt-out";
 
 /** Marca (ou desmarca) todos os cadastros do telefone; o cadastro tem números repetidos. */
 export async function applyOptOutCommand(phone: string, command: OptOutCommand, reason: string) {
-  const variants = phoneVariants(phone);
-  // REATIVAR/VOLTAR de um familiar no mesmo número nunca reativa cadastro marcado como falecido.
-  const where = command === "opt_in"
-    ? { phone: { in: variants }, NOT: { marketingOptOutReason: { startsWith: DECEASED_REASON_PREFIX } } }
-    : { phone: { in: variants } };
+  const where = { phone: { in: phoneVariants(phone) } };
   const result = await prisma.contact.updateMany({
     where,
     data: command === "opt_out"
