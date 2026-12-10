@@ -9,6 +9,7 @@ import { teamComparison } from "@/lib/attendants/board";
 import { backfillCurrentMonthIfDue, readAttendanceSettings, refreshAttendanceAttributions } from "@/lib/attendants/service";
 import { prisma } from "@/lib/prisma";
 import { brDay } from "@/lib/br-time";
+import { storeFriendlyLabel } from "@/lib/stores";
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -159,6 +160,7 @@ export async function GET(request: Request) {
       reviewedAt: row.reviewedAt?.toISOString() ?? null,
     }));
 
+    const storeRows = await prisma.store.findMany({ select: { number: true, name: true, city: true, neighborhoods: true } }).catch(() => []);
     return Response.json({
       view: manager ? "manager" : "attendant",
       me: { id: guard.user.id, name: guard.user.name },
@@ -169,6 +171,8 @@ export async function GET(request: Request) {
       canConfigure: access.configure,
       attendants: manager ? [...names].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name, "pt-BR")) : [],
       stores: [...new Set(records.map((row) => (row.saleKey ? row.store : row.targetStore ?? row.store)).filter((value): value is string => !!value))].sort((a, b) => a.localeCompare(b, "pt-BR", { numeric: true })),
+      // Nome das lojas no filtro, igual ao Vendas ao Vivo ("Loja 18 · Setor Bueno").
+      storeLabels: Object.fromEntries([...new Set(records.map((row) => (row.saleKey ? row.store : row.targetStore ?? row.store)).filter((value): value is string => !!value))].map((code) => [code, storeFriendlyLabel(storeRows, code)])),
       // Visão geral do gestor: uma linha por atendente (clicar foca nele). Focado/atendente: não vai.
       team: manager && !scope.attendantId
         ? teamComparison({ members: [...names].map(([id, name]) => ({ id, name })), records: scoped, monthRecords, goals: goalByUser, fallback, today: dates.today })

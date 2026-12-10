@@ -76,6 +76,7 @@ type Payload = {
   canConfigure?: boolean;
   attendants: { id: string; name: string }[];
   stores: string[];
+  storeLabels?: Record<string, string>;
   team: TeamRow[];
   kpis: {
     attendances: number;
@@ -353,7 +354,7 @@ export function AttendantDashboard() {
       <div className="flex flex-wrap items-center gap-2">
         <SegmentedControl<RangePreset> label="Período" value={preset} onChange={choosePreset} options={[{ value: "today", label: "Hoje" }, { value: "week", label: "Esta semana" }, { value: "month", label: "Este mês" }, { value: "custom", label: "Personalizado" }]} />
         {preset === "custom" && <DateRange start={range.from} end={range.to} max={brToday()} onChange={({ start, end }) => { setRange({ from: start, to: end }); setPage(1); }} />}
-        <FilterSelect icon={Store} label="Loja de destino" allLabel="Todas as lojas" value={store} onChange={(value) => { setStore(value); setPage(1); }} options={(data?.stores ?? []).map((code) => ({ value: code, label: `Loja ${code}` }))} />
+        <FilterSelect icon={Store} label="Loja de destino" allLabel="Todas as lojas" value={store} onChange={(value) => { setStore(value); setPage(1); }} options={(data?.stores ?? []).map((code) => ({ value: code, label: data?.storeLabels?.[code] ?? `Loja ${code}` }))} />
         {manager && <FilterSelect icon={Users} label="Atendente" allLabel="Visão geral (todos)" value={attendantId} onChange={(value) => focusAttendant(value)} options={(data?.attendants ?? []).map((item) => ({ value: item.id, label: item.name }))} />}
         <RefreshButton loading={loading || syncing} onClick={() => (canReview ? void refreshAttributions() : void load())} />
       </div>

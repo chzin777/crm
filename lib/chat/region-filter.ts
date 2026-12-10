@@ -1,7 +1,7 @@
 import "server-only";
 import type { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
-import { storeErpCode } from "@/lib/stores";
+import { storeErpCode, storeFriendlyLabel } from "@/lib/stores";
 import { DDD_UF } from "@/lib/service-metrics";
 import type { ChatActor } from "@/lib/chat/access";
 import { chatScopeRule, regionFilterWhere, type RegionFilterSources } from "@/lib/chat/regional-routing";
@@ -18,13 +18,14 @@ export type StoreOption = { code: string; name: string; state: string | null };
 
 /** Lojas ativas com código do VMSet ("LJ 13 ...") e as UFs (lojas primeiro, depois as dos DDDs). */
 export async function regionFilterOptions(): Promise<{ stores: StoreOption[]; states: string[] }> {
-  const rows = await prisma.store.findMany({ where: { active: true }, select: { name: true, state: true } });
+  const rows = await prisma.store.findMany({ where: { active: true }, select: { number: true, name: true, state: true, city: true, neighborhoods: true } });
   const seen = new Set<string>();
   const stores = rows.flatMap((store) => {
     const code = storeErpCode(store.name);
     if (!code || seen.has(code)) return [];
     seen.add(code);
-    return [{ code, name: store.name.trim(), state: store.state?.trim().toUpperCase() || null }];
+    // Mesmo rótulo do Vendas ao Vivo: "Loja 18 · Setor Bueno", "Loja 129 · Palmas".
+    return [{ code, name: storeFriendlyLabel(rows, code), state: store.state?.trim().toUpperCase() || null }];
   }).sort((a, b) => Number(a.code) - Number(b.code));
   const storeStates = [...new Set(stores.map((store) => store.state).filter((uf): uf is string => !!uf))].sort();
   const others = [...new Set(Object.values(DDD_UF))].filter((uf) => !storeStates.includes(uf)).sort();

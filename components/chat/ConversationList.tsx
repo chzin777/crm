@@ -270,7 +270,7 @@ export function ConversationList({ items, counts, tab, onTab, search, onSearch, 
   const hoverTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const showRegion = Boolean(regionFilter && onStore && onUf);
   const activeFilters = (queueId ? 1 : 0) + (priority ? 1 : 0) + (assigneeId && tab !== "mine" ? 1 : 0) + (showRegion && storeCode ? 1 : 0) + (showRegion && uf ? 1 : 0);
-  const storeOptions = useMemo(() => (regionFilter?.stores ?? []).map((store) => ({ value: store.code, label: `Loja ${store.code}`, hint: store.state ?? undefined })), [regionFilter]);
+  const storeOptions = useMemo(() => (regionFilter?.stores ?? []).map((store) => ({ value: store.code, label: store.name || `Loja ${store.code}`, hint: store.state ?? undefined })), [regionFilter]);
   const stateOptions = useMemo(() => (regionFilter?.states ?? []).map((state) => ({ value: state, label: state })), [regionFilter]);
   const moreActive = MORE_TABS.find((item) => item.id === tab);
   const clearFilters = () => {
