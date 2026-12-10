@@ -95,9 +95,9 @@ export function TemplatePicker({ onSend, requireNotice = true, customerName, age
   const choose = (value: string) => { setSelected(value); setParams(autoFill(templates.find((item) => `${item.name}|${item.language}` === value))); };
 
   return (
-    <div className={requireNotice ? "mx-auto max-h-[min(58dvh,560px)] w-full max-w-3xl min-w-0 overflow-y-auto overscroll-contain rounded-2xl border border-[#F7915E]/45 bg-white shadow-sm dark:border-[#F7915E]/40 dark:bg-[#07194f]" : "space-y-2 rounded-xl border border-slate-200/80 bg-slate-50/70 p-2.5 dark:border-slate-700/80 dark:bg-white/[0.03]"}>
+    <div className={requireNotice ? "mx-auto max-h-[min(58dvh,560px)] w-full max-sm:max-h-[50dvh] [@media(max-height:780px)]:max-h-[44dvh] max-w-3xl min-w-0 overflow-y-auto overscroll-contain rounded-2xl border border-[#F7915E]/45 bg-white shadow-sm dark:border-[#F7915E]/40 dark:bg-[#07194f]" : "space-y-2 rounded-xl border border-slate-200/80 bg-slate-50/70 p-2.5 dark:border-slate-700/80 dark:bg-white/[0.03]"}>
       {requireNotice && (
-        <div role="status" className="border-b border-[#F7915E]/25 bg-[#F7915E]/10 px-3 py-2.5 sm:px-4">
+        <div role="status" className="border-b border-[#F7915E]/25 bg-[#F7915E]/10 px-3 py-2.5 sm:px-4 [@media(max-height:780px)]:py-2">
           <div className="flex min-w-0 items-start gap-2.5">
             <span className="mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-full bg-[#F7915E]/20 text-[#c2541f] dark:text-[#F7915E]"><Clock className="h-4 w-4" /></span>
             <div className="min-w-0 flex-1">
@@ -119,7 +119,7 @@ export function TemplatePicker({ onSend, requireNotice = true, customerName, age
           </div>
         </div>
       )}
-      <div className={requireNotice ? "space-y-2.5 p-3 sm:px-4" : "space-y-2"}>
+      <div className={requireNotice ? "space-y-2.5 p-3 sm:px-4 [@media(max-height:780px)]:space-y-2 [@media(max-height:780px)]:py-2" : "space-y-2"}>
       {error && <p className="text-xs text-red-600 dark:text-red-300">{error}</p>}
       {requireNotice ? (
         <div className="min-w-0">
@@ -129,7 +129,7 @@ export function TemplatePicker({ onSend, requireNotice = true, customerName, age
           ) : templates.length === 0 && !error ? (
             <p className="text-xs text-slate-500 dark:text-slate-400">Nenhum modelo de retomada aprovado. Peça ao gestor para criar um em Modelos WhatsApp.</p>
           ) : (
-            <div role="radiogroup" aria-label="Modelo de retomada" className="grid max-h-36 min-w-0 gap-1.5 overflow-y-auto pr-0.5 sm:grid-cols-2">
+            <div role="radiogroup" aria-label="Modelo de retomada" className="grid max-h-36 min-w-0 [@media(max-height:780px)]:max-h-[4.5rem] gap-1.5 overflow-y-auto pr-0.5 sm:grid-cols-2">
               {templates.map((item) => {
                 const value = `${item.name}|${item.language}`;
                 const active = value === selected;
