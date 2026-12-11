@@ -1,4 +1,5 @@
 import { query } from "@/lib/inteligencia/db";
+import { storeLabeler } from "@/lib/sales-live/live-db";
 import type { DataStatus, Region, StoreRef } from "@/lib/inteligencia/types";
 
 /** Categorias de produto de prateleira (lente surfaçada é sob encomenda; serviço não tem estoque). */
@@ -18,9 +19,13 @@ export async function dataStatus(from: string, to: string, cmpFrom?: string, cmp
   return { missing, missingCmp, firstDay: rows[0].first_day, complete: missing === 0 && missingCmp === 0 };
 }
 
+/** Lojas com o mesmo nome de /vendas/ao-vivo ("Loja 18 · Setor Bueno", "(Encerrada)" quando inativa no cadastro). */
 export async function storeRefs(): Promise<Map<number, StoreRef>> {
-  const rows = await query<{ codigo: number; rotulo: string; sub: string; regiao: Region }>("SELECT codigo, rotulo, sub, regiao FROM inteligencia.loja ORDER BY codigo");
-  return new Map(rows.map((r) => [r.codigo, { code: r.codigo, label: r.rotulo, sub: r.sub, region: r.regiao }]));
+  const [rows, label] = await Promise.all([
+    query<{ codigo: number; rotulo: string; sub: string; regiao: Region }>("SELECT codigo, rotulo, sub, regiao FROM inteligencia.loja ORDER BY codigo"),
+    storeLabeler().catch(() => null),
+  ]);
+  return new Map(rows.map((r) => [r.codigo, { code: r.codigo, label: label ? label(String(r.codigo)) : r.rotulo, sub: label ? "" : r.sub, region: r.regiao }]));
 }
 
 export async function stockAsOf(): Promise<string | null> {

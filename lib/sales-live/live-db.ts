@@ -75,6 +75,11 @@ const labelerFor = (rows: StoreRow[]) => {
   };
 };
 
+/** Rótulo das lojas do VMSet igual ao de /vendas/ao-vivo ("Loja 18 · Setor Bueno"), para outras telas (ex.: /inteligencia). */
+export async function storeLabeler(): Promise<(store: string) => string> {
+  return labelerFor(await storeRows());
+}
+
 /** Códigos do VMSet ("LJ 129") cujos cadastros estão todos inativos. */
 function closedCodes(rows: StoreRow[]) {
   const status = new Map<string, boolean>();
