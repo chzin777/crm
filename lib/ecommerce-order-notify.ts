@@ -60,7 +60,7 @@ export async function ensureOrderTemplates(force = false): Promise<WhatsAppTempl
   if (!force && templatesCache && Date.now() - templatesCache.at < 10 * 60 * 1000) return templatesCache.list;
   const list = await listTemplates();
   let created = false;
-  for (const template of Object.values(TEMPLATES)) {
+  for (const template of [...Object.values(TEMPLATES), SALE_ALERT_TEMPLATE]) {
     if (list.some((item) => item.name === template.name && item.language === LANGUAGE)) continue;
     try {
       await createTemplate({ name: template.name, language: LANGUAGE, category: "UTILITY", body: template.body, examples: template.examples });
@@ -110,6 +110,139 @@ const paramsFor = (kind: NoticeKind, order: Record<string, unknown>, firstName: 
   }
   return [firstName, shortId];
 };
+
+/* ---------- Aviso de nova venda para a equipe (quem direciona os pedidos para as lojas) ---------- */
+
+/** Números que recebem o aviso de nova venda; ECOMMERCE_SALE_ALERT_PHONES (separados por vírgula) substitui a lista. */
+const SALE_ALERT_PHONES = (process.env.ECOMMERCE_SALE_ALERT_PHONES || "556292735700")
+  .split(",")
+  .map((phone) => phone.replace(/\D/g, ""))
+  .filter((phone) => phone.length >= 12);
+
+const SALE_ALERT_TEMPLATE = {
+  name: "loja_nova_venda_equipe",
+  body: [
+    "🛍️ *Nova venda na loja online!*",
+    "",
+    "🧾 Pedido: #{{1}}",
+    "👤 Cliente: {{2}}",
+    "📱 Telefone: {{3}}",
+    "💰 Total: {{4}} no {{5}}",
+    "🕶️ Itens: {{6}}",
+    "🚚 Entrega: {{7}}",
+    "🔗 Painel: {{8}}",
+    "",
+    "👉 Direcione o pedido para a loja que vai atender. Bora! 🚀",
+  ].join("\n"),
+  examples: [
+    "AB12CD34",
+    "Maria Silva",
+    "(62) 99999-9999",
+    "R$ 489,90",
+    "Pix",
+    "1x Óculos de Sol Ray-Ban Aviador (Dourado)",
+    "SEDEX para Goiânia/GO (R$ 25,00)",
+    "https://oticasbrasil.com.br/admin/pedidos",
+  ],
+};
+
+/* Situações em que o pedido já é venda (pago); só pedidos recentes, para a sincronização do histórico não disparar avisos */
+const PAID_STATUSES = new Set(["payment_confirmed", "processing", "shipped", "completed"]);
+const SALE_ALERT_MAX_AGE_MS = 2 * 24 * 60 * 60 * 1000;
+
+/* Parâmetro de modelo da Meta: uma linha só, sem tabulação nem 4+ espaços seguidos */
+const oneLine = (value: unknown, max = 900) => {
+  const text = String(value ?? "").replace(/[\r\n\t]+/g, " ").replace(/\s{2,}/g, " ").trim();
+  return (text.length > max ? `${text.slice(0, max - 1)}…` : text) || "-";
+};
+
+const brl = (value: unknown) => Number(value || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+
+const formatPhone = (phone: unknown) => {
+  const digits = String(phone ?? "").replace(/\D/g, "").replace(/^55(?=\d{10,11}$)/, "");
+  if (digits.length === 11) return `(${digits.slice(0, 2)}) ${digits.slice(2, 7)}-${digits.slice(7)}`;
+  if (digits.length === 10) return `(${digits.slice(0, 2)}) ${digits.slice(2, 6)}-${digits.slice(6)}`;
+  return digits || "não informado";
+};
+
+const SHIPPING_NAMES: Record<string, string> = { pac: "PAC", sedex: "SEDEX", sedex12: "SEDEX 12", sedex10: "SEDEX 10" };
+
+const saleAlertParams = (order: Record<string, unknown>, customer: Record<string, unknown>) => {
+  const address = (order.address && typeof order.address === "object" ? order.address : {}) as Record<string, unknown>;
+  const pickup = (address.pickupStore && typeof address.pickupStore === "object" ? address.pickupStore : {}) as Record<string, unknown>;
+  const installments = Number(order.installments || 1);
+  const payment = order.paymentMethod === "pix" ? "Pix"
+    : order.paymentMethod === "boleto" ? "boleto"
+      : `cartão${installments > 1 ? ` em ${installments}x` : " à vista"}`;
+  const items = (Array.isArray(order.items) ? order.items : []).map((raw) => {
+    const item = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
+    const product = (item.product && typeof item.product === "object" ? item.product : {}) as Record<string, unknown>;
+    const options = product.selectedOptions && typeof product.selectedOptions === "object"
+      ? Object.values(product.selectedOptions as Record<string, unknown>).filter(Boolean).join(", ")
+      : "";
+    return `${Number(item.quantity || 1)}x ${product.name || item.productId || "produto"}${options ? ` (${options})` : ""}`;
+  });
+  const delivery = order.deliveryMethod === "boutique"
+    ? `Retirada na ${pickup.label || "loja escolhida"}`
+    : [
+      SHIPPING_NAMES[String(order.shippingService || "")] || "Correios",
+      address.city ? `para ${address.city}${address.state ? `/${address.state}` : ""}` : "",
+      Number(order.shippingCost) > 0 ? `(${brl(order.shippingCost)})` : "(frete grátis)",
+    ].filter(Boolean).join(" ");
+  const site = (process.env.ECOMMERCE_SITE_URL || "https://oticasbrasil.com.br").replace(/\/+$/, "");
+  return [
+    String(order.id || "").slice(0, 8).toUpperCase(),
+    oneLine(customer.name || "Cliente", 120),
+    formatPhone(customer.phone),
+    brl(order.total),
+    payment,
+    oneLine(items.join("; ") || "-", 700),
+    oneLine(delivery, 200),
+    `${site}/admin/pedidos`,
+  ].map((value) => oneLine(value));
+};
+
+/** Avisa a equipe pelo WhatsApp quando um pedido da loja vira venda (pago). Uma vez por pedido. Nunca lança erro. */
+export async function notifyNewSaleToTeam(order: Record<string, unknown>, customer: Record<string, unknown>) {
+  const orderId = String(order.id || "");
+  if (!orderId || !SALE_ALERT_PHONES.length || !PAID_STATUSES.has(String(order.status || ""))) return;
+  if (String(order.paymentStatus || "") === "refunded") return;
+  const createdAt = Date.parse(String(order.createdAt || ""));
+  if (!Number.isFinite(createdAt) || Date.now() - createdAt > SALE_ALERT_MAX_AGE_MS) return;
+  const sourceId = `${orderId}:team_new_sale`;
+  try {
+    const claim = await prisma.commerceSyncRecord.createMany({
+      data: { recordType: "order-notify", sourceId, payload: { status: "enviando" } },
+      skipDuplicates: true,
+    });
+    if (!claim.count) return;
+    const save = (payload: Record<string, unknown>) => prisma.commerceSyncRecord.update({
+      where: { recordType_sourceId: { recordType: "order-notify", sourceId } },
+      data: { payload: { ...payload, at: new Date().toISOString() } as never },
+    });
+
+    const list = await ensureOrderTemplates();
+    const template = list.find((item) => item.name === SALE_ALERT_TEMPLATE.name && item.language === LANGUAGE && item.status === "APPROVED");
+    if (!template) return void await save({ status: "sem_modelo", error: `Modelo ${SALE_ALERT_TEMPLATE.name} ainda não aprovado na Meta.` });
+
+    const params = saleAlertParams(order, customer);
+    const failed: { phone: string; error: string }[] = [];
+    for (const phone of SALE_ALERT_PHONES) {
+      try {
+        await sendTemplate(phone, template.name, template.language, params);
+      } catch (error) {
+        failed.push({ phone, error: (error instanceof Error ? error.message : String(error)).slice(0, 300) });
+      }
+    }
+    await save({ status: failed.length === SALE_ALERT_PHONES.length ? "falhou" : "enviado", ...(failed.length ? { failed } : {}) });
+  } catch (error) {
+    console.error(`[loja:avisos] nova venda ${orderId}:`, error instanceof Error ? error.message : error);
+    await prisma.commerceSyncRecord.update({
+      where: { recordType_sourceId: { recordType: "order-notify", sourceId } },
+      data: { payload: { status: "falhou", error: (error instanceof Error ? error.message : String(error)).slice(0, 500), at: new Date().toISOString() } },
+    }).catch(() => undefined);
+  }
+}
 
 /** Envia o aviso da situação atual do pedido, uma vez por pedido e situação. Nunca lança erro. */
 export async function notifyEcommerceOrder(contactId: string, order: Record<string, unknown>) {

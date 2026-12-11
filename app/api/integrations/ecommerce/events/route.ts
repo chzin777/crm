@@ -3,7 +3,7 @@ import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import { invalidateCache } from "@/lib/cache";
 import { phoneVariants } from "@/lib/chat/phone";
-import { ensureOrderTemplates, notifyEcommerceOrder } from "@/lib/ecommerce-order-notify";
+import { ensureOrderTemplates, notifyEcommerceOrder, notifyNewSaleToTeam } from "@/lib/ecommerce-order-notify";
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -265,7 +265,7 @@ export async function POST(request: Request) {
           update: { customerSourceId, payload: jsonValue(order) },
         });
         await updatePurchaseTotals(tx, contactId, customerSourceId);
-        return { duplicate: false, notify: { contactId, order } };
+        return { duplicate: false, notify: { contactId, order, customer } };
       } else {
         await tx.commerceSyncRecord.upsert({
           where: { recordType_sourceId: { recordType: "promotions", sourceId: "ecommerce:current" } },
@@ -277,7 +277,11 @@ export async function POST(request: Request) {
     });
     if (!result.duplicate) await invalidateCache("dashboard", "audience:store:");
     // Aviso de pedido no WhatsApp fora da transação, sem atrasar a resposta ao e-commerce
-    if (result.notify) void notifyEcommerceOrder(result.notify.contactId, result.notify.order);
+    if (result.notify) {
+      void notifyEcommerceOrder(result.notify.contactId, result.notify.order);
+      // Nova venda (pedido pago): avisa a equipe que direciona os pedidos para as lojas
+      void notifyNewSaleToTeam(result.notify.order, result.notify.customer);
+    }
     else void ensureOrderTemplates().catch((error: unknown) => console.error("[loja:avisos] modelos:", error instanceof Error ? error.message : error));
     return Response.json({ accepted: true, duplicate: result.duplicate });
   } catch (error) {
