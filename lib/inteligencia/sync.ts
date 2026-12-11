@@ -4,6 +4,36 @@ import { bumpDataVersion, withLock } from "@/lib/inteligencia/cache";
 import { insertBatches, query, transaction } from "@/lib/inteligencia/db";
 import { cleanBrand, NON_RETAIL, normalize, paymentGroup, regionOf, storeCode, storeLabels } from "@/lib/inteligencia/stores";
 import { fetchProducts, fetchSales, fetchStock } from "@/lib/inteligencia/vmset";
+import { closedStoreCodes } from "@/lib/sales-live/live-db";
+
+/**
+ * Lojas encerradas (inativas em /lojas) ficam fora do painel inteiro: não entram no espelho e, quando uma loja é
+ * encerrada, os dados dela já espelhados são apagados (vendas, devoluções e estoque), então nenhuma métrica as conta.
+ */
+let closedStores = new Set<number>();
+const isClosed = (store: number | string) => closedStores.has(Number(store));
+
+async function refreshClosedStores(): Promise<boolean> {
+  const codes = await closedStoreCodes().catch(() => null);
+  if (!codes) return false;
+  closedStores = new Set([...codes].map(Number).filter(Number.isFinite));
+  const list = [...closedStores].sort((a, b) => a - b);
+  const signature = list.join(",");
+  const rows = await query<{ valor: string | null }>("SELECT valor FROM inteligencia.sync_estado WHERE chave = 'lojas-encerradas'");
+  if ((rows[0]?.valor ?? "") === signature) return false;
+  await transaction(async (c) => {
+    if (list.length) {
+      for (const table of ["venda_item", "devolucao", "estoque", "estoque_diario", "loja"]) {
+        await c.query(`DELETE FROM inteligencia.${table} WHERE ${table === "loja" ? "codigo" : "loja"} = ANY($1::int[])`, [list]);
+      }
+    }
+    await c.query(
+      "INSERT INTO inteligencia.sync_estado (chave, valor, atualizado_em) VALUES ('lojas-encerradas', $1, now()) ON CONFLICT (chave) DO UPDATE SET valor = EXCLUDED.valor, atualizado_em = now()",
+      [signature],
+    );
+  });
+  return true;
+}
 
 /**
  * Espelho incremental do VMSet no Postgres (schema inteligencia), para as telas nunca consultarem o Oracle direto:
@@ -89,7 +119,7 @@ export async function syncStock() {
   const totals = new Map<string, number>();
   for (const [code, unit, unitName, available] of items) {
     const store = storeCode(unitName);
-    if (!store || NON_RETAIL.test(unitName) || String(Number(unit)) !== store || available <= 0) continue;
+    if (!store || NON_RETAIL.test(unitName) || String(Number(unit)) !== store || available <= 0 || isClosed(store)) continue;
     stores.set(store, unitName);
     const key = `${store}|${code}`;
     totals.set(key, (totals.get(key) ?? 0) + available);
@@ -166,7 +196,7 @@ export async function syncSalesPage(from: string, to: string, productByDescripti
   const sales = new Map<string, unknown[]>();
   for (const s of items) {
     const store = Number(s.store);
-    if (!s.id || !s.date || !Number.isFinite(store) || s.date < from || s.date > to) continue;
+    if (!s.id || !s.date || !Number.isFinite(store) || s.date < from || s.date > to || isClosed(store)) continue;
     const product = productByDescription.get(normalize(s.description));
     sales.set(s.id, [
       s.id,
@@ -186,7 +216,7 @@ export async function syncSalesPage(from: string, to: string, productByDescripti
   const devolutions = new Map<string, unknown[]>();
   for (const r of returns) {
     const store = Number(r.store);
-    if (!r.date || !Number.isFinite(store) || r.date < from || r.date > to) continue;
+    if (!r.date || !Number.isFinite(store) || r.date < from || r.date > to || isClosed(store)) continue;
     const product = productByDescription.get(normalize(r.description));
     const id = `${store}|${r.order}|${r.date}|${normalize(r.brand)}|${normalize(r.description)}`;
     const prev = devolutions.get(id);
@@ -274,6 +304,11 @@ export async function runSync(options: { maxPages?: number } = {}): Promise<Sync
   return withLock("sync", 3600, async () => {
     const result: SyncResult = { pages: 0, pendingPages: 0, errors: [] };
     let changed = false;
+    try {
+      changed = await refreshClosedStores();
+    } catch (error) {
+      result.errors.push(`lojas encerradas: ${(error as Error).message}`);
+    }
     try {
       if (Date.now() - (await getState("produtos")) > PRODUCTS_EVERY_MS) {
         result.products = await syncProducts();

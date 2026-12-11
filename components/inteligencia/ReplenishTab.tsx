@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { ArrowLeftRight, ArrowRight, ChevronDown, CircleHelp, FileSpreadsheet, PackageSearch, Search, ShoppingCart, SlidersHorizontal, Store, Target, Truck } from "lucide-react";
+import { ArrowLeftRight, ArrowRight, ChevronDown, CircleHelp, FileSpreadsheet, MapPin, PackageSearch, Search, ShoppingCart, SlidersHorizontal, Store, Target, Truck } from "lucide-react";
 import type { NeedRow, NoSalesRow, Page, ReplenishSummary, RevenueReport } from "@/lib/inteligencia/types";
 import type { Filters } from "@/components/inteligencia/IntelligenceDashboard";
 import { FilterSelect } from "@/components/dashboard/DashboardKit";
@@ -68,12 +68,12 @@ export function ReplenishTab({ filters }: { filters: Filters }) {
       const lines: (string | number)[][] = [];
       for (const r of all) {
         const base = [r.store.label, r.brand, catLabel(r.category), r.stock, Math.round(r.monthly * 10) / 10, Math.round(r.coverMonths * 10) / 10, r.need];
-        for (const t of r.transfers) lines.push([...base, "Remanejar", t.fromLabel, t.code, t.description, t.qty, t.sameProduct ? "mesmo produto" : "mesma marca, outro modelo"]);
-        for (const b of r.buy) lines.push([...base, "Comprar", "", b.code, b.description, b.qty, `vendeu ${b.soldHere} no período`]);
+        for (const t of r.transfers) lines.push([...base, "Mandar de outra loja", t.fromLabel, r.store.label, t.code, t.description, t.qty, t.sameProduct ? "mesmo produto" : "mesma marca, outro modelo"]);
+        for (const b of r.buy) lines.push([...base, "Comprar", "", r.store.label, b.code, b.description, b.qty, `vendeu ${b.soldHere} no período`]);
       }
       downloadCsv(
         `compras-e-remanejamento-${filters.from}-a-${filters.to}.csv`,
-        ["Loja", "Marca", "Categoria", "Estoque", "Média/mês", "Cobertura (meses)", "Necessidade (4 meses)", "Ação", "Loja de origem", "Código", "Produto", "Qtd", "Observação"],
+        ["Loja", "Marca", "Categoria", "Estoque", "Média/mês", "Cobertura (meses)", "Necessidade (4 meses)", "Ação", "Sai da loja", "Vai para a loja", "Código", "Produto", "Qtd", "Observação"],
         lines,
       );
     } catch {
@@ -92,8 +92,9 @@ export function ReplenishTab({ filters }: { filters: Filters }) {
         title="O que precisamos comprar ou remanejar?"
         subtitle={
           <>
-            Cobertura = estoque atual ÷ média de vendas de {summary ? `${dateBR(summary.from)} a ${dateBR(summary.to)}` : "período"}. Meta: <strong className="font-semibold text-slate-700">4 meses</strong>. O remanejamento sai só de lojas da mesma região que estão acima da meta e deixa
-            nelas pelo menos {minimum} {minimum === 1 ? "mês" : "meses"} de cobertura. O que faltar vira compra.
+            Cada linha é uma loja que está com pouco estoque de uma marca (menos de <strong className="font-semibold text-slate-700">4 meses</strong> de venda, pela média de{" "}
+            {summary ? `${dateBR(summary.from)} a ${dateBR(summary.to)}` : "período"}). O sistema sugere primeiro <strong className="font-semibold text-slate-700">mandar peças de outras lojas da mesma região</strong> que têm sobra
+            (sem deixar nelas menos de {minimum} {minimum === 1 ? "mês" : "meses"}) e, se ainda faltar, <strong className="font-semibold text-slate-700">comprar</strong>.
           </>
         }
         bodyClass="space-y-4 px-4 pb-5 sm:px-6"
@@ -137,7 +138,7 @@ export function ReplenishTab({ filters }: { filters: Filters }) {
           <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
             <Kpi icon={Target} tone="rose" label="Abaixo de 4 meses" value={filtered?.groups ?? summary.groups} format={int} sub={<span>marca × categoria × loja</span>} />
             <Kpi icon={PackageSearch} label="Peças necessárias" value={filtered?.need ?? summary.need} format={int} sub={<span>para chegar a 4 meses</span>} delay={0.04} />
-            <Kpi icon={Truck} tone="lime" label="Remanejar" value={filtered?.transferQty ?? summary.transferQty} format={(n) => `${int(n)} pç`} sub={<span>de outras lojas da região</span>} delay={0.08} />
+            <Kpi icon={Truck} tone="lime" label="Mandar entre lojas" value={filtered?.transferQty ?? summary.transferQty} format={(n) => `${int(n)} pç`} sub={<span>de outras lojas da região</span>} delay={0.08} />
             <Kpi icon={ShoppingCart} tone="orange" label="Comprar" value={filtered?.buyQty ?? summary.buyQty} format={(n) => `${int(n)} pç`} sub={<span>{money(filtered?.buyValue ?? summary.buyValue)} a preço de venda</span>} delay={0.12} />
             <Kpi icon={CircleHelp} tone="slate" label="Sem venda no período" value={filtered?.noSalesGroups ?? summary.noSalesGroups} format={int} sub={<span>cobertura não calculável</span>} delay={0.16} />
           </div>
@@ -176,10 +177,10 @@ export function ReplenishTab({ filters }: { filters: Filters }) {
                 {needs.data.page.items.length === 0 && <Empty icon={Target} title="Nada abaixo de 4 meses" text="Nenhuma marca ou categoria abaixo da meta com esses filtros." />}
                 {needs.data.page.items.length > 0 && (
                   <div className="hidden grid-cols-[minmax(220px,1.4fr)_minmax(200px,1.2fr)_repeat(3,minmax(90px,0.6fr))_20px] gap-x-4 border-y border-slate-100 bg-slate-50/60 px-6 lg:grid">
-                    <span className={`${th} px-0`}>Marca e loja</span>
+                    <span className={`${th} px-0`}>Marca e loja que precisa</span>
                     <span className={`${th} px-0`}>Cobertura</span>
                     <span className={`${th} px-0 text-right`}>Precisa</span>
-                    <span className={`${th} px-0 text-right`}>Remanejar</span>
+                    <span className={`${th} px-0 text-right`}>Mandar</span>
                     <span className={`${th} px-0 text-right`}>Comprar</span>
                     <span />
                   </div>
@@ -230,6 +231,42 @@ export function ReplenishTab({ filters }: { filters: Filters }) {
   );
 }
 
+/** Frase do que fazer: "Mandar 8 peças da Loja 04 e 2 da Loja 10 para a Loja 18, e comprar 4." */
+function Plan({ r }: { r: NeedRow }) {
+  const origins = byOrigin(r);
+  const parts = origins.slice(0, 3).map(([label, qty], i) => (
+    <span key={label}>
+      {i > 0 && (i === Math.min(origins.length, 3) - 1 ? " e " : ", ")}
+      <strong className="font-semibold text-slate-800">{int(qty)}</strong> da <strong className="font-semibold text-slate-800">{label}</strong>
+    </span>
+  ));
+  const more = origins.length > 3 ? ` (+${origins.length - 3} loja${origins.length - 3 > 1 ? "s" : ""})` : "";
+  return (
+    <p className="text-[12.5px] leading-relaxed text-slate-600 lg:col-span-6">
+      <span className="font-semibold text-[#002187]">O que fazer: </span>
+      {origins.length > 0 ? (
+        <>
+          mandar {parts}
+          {more} para a <strong className="font-semibold text-slate-800">{r.store.label}</strong>
+          {r.buyQty > 0 ? (
+            <>
+              , e comprar mais <strong className="font-semibold text-slate-800">{int(r.buyQty)}</strong> peça{r.buyQty === 1 ? "" : "s"}.
+            </>
+          ) : (
+            "."
+          )}
+        </>
+      ) : (
+        <>
+          nenhuma loja da região tem sobra para mandar; comprar <strong className="font-semibold text-slate-800">{int(r.buyQty)}</strong> peça{r.buyQty === 1 ? "" : "s"} para a{" "}
+          <strong className="font-semibold text-slate-800">{r.store.label}</strong>.
+        </>
+      )}
+      <span className="ml-1 text-slate-400">Toque para ver os produtos.</span>
+    </p>
+  );
+}
+
 /** Peças por loja de origem (resumo da remessa). */
 function byOrigin(r: NeedRow): [string, number][] {
   const map = new Map<string, number>();
@@ -254,9 +291,12 @@ function NeedItem({ r, index }: { r: NeedRow; index: number }) {
           <div className="font-semibold text-slate-900">
             {r.brand} <span className="font-normal text-slate-400">· {catLabel(r.category)}</span>
           </div>
-          <div className="text-xs text-slate-500">
-            {r.store.label}
-            {r.store.sub && ` ${r.store.sub}`} · {r.store.region}
+          <div className="mt-0.5 inline-flex items-center gap-1 text-xs text-slate-500">
+            <MapPin className="h-3 w-3 shrink-0 text-slate-400" />
+            <span>
+              Para a <strong className="font-semibold text-slate-700">{r.store.label}</strong>
+              {r.store.sub && ` ${r.store.sub}`} · {r.store.region}
+            </span>
           </div>
         </div>
         <div>
@@ -274,9 +314,10 @@ function NeedItem({ r, index }: { r: NeedRow; index: number }) {
           </div>
         </div>
         <Stat label="Precisa" value={int(r.need)} />
-        <Stat label="Remanejar" value={int(r.transferQty)} icon={Truck} />
+        <Stat label="Mandar" value={int(r.transferQty)} icon={Truck} />
         <Stat label="Comprar" value={int(r.buyQty)} icon={ShoppingCart} strong={r.buyQty > 0} />
         <ChevronDown className={`hidden h-4 w-4 text-slate-400 transition-transform lg:block ${open ? "rotate-180" : ""}`} />
+        <Plan r={r} />
       </button>
       <AnimatePresence initial={false}>
         {open && (
@@ -287,7 +328,7 @@ function NeedItem({ r, index }: { r: NeedRow; index: number }) {
                   <span className="grid h-6 w-6 place-items-center rounded-md bg-[#C4D600]/25 text-[#5b6400]">
                     <Truck className="h-3.5 w-3.5" />
                   </span>
-                  Remanejar de outras lojas ({int(r.transferQty)})
+                  Mandar de outras lojas para a {r.store.label} ({int(r.transferQty)} pç)
                 </h4>
                 {r.transfers.length === 0 ? (
                   <p className="text-xs text-slate-500">Nenhuma loja da região tem sobra desses produtos acima da cobertura mínima.</p>
@@ -297,24 +338,32 @@ function NeedItem({ r, index }: { r: NeedRow; index: number }) {
                       {byOrigin(r).map(([label, qty]) => (
                         <span key={label} className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] text-slate-700">
                           <strong className="font-semibold">{label}</strong>
-                          <ArrowRight className="h-3 w-3 text-slate-400" />
-                          <span className="tabular-nums">{qty} pç</span>
+                          <ArrowRight className="h-3 w-3 text-[#5b6400]" />
+                          <strong className="font-semibold">{r.store.label}</strong>
+                          <span className="tabular-nums text-slate-500">· {qty} pç</span>
                         </span>
                       ))}
                     </div>
-                    <table className="w-full min-w-[420px] text-xs">
+                    <table className="w-full min-w-[560px] text-xs">
                       <thead className="text-left text-slate-400">
                         <tr>
-                          <th className="py-1 pr-2 font-medium">De</th>
+                          <th className="py-1 pr-2 font-medium">Sai da loja</th>
+                          <th className="py-1 pr-2 font-medium">Vai para</th>
                           <th className="py-1 pr-2 font-medium">Produto</th>
                           <th className="py-1 pr-2 text-right font-medium">Qtd</th>
-                          <th className="py-1 text-right font-medium">Cob. origem</th>
+                          <th className="py-1 text-right font-medium" title="Quanto tempo de estoque a loja de origem ainda terá dessa marca depois de enviar">Fica na origem</th>
                         </tr>
                       </thead>
                       <tbody className="tabular-nums">
                         {r.transfers.slice(0, showAll ? undefined : 25).map((t) => (
                           <tr key={`${t.from}|${t.code}`} className="border-t border-slate-100">
                             <td className="py-1.5 pr-2 font-semibold text-slate-800">{t.fromLabel}</td>
+                            <td className="py-1.5 pr-2 text-slate-700">
+                              <span className="inline-flex items-center gap-1">
+                                <ArrowRight className="h-3 w-3 text-[#5b6400]" />
+                                {r.store.label}
+                              </span>
+                            </td>
                             <td className="py-1.5 pr-2 text-slate-700">
                               <span className="font-mono text-slate-400">{t.code}</span> {t.description}
                               {!t.sameProduct && <span className="ml-1.5 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] text-slate-500">outro modelo</span>}
@@ -338,7 +387,7 @@ function NeedItem({ r, index }: { r: NeedRow; index: number }) {
                   <span className="grid h-6 w-6 place-items-center rounded-md bg-[#F7915E]/15 text-[#c2561f]">
                     <ShoppingCart className="h-3.5 w-3.5" />
                   </span>
-                  Comprar ({int(r.buyQty)})
+                  Comprar para a {r.store.label} ({int(r.buyQty)} pç)
                 </h4>
                 {r.buy.length === 0 ? (
                   <p className="text-xs text-slate-500">O remanejamento cobre a necessidade: nada a comprar.</p>

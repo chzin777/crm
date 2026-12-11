@@ -80,6 +80,11 @@ export async function storeLabeler(): Promise<(store: string) => string> {
   return labelerFor(await storeRows());
 }
 
+/** Códigos do VMSet ("5", "302") das lojas encerradas: todos os cadastros daquele "LJ <n>" estão inativos em /lojas. */
+export async function closedStoreCodes(): Promise<Set<string>> {
+  return closedCodes(await storeRows());
+}
+
 /** Códigos do VMSet ("LJ 129") cujos cadastros estão todos inativos. */
 function closedCodes(rows: StoreRow[]) {
   const status = new Map<string, boolean>();
