@@ -40,7 +40,8 @@ services:
       postgres:
         condition: service_healthy
     environment:
-      DATABASE_URL: postgres://crm_user:CrmSecure2024!Pass@postgres:5432/crm
+      # Mesma senha do app (.env do servidor): senha fixa aqui divergia do banco e derrubava o login.
+      DATABASE_URL: postgres://${DB_USER:-crm_user}:${DB_PASSWORD:?Configure DB_PASSWORD no .env}@postgres:5432/${DB_NAME:-crm}
       POOL_MODE: transaction
       MAX_CLIENT_CONN: 200
       DEFAULT_POOL_SIZE: 25
@@ -119,7 +120,12 @@ services:
         BETTER_AUTH_SECRET: fyxYszaRyn2UT0NXuiK3oFVgjXruvCt3ZLkGK_Q9LWa7n6eevE4Pee5Q8T6ZV7rZ
         BETTER_AUTH_URL: https://crm.oticasbrasil.com.br
         NEXT_PUBLIC_APP_URL: https://crm.oticasbrasil.com.br
-        DATABASE_URL: postgres://crm_user:CrmSecure2024!Pass@pgbouncer:5432/crm
+        DATABASE_URL: postgres://${DB_USER:-crm_user}:${DB_PASSWORD:?Configure DB_PASSWORD no .env}@pgbouncer:5432/${DB_NAME:-crm}
+        # O app conecta pelo PgBouncer (pool em modo transação); DIRECT_* fica para o que exigir conexão direta.
+        DB_HOST: pgbouncer
+        DB_PORT: "5432"
+        DIRECT_DB_HOST: postgres
+        DIRECT_DB_PORT: "5432"
         REDIS_URL: redis://:${CRM_REDIS_PASSWORD:?Configure CRM_REDIS_PASSWORD no .env}@redis:6379/0
         MINIO_ENDPOINT: 172.30.20.15
         CHAT_CRON_TOKEN: ${CHAT_CRON_TOKEN:-}
