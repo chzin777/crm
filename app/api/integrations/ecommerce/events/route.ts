@@ -3,7 +3,7 @@ import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import { invalidateCache } from "@/lib/cache";
 import { phoneVariants } from "@/lib/chat/phone";
-import { ensureOrderTemplates, notifyEcommerceOrder, notifyNewSaleToTeam } from "@/lib/ecommerce-order-notify";
+import { ensureOrderTemplates, notifyEcommerceOrder, notifyEcommercePixReminder, notifyNewSaleToTeam } from "@/lib/ecommerce-order-notify";
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -230,7 +230,7 @@ export async function POST(request: Request) {
   const data = object(event?.data);
   const eventId = String(event?.eventId || "");
   const type = String(event?.type || "");
-  if (!uuid.test(eventId) || !data || !["customer.upsert", "cart.upsert", "order.upsert", "promotions.snapshot"].includes(type)) {
+  if (!uuid.test(eventId) || !data || !["customer.upsert", "cart.upsert", "order.upsert", "order.pix_reminder", "promotions.snapshot"].includes(type)) {
     return Response.json({ error: "Evento de integração inválido." }, { status: 400 });
   }
 
@@ -240,7 +240,7 @@ export async function POST(request: Request) {
         data: { eventId, source: "ecommerce", eventType: type },
         skipDuplicates: true,
       });
-      if (!receipt.count) return { duplicate: true, notify: null };
+      if (!receipt.count) return { duplicate: true, notify: null, notifyPixReminder: null };
 
       if (type === "customer.upsert") {
         await upsertCustomer(tx, data);
@@ -265,7 +265,25 @@ export async function POST(request: Request) {
           update: { customerSourceId, payload: jsonValue(order) },
         });
         await updatePurchaseTotals(tx, contactId, customerSourceId);
-        return { duplicate: false, notify: { contactId, order, customer } };
+        return { duplicate: false, notify: { contactId, order, customer }, notifyPixReminder: null };
+      } else if (type === "order.pix_reminder") {
+        const order = object(data.order);
+        const customer = object(data.customer);
+        const orderId = String(order?.id || "");
+        const reminder = data.reminder;
+        if (
+          !order ||
+          !customer ||
+          !uuid.test(orderId) ||
+          !["before", "after"].includes(String(reminder)) ||
+          order.paymentMethod !== "pix" ||
+          order.status !== "awaiting_payment" ||
+          !["pending", "overdue"].includes(String(order.paymentStatus))
+        ) {
+          throw new Error("O lembrete Pix enviado pelo e-commerce é inválido.");
+        }
+        const { contactId } = await upsertCustomer(tx, customer);
+        return { duplicate: false, notify: null, notifyPixReminder: { contactId, order, reminder: reminder as "before" | "after" } };
       } else {
         await tx.commerceSyncRecord.upsert({
           where: { recordType_sourceId: { recordType: "promotions", sourceId: "ecommerce:current" } },
@@ -273,16 +291,24 @@ export async function POST(request: Request) {
           update: { payload: jsonValue(data) },
         });
       }
-      return { duplicate: false, notify: null };
+      return { duplicate: false, notify: null, notifyPixReminder: null };
     });
     if (!result.duplicate) await invalidateCache("dashboard", "audience:store:");
     // Aviso de pedido no WhatsApp fora da transação, sem atrasar a resposta ao e-commerce
-    if (result.notify) {
+    if (result.notifyPixReminder) {
+      void notifyEcommercePixReminder(
+        result.notifyPixReminder.contactId,
+        result.notifyPixReminder.order,
+        result.notifyPixReminder.reminder,
+      );
+    } else if (result.notify) {
       void notifyEcommerceOrder(result.notify.contactId, result.notify.order);
       // Nova venda (pedido pago): avisa a equipe que direciona os pedidos para as lojas
       void notifyNewSaleToTeam(result.notify.order, result.notify.customer);
     }
-    else void ensureOrderTemplates().catch((error: unknown) => console.error("[loja:avisos] modelos:", error instanceof Error ? error.message : error));
+    else if (type !== "order.pix_reminder") {
+      void ensureOrderTemplates().catch((error: unknown) => console.error("[loja:avisos] modelos:", error instanceof Error ? error.message : error));
+    }
     return Response.json({ accepted: true, duplicate: result.duplicate });
   } catch (error) {
     console.error("[integration:ecommerce]", error);

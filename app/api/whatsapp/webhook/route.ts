@@ -19,6 +19,7 @@ import { confirmPhoneFallback, tryPhoneFallback, withLateMessage } from "@/lib/c
 import { applyNpsDispatchStatus } from "@/lib/nps-dispatch";
 import { applyBillingDispatchStatus } from "@/lib/billing/service";
 import { attachReferralFromMessage } from "@/lib/referrals/server";
+import { sendEcommerceIntegrationEvent } from "@/lib/ecommerce-integration";
 
 /** Descadastro/reativação de campanhas pedido pelo próprio cliente. */
 async function handleOptOutCommand(conversationId: string, phone: string, command: OptOutCommand, text: string) {
@@ -160,6 +161,18 @@ async function handleInboundMessage(msg: InboundMessageEvent) {
   await clearInvalidWhatsApp(msg.from).catch((error) => console.error("[whatsapp/webhook] limpar número inválido:", error));
 }
 
+function pixQuickReply(message: MetaInboundMessage) {
+  const payload = message.type === "button"
+    ? message.button?.payload
+    : message.interactive?.button_reply?.id;
+  const match = typeof payload === "string"
+    ? /^pix:([0-9a-f-]{36}):(paid|generate)$/i.exec(payload)
+    : null;
+  return match
+    ? { orderId: match[1], action: match[2] === "paid" ? "paid" as const : "generate_pix" as const }
+    : null;
+}
+
 // Registra o status de entrega (sent/delivered/read/failed) e o motivo das falhas nos logs.
 export async function POST(request: Request) {
   const raw = await request.text();
@@ -262,6 +275,33 @@ export async function POST(request: Request) {
           console.log(recorded ? `[whatsapp/webhook] mensagem ${msg.id} gravada na conversa ${recorded.conversationId}` : `[whatsapp/webhook] mensagem ${msg.id} ignorada (repetida ou reação)`);
           if (recorded) {
             notifyChatChange();
+            const pixAction = pixQuickReply(msg);
+            if (pixAction && msg.from) {
+              let reply = "Não consegui consultar este Pix agora. Tente novamente em instantes ou fale com a nossa equipe.";
+              try {
+                const result = await sendEcommerceIntegrationEvent("pix.whatsapp_action", {
+                  orderId: pixAction.orderId,
+                  action: pixAction.action,
+                  phone: msg.from,
+                });
+                reply = result.message || reply;
+              } catch (failure) {
+                console.error("[whatsapp/webhook] ação de Pix:", failure);
+                void reportError("whatsapp.pix-action", failure, { orderId: pixAction.orderId, action: pixAction.action });
+              }
+              await sendAutomaticMessage(
+                { id: recorded.conversationId, phone: msg.from },
+                reply,
+                undefined,
+                undefined,
+                "Loja online",
+              ).catch((failure) => {
+                console.error("[whatsapp/webhook] resposta da ação Pix:", failure);
+                void reportError("whatsapp.pix-action-reply", failure, { orderId: pixAction.orderId, action: pixAction.action });
+              });
+              notifyChatChange();
+              continue;
+            }
             // SAIR/PARAR (ou REATIVAR/VOLTAR): responde a confirmação e não segue para IA/menu.
             const command = recorded.autoReply ? null : detectOptOutCommand(recorded.text);
             if (command && msg.from) {

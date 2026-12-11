@@ -53,6 +53,11 @@ const TEMPLATES: Record<NoticeKind, { name: string; legacy: string; body: string
   },
 };
 
+const PIX_REMINDER_TEMPLATES = {
+  before: "pix_aguardando_antes_vencimento",
+  after: "pix_aguardando_expirado",
+} as const;
+
 let templatesCache: { at: number; list: WhatsAppTemplate[] } | null = null;
 
 /** Lista os modelos (cache de 10 min) e cria na Meta os que ainda não existem. */
@@ -294,6 +299,66 @@ export async function notifyEcommerceOrder(contactId: string, order: Record<stri
     await save("enviado");
   } catch (error) {
     console.error(`[loja:avisos] pedido ${orderId} (${kind}):`, error instanceof Error ? error.message : error);
+    await prisma.commerceSyncRecord.update({
+      where: { recordType_sourceId: { recordType: "order-notify", sourceId } },
+      data: { payload: { status: "falhou", error: (error instanceof Error ? error.message : String(error)).slice(0, 500), at: new Date().toISOString() } },
+    }).catch(() => undefined);
+  }
+}
+
+/** Envia lembretes do Pix somente depois de a automação estar habilitada no e-commerce. */
+export async function notifyEcommercePixReminder(
+  contactId: string,
+  order: Record<string, unknown>,
+  reminder: keyof typeof PIX_REMINDER_TEMPLATES,
+) {
+  const orderId = String(order.id || "");
+  if (!orderId || !["before", "after"].includes(reminder) || order.paymentMethod !== "pix") return;
+  const sourceId = `${orderId}:pix_reminder_${reminder}`;
+  try {
+    const claim = await prisma.commerceSyncRecord.createMany({
+      data: { recordType: "order-notify", sourceId, payload: { status: "enviando" } },
+      skipDuplicates: true,
+    });
+    if (!claim.count) return;
+    const save = (status: string, error?: string) => prisma.commerceSyncRecord.update({
+      where: { recordType_sourceId: { recordType: "order-notify", sourceId } },
+      data: { payload: { status, ...(error ? { error: error.slice(0, 500) } : {}), at: new Date().toISOString() } },
+    });
+
+    const contact = await prisma.contact.findUnique({
+      where: { id: contactId },
+      select: { id: true, name: true, phone: true, invalidWhatsApp: true },
+    });
+    if (!contact?.phone) return void await save("sem_telefone");
+    if (contact.invalidWhatsApp) return void await save("numero_invalido");
+
+    const templateName = PIX_REMINDER_TEMPLATES[reminder];
+    const template = (await listTemplates()).find(
+      (item) => item.name === templateName && item.language === LANGUAGE && item.status === "APPROVED",
+    );
+    if (!template) return void await save("sem_modelo", `Modelo ${templateName} ainda não aprovado na Meta.`);
+
+    const firstName = String(contact.name || "").trim().split(/\s+/)[0] || "cliente";
+    const shortId = orderId.slice(0, 8).toUpperCase();
+    const params = [firstName, shortId];
+    const quickReplyPayloads = [
+      { index: 0, payload: `pix:${orderId}:paid` },
+      { index: 1, payload: `pix:${orderId}:generate` },
+    ];
+    const result = await sendTemplate(contact.phone, template.name, template.language, params, undefined, [], quickReplyPayloads);
+    const text = params.reduce((body, value, index) => body.replaceAll(`{{${index + 1}}}`, value), template.body);
+    await recordDispatchInChat({
+      contactId: contact.id,
+      phone: contact.phone,
+      text,
+      externalId: result.messages?.[0]?.id ?? null,
+      authorName: "Loja online",
+      template: { name: template.name, language: template.language },
+    });
+    await save("enviado");
+  } catch (error) {
+    console.error(`[loja:avisos] lembrete Pix ${orderId} (${reminder}):`, error instanceof Error ? error.message : error);
     await prisma.commerceSyncRecord.update({
       where: { recordType_sourceId: { recordType: "order-notify", sourceId } },
       data: { payload: { status: "falhou", error: (error instanceof Error ? error.message : String(error)).slice(0, 500), at: new Date().toISOString() } },
