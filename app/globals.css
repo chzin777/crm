@@ -21,6 +21,13 @@
   --color-otb-green-80: #CFDB6D;
   --color-otb-green-50: #E0E7A3;
   --color-otb-orange: #F7915E;
+  /* Inteligência comercial: crescimento/queda (par validado para daltonismo e contraste) e situações. */
+  --color-intel-up: #1f4fd1;
+  --color-intel-down: #e2733d;
+  --color-intel-good: #0aac23;
+  --color-intel-warning: #fbb315;
+  --color-intel-serious: #f18a59;
+  --color-intel-critical: #dc3c3d;
 }
 
 /* Inter Typography System */

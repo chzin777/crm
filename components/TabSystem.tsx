@@ -27,6 +27,7 @@ import {
   Target,
   Trophy,
   Coins,
+  Radar,
   CalendarClock,
   Cake,
 } from "lucide-react";
@@ -40,6 +41,7 @@ interface TabDef {
 
 const TABS: TabDef[] = [
   { id: "painel", label: "Painel", href: "/painel", icon: LayoutDashboard },
+  { id: "inteligencia", label: "Inteligência", href: "/inteligencia", icon: Radar },
   { id: "pipelines", label: "Pipelines", href: "/", icon: Kanban },
   { id: "contatos", label: "Contatos", href: "/contatos", icon: Users },
   { id: "aniversariantes", label: "Aniversariantes", href: "/aniversariantes", icon: Cake },

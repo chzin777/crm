@@ -6,6 +6,8 @@
  */
 export const MODULES = [
   { key: "painel", label: "Painel", href: "/painel", group: "Geral" },
+  // Raio X da empresa (faturamento, estoque, remanejamento): números sensíveis, só para quem for liberado.
+  { key: "inteligencia", label: "Inteligência comercial", href: "/inteligencia", group: "Geral" },
   { key: "pipelines", label: "Pipelines", href: "/", group: "Vendas" },
   { key: "contatos", label: "Contatos & Clientes", href: "/contatos", group: "Vendas" },
   { key: "segmentos", label: "Segmentos", href: "/segmentos", group: "Vendas" },

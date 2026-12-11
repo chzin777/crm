@@ -1,6 +1,6 @@
 import {
   AlertTriangle, Award, BarChart3, Cake, CalendarClock, Contact, Headphones, ScrollText, Send, Coins, FileText, Gem, Gift, KeyRound, Kanban, Layers, LayoutDashboard, Megaphone,
-  MessageSquare, MessageSquareText, PackageSearch, ListOrdered, Settings, ShieldCheck, Sparkles, Store, Target, TrendingUp, Trophy, UserCog, Users, Wallet, Workflow, Zap,
+  MessageSquare, MessageSquareText, PackageSearch, ListOrdered, Radar, Settings, ShieldCheck, Sparkles, Store, Target, TrendingUp, Trophy, UserCog, Users, Wallet, Workflow, Zap,
   type LucideIcon,
 } from "lucide-react";
 
@@ -10,6 +10,7 @@ export type NavItem = { title: string; href: string; icon: LucideIcon; short?: s
 /** Itens do menu principal (sidebar no desktop, gaveta no celular). Visibilidade sempre pelo RBAC (canAccessModule). */
 export const MENU_ITEMS: NavItem[] = [
   { title: "Painel", href: "/painel", icon: LayoutDashboard },
+  { title: "Inteligência comercial", href: "/inteligencia", icon: Radar, short: "Inteligência", label: "Inteligência" },
   { title: "Pipelines", href: "/", icon: Kanban, label: "Pipeline de vendas" },
   { title: "Contatos & Clientes", href: "/contatos", icon: Users },
   { title: "Aniversariantes", href: "/aniversariantes", icon: Cake },
@@ -56,7 +57,7 @@ export const NAV_GROUPS: NavGroup[] = [
   { id: "administracao", label: "Administração", icon: ShieldCheck, hrefs: ["/lojas", "/usuarios", "/permissoes", "/ia", "/configuracoes"] },
 ];
 /** Itens soltos no topo, fora dos grupos. */
-export const TOP_ITEMS = ["/painel"];
+export const TOP_ITEMS = ["/painel", "/inteligencia"];
 
 /** Rota atual pertence ao item? Considera subrotas (/vendas/metas/123), nunca "/" como prefixo. */
 export const isNavActive = (pathname: string, href: string) => pathname === href || (href !== "/" && pathname.startsWith(`${href}/`));

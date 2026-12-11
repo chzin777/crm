@@ -60,6 +60,28 @@ export async function register() {
       .catch((error) => console.error("[process] fila de cobrança:", error));
   }, BILLING_QUEUE_MS).unref();
 
+  // Inteligência comercial: espelho incremental do VMSet (vendas em páginas de 7 dias, estoque a cada 15 min) e o
+  // resumo diário no WhatsApp. A trava no Redis deixa só uma cor do blue/green sincronizando; o resumo tem trava por dia.
+  if (process.env.INTEL_SYNC_DISABLED !== "1") {
+    let intelSyncing = false;
+    const intelSync = () => {
+      if (intelSyncing || closing) return;
+      intelSyncing = true;
+      void import("@/lib/inteligencia/sync")
+        .then(({ runSync }) => runSync())
+        .catch((error) => console.error("[process] sincronização da inteligência:", error))
+        .finally(() => { intelSyncing = false; });
+    };
+    setTimeout(intelSync, BOOT_RESUME_DELAY_MS * 4).unref();
+    setInterval(intelSync, INTEL_SYNC_MS).unref();
+    setInterval(() => {
+      if (closing) return;
+      void import("@/lib/inteligencia/daily-summary")
+        .then(({ runDailySummary }) => runDailySummary())
+        .catch((error) => console.error("[process] resumo diário da inteligência:", error));
+    }, 60_000).unref();
+  }
+
   // Presença: a cada 20 s, Online sem interação além do limite de /configuracoes vira Offline (não depende do navegador
   // aberto). Atualização condicional no banco: rodar nas duas cores do blue/green ao mesmo tempo é inofensivo.
   let sweeping = false;
@@ -75,6 +97,9 @@ export async function register() {
 
 /** Intervalo da retomada da fila de cobrança. */
 const BILLING_QUEUE_MS = 60_000;
+
+/** Intervalo da sincronização da inteligência comercial com o VMSet. */
+const INTEL_SYNC_MS = 10 * 60_000;
 
 /** Intervalo da varredura de inatividade dos operadores. */
 const PRESENCE_SWEEP_MS = 20_000;
