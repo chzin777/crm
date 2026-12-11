@@ -2,6 +2,7 @@
 import { usePathname } from "next/navigation";
 import { CrmShell } from "@/components/CrmShell";
 import { GoalCelebrations } from "@/components/GoalCelebrations";
+import { SessionGuard } from "@/components/SessionGuard";
 
 const PUBLIC_ROUTES = ["/login", "/primeiro-acesso", "/recuperar-senha", "/redefinir-senha", "/exclusao-de-dados", "/politica-de-privacidade", "/termos-de-servico"];
 
@@ -11,6 +12,7 @@ export function ConditionalShell({ children }: { children: React.ReactNode }) {
   if (isPublic) return <>{children}</>;
   return (
     <>
+      <SessionGuard />
       <CrmShell>{children}</CrmShell>
       <GoalCelebrations />
     </>
