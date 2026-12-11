@@ -40,6 +40,10 @@ export function middleware(request: NextRequest) {
 
   // Better Auth usa o prefixo __Secure- quando BETTER_AUTH_URL é https; getSessionCookie cobre os dois nomes.
   if (!getSessionCookie(request)) {
+    // Chamada de API sem sessão: responde 401 com mensagem clara (o redirect virava "erro ao enviar" genérico).
+    if (pathname.startsWith("/api/")) {
+      return NextResponse.json({ error: "Sua sessão expirou. Atualize a página e entre novamente." }, { status: 401 });
+    }
     const loginUrl = new URL("/login", request.url);
     loginUrl.searchParams.set("callbackUrl", pathname);
     return NextResponse.redirect(loginUrl);

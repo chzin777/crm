@@ -33,8 +33,10 @@ export const auth = betterAuth({
   secret,
   database: new Pool({ connectionString: createDatabaseUrl(process.env) }),
   session: {
-    expiresIn: 60 * 60 * 24, // 24 hours in seconds
-    updateAge: 60 * 60 * 24, // refresh only at the end of the 24h window (no sliding expiry)
+    // Expira após 24h SEM uso; quem está usando renova a sessão a cada 1h (antes caía no meio do expediente,
+    // 24h depois do login, e o envio de mensagem no /chat falhava).
+    expiresIn: 60 * 60 * 24,
+    updateAge: 60 * 60,
   },
   emailAndPassword: {
     enabled: true,
