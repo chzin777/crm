@@ -27,12 +27,16 @@ import {
 type Status = "connecting" | "live" | "polling" | "offline" | "period";
 type MobileTab = "feed" | "rank" | "chart";
 type Origin = "all" | "crm" | "top";
-/** Rede própria (banco do VMSet, canal ao vivo) ou Franquias (banco das franquias, consulta a cada 15 s em "Hoje"). */
-type Network = "propria" | "franquias";
+/** Rede própria (banco do VMSet, canal ao vivo), Franquias (banco das franquias) ou Ecommerce; as duas últimas por consulta a cada 15 s em "Hoje". */
+type Network = "propria" | "franquias" | "ecommerce";
 const NETWORK_TABS: { value: Network; label: string; icon: React.ElementType }[] = [
   { value: "propria", label: "Rede própria", icon: Store },
   { value: "franquias", label: "Franquias", icon: Handshake },
+  { value: "ecommerce", label: "Ecommerce", icon: ShoppingBag },
 ];
+/** Parâmetro da API para cada aba (Rede própria usa o padrão). */
+const NETWORK_PARAM: Record<Network, string> = { propria: "", franquias: "&network=franquias", ecommerce: "&network=ecommerce" };
+const NETWORK_PREFIX: Record<Network, string> = { propria: "", franquias: "franquias · ", ecommerce: "loja online · " };
 
 const FLASH_MS = 2_500;
 const POLL_MS = 15_000;
@@ -493,7 +497,8 @@ export default function LiveSalesPage() {
   const [period, setPeriod] = useState<PeriodPreset>("today");
   const [network, setNetwork] = useState<Network>("propria");
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const franchise = network === "franquias";
+  // Franquias e Ecommerce não têm canal ao vivo nem Meta Geral: "Hoje" sai pela consulta a cada 15 s.
+  const franchise = network !== "propria";
   const [customFrom, setCustomFrom] = useState("");
   const [customTo, setCustomTo] = useState("");
   const [page, setPage] = useState(1);
@@ -659,7 +664,7 @@ export default function LiveSalesPage() {
     const load = async (first: boolean) => {
       if (first) setLoadingPeriod(true);
       try {
-        const response = await fetch(`/api/vendas/ao-vivo?from=${rangeFrom}&to=${rangeTo}${franchise ? "&network=franquias" : ""}`, { cache: "no-store", signal: controller.signal });
+        const response = await fetch(`/api/vendas/ao-vivo?from=${rangeFrom}&to=${rangeTo}${NETWORK_PARAM[network]}`, { cache: "no-store", signal: controller.signal });
         const body = (await response.json().catch(() => ({}))) as { data?: LiveSnapshot; error?: string };
         if (!response.ok || !body.data) throw new Error(body.error ?? "Não foi possível carregar as vendas do período.");
         ordersRef.current = body.data.orders;
@@ -683,7 +688,7 @@ export default function LiveSalesPage() {
       controller.abort();
       if (timer !== null) window.clearInterval(timer);
     };
-  }, [isLive, franchise, rangeValid, rangeFrom, rangeTo, reloadKey]);
+  }, [isLive, franchise, network, rangeValid, rangeFrom, rangeTo, reloadKey]);
 
   // Mesmo período do ano passado (YoY): mesma fonte e regra líquida; os filtros de loja e itens são aplicados na tela.
   const lastYear = useMemo(() => (rangeValid ? yoyRange(period, range) : null), [rangeValid, period, range]);
@@ -700,7 +705,7 @@ export default function LiveSalesPage() {
     setLastYearError("");
     // Falhou (banco fora do ar, serviço reiniciando no deploy): tenta de novo sozinho a cada 20 s, sem precisar recarregar.
     const load = () =>
-      fetch(`/api/vendas/ao-vivo?from=${from}&to=${to}${keyNetwork === "franquias" ? "&network=franquias" : ""}`, { cache: "no-store", signal: controller.signal })
+      fetch(`/api/vendas/ao-vivo?from=${from}&to=${to}${NETWORK_PARAM[keyNetwork as Network] ?? ""}`, { cache: "no-store", signal: controller.signal })
         .then(async (response) => {
           const body = (await response.json().catch(() => ({}))) as { data?: LiveSnapshot; error?: string };
           if (!response.ok || !body.data) throw new Error(body.error ?? "Comparativo indisponível.");
@@ -1060,7 +1065,7 @@ export default function LiveSalesPage() {
           <div className="pointer-events-none absolute -bottom-24 -left-10 h-56 w-56 rounded-full bg-[radial-gradient(circle,rgba(0,33,135,0.55),transparent_70%)]" aria-hidden />
           <div className="@container relative min-w-0">
             <div className="flex items-center justify-between gap-2">
-              <p className="flex min-w-0 items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-white/70"><BadgeDollarSign className="h-4 w-4 shrink-0 text-[#C4D600]" /><span className="truncate">Faturamento {franchise ? "franquias · " : ""}{store ? `${storeLabel} · ` : ""}{suffix}</span></p>
+              <p className="flex min-w-0 items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-white/70"><BadgeDollarSign className="h-4 w-4 shrink-0 text-[#C4D600]" /><span className="truncate">Faturamento {NETWORK_PREFIX[network]}{store ? `${storeLabel} · ` : ""}{suffix}</span></p>
               {newCount > 0 && <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#C4D600] px-2 py-0.5 text-[10px] font-extrabold uppercase text-[#051647]"><Zap className="h-3 w-3" />{newCount} {newCount === 1 ? "nova" : "novas"}</span>}
             </div>
             {/* Fonte pela largura do card (cqw): "R$ 1.500.000,00" cabe numa linha do celular de 360px ao desktop. */}
