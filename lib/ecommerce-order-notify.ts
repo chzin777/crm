@@ -202,11 +202,15 @@ const saleAlertParams = (order: Record<string, unknown>, customer: Record<string
   ].map((value) => oneLine(value));
 };
 
-/** Avisa a equipe pelo WhatsApp quando um pedido da loja vira venda (pago). Uma vez por pedido. Nunca lança erro. */
+/**
+ * Avisa a equipe pelo WhatsApp quando um pedido da loja vira venda: só com o pagamento aprovado (Pix pago ou
+ * cartão aprovado). Pedido aguardando pagamento, Pix gerado e não pago ou pedido movido à mão sem pagamento não avisam.
+ * Uma vez por pedido. Nunca lança erro.
+ */
 export async function notifyNewSaleToTeam(order: Record<string, unknown>, customer: Record<string, unknown>) {
   const orderId = String(order.id || "");
   if (!orderId || !SALE_ALERT_PHONES.length || !PAID_STATUSES.has(String(order.status || ""))) return;
-  if (String(order.paymentStatus || "") === "refunded") return;
+  if (String(order.paymentStatus || "") !== "paid") return;
   const createdAt = Date.parse(String(order.createdAt || ""));
   if (!Number.isFinite(createdAt) || Date.now() - createdAt > SALE_ALERT_MAX_AGE_MS) return;
   const sourceId = `${orderId}:team_new_sale`;
