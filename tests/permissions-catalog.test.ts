@@ -177,8 +177,8 @@ describe("layout de /permissoes", () => {
     expect(page).toContain("line-clamp-1 min-w-0 text-base font-bold");
   });
 
-  it("um único componente de card para telas, atendimento, ações, visões e app; tela mostra o efetivo", () => {
-    expect(page.match(/<PermissionCard\b/g)?.length).toBe(5);
+  it("um único componente de card para telas, atendimento, ações, visões, app e loja online; tela mostra o efetivo", () => {
+    expect(page.match(/<PermissionCard\b/g)?.length).toBe(6);
     expect(page).toContain("Visão Admin (vê tudo)");
     expect(page).toContain("Visão Atendente");
     expect(page).toContain("normalizePermissions(permissions)");

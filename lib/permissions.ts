@@ -81,6 +81,20 @@ export const APP_VIEW_CAPABILITIES = [
 ] as const;
 
 /**
+ * Painel administrativo da loja online (oticasbrasil.com.br/admin): entra com o mesmo login do CRM e
+ * cada chave libera uma área do painel. Sem nenhuma marcada, o usuário não entra no painel da loja.
+ * `ecommerce` = nome da permissão no painel da loja (server/admin.js do e-commerce).
+ */
+export const ECOMMERCE_PERMISSIONS = [
+  { key: "loja.pedidos", ecommerce: "orders", label: "Pedidos e conferência", description: "Ver e atualizar pedidos, conferir, etiquetas e trocas" },
+  { key: "loja.clientes", ecommerce: "customers", label: "Clientes da loja", description: "Contas, compras e bloqueios dos clientes do site" },
+  { key: "loja.catalogo", ecommerce: "catalog", label: "Catálogo e marketing", description: "Produtos, vitrines, cupons, frete grátis, ofertas e kits" },
+  { key: "loja.configuracoes", ecommerce: "settings", label: "Configurações da loja", description: "Pagamento, entrega, dados da loja e tema" },
+  { key: "loja.equipe", ecommerce: "team", label: "Equipe do painel", description: "Usuários e cargos próprios do painel da loja" },
+  { key: "loja.atividades", ecommerce: "audit", label: "Atividades do painel", description: "Histórico de ações feitas no painel da loja" },
+] as const;
+
+/**
  * Visão por tela (recorte gerencial x operacional): ligada = Visão Admin (vê tudo); desligada = Visão Atendente
  * (só o próprio recorte). Vale também nas APIs: a consulta é presa ao usuário, não só a interface.
  */
@@ -105,8 +119,9 @@ export const PERMISSION_KEYS: readonly string[] = [
   ...ACTION_PERMISSIONS.map((item) => item.key),
   ...SCOPE_VIEWS.map((item) => item.key),
   ...APP_VIEW_CAPABILITIES.map((item) => item.key),
+  ...ECOMMERCE_PERMISSIONS.map((item) => item.key),
 ];
-export type PermissionKey = ModuleKey | ChatCapability | ActionPermission | ScopeView | (typeof APP_VIEW_CAPABILITIES)[number]["key"];
+export type PermissionKey = ModuleKey | ChatCapability | ActionPermission | ScopeView | (typeof APP_VIEW_CAPABILITIES)[number]["key"] | (typeof ECOMMERCE_PERMISSIONS)[number]["key"];
 
 /** Chaves antigas → atual (cargos virou /permissoes; "Disparos pelo pipeline" é a tela /campanhas). */
 export const LEGACY_PERMISSION_KEYS: Record<string, PermissionKey> = { cargos: "permissoes", disparos: "campanhas" };

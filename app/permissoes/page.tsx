@@ -1,12 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Eye, KeyRound, Loader2, Lock, MessageSquare, Pencil, Plus, Save, Search, ShieldCheck, Smartphone, Trash2, UserRound, Users, X, type LucideIcon } from "lucide-react";
+import { Eye, KeyRound, Loader2, Lock, MessageSquare, Pencil, Plus, Save, Search, ShieldCheck, Smartphone, Store, Trash2, UserRound, Users, X, type LucideIcon } from "lucide-react";
 import { EntityDialog } from "@/components/EntityDialog";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { LoadingSpinner } from "@/components/LoadingSpinner";
 import { useToast } from "@/components/ToastProvider";
-import { ACTION_PERMISSIONS, APP_VIEW_CAPABILITIES, CHAT_CAPABILITIES, MODULES, PERMISSION_KEYS, SCOPE_VIEWS, normalizePermissions } from "@/lib/permissions";
+import { ACTION_PERMISSIONS, APP_VIEW_CAPABILITIES, CHAT_CAPABILITIES, ECOMMERCE_PERMISSIONS, MODULES, PERMISSION_KEYS, SCOPE_VIEWS, normalizePermissions } from "@/lib/permissions";
 
 interface RoleRecord {
   id: string;
@@ -340,6 +340,7 @@ export default function PermissoesPage() {
   const actionItems = ACTION_PERMISSIONS.filter((item) => matches(item) || moduleLabel(item.module).toLowerCase().includes(term))
     .map((item) => ({ key: item.key, label: item.label, description: `${moduleLabel(item.module)} · ${item.description}` }));
   const appItems = APP_VIEW_CAPABILITIES.filter(matches);
+  const ecommerceItems = ECOMMERCE_PERMISSIONS.filter(matches);
   const viewItems = SCOPE_VIEWS.filter((item) => matches({ label: item.label, description: `${item.admin} ${item.attendant}` }) || moduleLabel(item.module).toLowerCase().includes(term))
     .map((item) => ({ key: item.key, label: item.label, description: item.admin, admin: item.admin, attendant: item.attendant }));
   const setView = (key: string, value: boolean) => setKeys([key], value);
@@ -550,6 +551,9 @@ export default function PermissoesPage() {
             )}
             {showExtras && appItems.length > 0 && (
               <PermissionCard icon={Smartphone} title="Visão no App" hint="Sem nenhuma marcada, o app abre na visão de vendedor: só as próprias vendas e a própria meta." items={appItems.map((item) => ({ ...item }))} draft={selectedDraft} onToggle={toggle} />
+            )}
+            {showExtras && ecommerceItems.length > 0 && (
+              <PermissionCard icon={Store} title="Painel da loja online" hint="Entra em oticasbrasil.com.br/admin com o mesmo login do CRM. Sem nenhuma marcada, não entra no painel da loja." items={ecommerceItems.map((item) => ({ key: item.key, label: item.label, description: item.description }))} draft={selectedDraft} onToggle={toggle} onSetAll={setKeys} />
             )}
           </div>
         </div>

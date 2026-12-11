@@ -105,6 +105,7 @@ const PUBLIC_ROUTES: Record<string, RegExp> = {
   "automations/webhook/[id]": /timingSafeEqual/,
   "webhooks/automacoes/[token]": /token\.length >= 16/,
   "integrations/ecommerce/events": /INTEGRATION_SHARED_SECRET/,
+  "integrations/ecommerce/admin-auth": /INTEGRATION_SHARED_SECRET/,
   "db/refresh-materialized-view": /process\.env\.SYNC_API_TOKEN;/,
   "sync/incremental": /status: 410/,
   "webhook/evolution": /status: 410/,
