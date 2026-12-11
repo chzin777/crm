@@ -48,7 +48,7 @@ async function ready(): Promise<Redis | null> {
 }
 
 /** Versão das regras dos relatórios: mudou o cálculo, sobe este número (o cache antigo deixa de valer). */
-const REPORT_VERSION = "6";
+const REPORT_VERSION = "7";
 
 /** Versão dos dados: muda a cada sincronização, invalidando de uma vez todos os relatórios em cache. */
 export async function dataVersion(): Promise<string> {
