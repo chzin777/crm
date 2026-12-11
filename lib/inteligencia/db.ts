@@ -1,5 +1,6 @@
 import "server-only";
 import { Pool, type PoolClient, type QueryResultRow } from "pg";
+import { createDatabaseUrl } from "@/lib/database-url";
 
 /**
  * Postgres do CRM pelo PgBouncer (modo transação), schema próprio "inteligencia".
@@ -10,7 +11,8 @@ const globalForDb = globalThis as typeof globalThis & { intelPool?: Pool; intelS
 export function pool(): Pool {
   if (!globalForDb.intelPool) {
     const p = new Pool({
-      connectionString: process.env.INTEL_DATABASE_URL || process.env.DATABASE_URL,
+      // Mesma conexão do CRM (DB_* do .env, pelo PgBouncer); INTEL_DATABASE_URL só para testes locais.
+      connectionString: process.env.INTEL_DATABASE_URL || createDatabaseUrl(process.env),
       max: Number(process.env.INTEL_DB_POOL_MAX ?? 5),
       idleTimeoutMillis: 30_000,
       connectionTimeoutMillis: 10_000,

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { ArrowLeftRight, CalendarRange, ChartNoAxesCombined, Clock3, Database, LayoutDashboard, MapPinned, MessageCircle, RefreshCw, ScanEye, Warehouse, type LucideIcon } from "lucide-react";
+import { ArrowLeftRight, CalendarRange, ChartNoAxesCombined, Clock3, Database, LayoutDashboard, MapPinned, MessageCircle, Radar, RefreshCw, ScanEye, Warehouse, type LucideIcon } from "lucide-react";
 import { addDays, COMPARISONS, comparisonRange, presetRange, PRESETS, todayBR, type Comparison, type Preset } from "@/lib/inteligencia/periods";
 import type { Region } from "@/lib/inteligencia/types";
 import { useToast } from "@/components/ToastProvider";
@@ -213,20 +213,26 @@ function Hero(props: {
       <motion.div aria-hidden className="absolute -bottom-40 right-[10%] -z-10 h-[380px] w-[380px] rounded-full bg-[#C4D600]/25 blur-[100px]" animate={{ x: [0, -50, 0], y: [0, -20, 0] }} transition={{ duration: 18, repeat: Infinity, ease: "easeInOut" }} />
       <motion.div aria-hidden className="absolute -top-24 right-[35%] -z-10 h-[260px] w-[260px] rounded-full bg-[#F7915E]/15 blur-[90px]" animate={{ x: [0, 30, 0], y: [0, 40, 0] }} transition={{ duration: 16, repeat: Infinity, ease: "easeInOut" }} />
       <div aria-hidden className="absolute inset-0 -z-10 opacity-[0.07] [background-image:linear-gradient(rgba(255,255,255,0.6)_1px,transparent_1px),linear-gradient(90deg,rgba(255,255,255,0.6)_1px,transparent_1px)] [background-size:44px_44px] [mask-image:radial-gradient(ellipse_at_70%_30%,black,transparent_75%)]" />
-      <div aria-hidden className="pointer-events-none absolute -right-6 top-6 -z-10 hidden h-[230px] w-[390px] overflow-hidden opacity-[0.16] md:block">
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src="/logos/simbolo-oticas-brasil.png" alt="" className="h-full w-full object-contain" />
-        <motion.div className="absolute inset-x-0 h-12 bg-gradient-to-b from-transparent via-[#C4D600]/80 to-transparent" animate={{ top: ["-20%", "110%"] }} transition={{ duration: 3.6, repeat: Infinity, ease: "easeInOut", repeatDelay: 1.2 }} />
+      {/* Radar girando devagar no canto: o "raio X" da rede (a logo já está na sidebar do CRM). */}
+      <div aria-hidden className="pointer-events-none absolute -right-16 -top-16 -z-10 hidden h-[340px] w-[340px] md:block">
+        {[0, 1, 2, 3].map((ring) => (
+          <div key={ring} className="absolute rounded-full border border-white/[0.08]" style={{ inset: `${ring * 42}px` }} />
+        ))}
+        <motion.div
+          className="absolute inset-0 rounded-full [background:conic-gradient(from_0deg,rgba(196,214,0,0.28),rgba(196,214,0,0)_70deg,transparent_360deg)]"
+          animate={{ rotate: 360 }}
+          transition={{ duration: 7, repeat: Infinity, ease: "linear" }}
+        />
+        <motion.span className="absolute left-[30%] top-[58%] h-2 w-2 rounded-full bg-[#C4D600]" animate={{ opacity: [0.2, 1, 0.2] }} transition={{ duration: 2.4, repeat: Infinity }} />
+        <motion.span className="absolute left-[62%] top-[36%] h-1.5 w-1.5 rounded-full bg-[#F7915E]" animate={{ opacity: [1, 0.2, 1] }} transition={{ duration: 3, repeat: Infinity }} />
       </div>
 
       <div className="relative px-5 pb-5 pt-5 sm:px-8 sm:pb-7 sm:pt-7">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/logos/logo-oticas-brasil-branca.png" alt="Óticas Brasil" className="h-6 w-auto sm:h-7" />
-            <span className="hidden h-5 w-px bg-white/20 sm:block" />
-            <span className="hidden rounded-full bg-[#C4D600] px-2.5 py-0.5 text-[10.5px] font-bold uppercase tracking-[0.12em] text-[#051647] sm:inline">Inteligência</span>
-          </div>
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-[#C4D600] px-2.5 py-1 text-[10.5px] font-bold uppercase tracking-[0.12em] text-[#051647]">
+            <Radar className="h-3.5 w-3.5" />
+            Inteligência comercial
+          </span>
           <div className="flex items-center gap-2">
             <span className="hidden items-center gap-2 rounded-full bg-white/[0.08] px-3 py-1.5 text-[11.5px] text-white/75 ring-1 ring-inset ring-white/10 md:inline-flex">
               <span className="relative flex h-2 w-2">
