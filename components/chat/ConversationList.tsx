@@ -1,7 +1,7 @@
 "use client";
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { prefetchMessages } from "@/lib/chat/message-cache";
-import { AlertCircle, Archive, CalendarClock, Check, CheckCheck, ChevronDown, Clock, Crown, Hourglass, Loader2, MapPin, Megaphone, Timer, MessageSquare, Mic, RotateCw, Search, SearchX, ShieldCheck, ShoppingBag, SlidersHorizontal, Smile, Store, Trash2, X } from "lucide-react";
+import { AlertCircle, Archive, CalendarClock, Check, CheckCheck, ChevronDown, Clock, Crown, Hourglass, Loader2, MapPin, Megaphone, MessageSquare, Mic, RotateCw, Search, SearchX, ShieldCheck, ShoppingBag, SlidersHorizontal, Smile, Store, Trash2, X } from "lucide-react";
 import { FloatingMenu } from "@/components/chat/FloatingMenu";
 import { usePhoneDisplay } from "@/hooks/usePhoneDisplay";
 import { AttendantFilter, type Attendant } from "@/components/chat/AttendantFilter";
@@ -301,8 +301,8 @@ export function ConversationList({ items, counts, tab, onTab, search, onSearch, 
   return (
     <>
       <div className="shrink-0 space-y-2 border-b border-slate-200/80 px-3 pb-2 pt-2.5 2xl:space-y-2.5 2xl:pb-2.5 2xl:pt-3 dark:border-slate-800">
-        <div className="flex items-center gap-2">
-          <h2 className="text-base font-bold text-slate-900 dark:text-white">Conversas</h2>
+        <div className="flex min-w-0 items-center gap-2">
+          <h2 className="min-w-0 truncate text-base font-bold text-slate-900 dark:text-white">Conversas</h2>
           {silentTriage && (
             <span
               title="Modo Triagem Silenciosa: a IA filtra robôs e ruídos pós-campanha, mas não responde clientes. Conversas válidas vão para a fila."
@@ -311,20 +311,6 @@ export function ConversationList({ items, counts, tab, onTab, search, onSearch, 
               <ShieldCheck className="h-3 w-3" />
               Triagem
             </span>
-          )}
-          {counts.unread > 0 && (
-            <span title="Conversas não lidas" className="rounded-full bg-slate-100 px-1.5 py-px text-[11px] font-semibold tabular-nums text-slate-600 dark:bg-white/10 dark:text-slate-300">{counts.unread}</span>
-          )}
-          {counts.slaBreached > 0 && (
-            <button
-              type="button"
-              onClick={() => onTab("queue")}
-              title={`${counts.slaBreached} ${counts.slaBreached === 1 ? "conversa esperando" : "conversas esperando"} há mais de ${SLA_BREACH_MINUTES} min. Clique para ver a fila.`}
-              className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full bg-rose-100 px-2 py-0.5 text-[11px] font-semibold text-rose-700 transition-colors hover:bg-rose-200 dark:bg-rose-500/20 dark:text-rose-200 dark:hover:bg-rose-500/30"
-            >
-              <Timer className="h-3 w-3 animate-pulse" />
-              {counts.slaBreached}
-            </button>
           )}
           <div className="ml-auto flex shrink-0 items-center gap-2">{actions}</div>
         </div>
