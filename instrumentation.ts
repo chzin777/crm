@@ -55,7 +55,8 @@ export async function register() {
   setInterval(() => {
     if (closing) return;
     void import("@/lib/billing/service")
-      .then(({ runBillingQueue }) => runBillingQueue())
+      // Régua automática: no horário configurado em /financeiro/regua dispara as etapas ativas (uma vez por dia).
+      .then(({ runBillingQueue, runAutoRegua }) => Promise.all([runAutoRegua(), runBillingQueue()]))
       .catch((error) => console.error("[process] fila de cobrança:", error));
   }, BILLING_QUEUE_MS).unref();
 

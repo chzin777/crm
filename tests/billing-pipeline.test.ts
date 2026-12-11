@@ -57,7 +57,7 @@ describe("separação da página da régua", () => {
     expect(page).toContain("O que não faz");
     expect(page).toContain('aria-label="Momento do disparo"');
     expect(page).not.toContain("function RuleTable(");
-    expect(page).toContain("aria-label={`Pré-visualização do WhatsApp para ${stage.name}`}");
+    expect(page).toContain("aria-label={`Pré-visualização do WhatsApp do modelo ${label}`}");
     expect(page).toContain("Salvar alterações");
   });
 

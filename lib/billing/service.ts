@@ -3,13 +3,13 @@ import { randomUUID } from "node:crypto";
 import { buildConfiguredPipeline, CRITICAL_DAYS, defaultPipelineStages, regularizedFromDispatches, sanitizePipelineStages, type PipelineStageConfig } from "@/lib/billing/pipeline";
 import { prisma } from "@/lib/prisma";
 import type { Prisma } from "@/generated/prisma/client";
-import { brDay } from "@/lib/br-time";
+import { addDays, brClock, brDay } from "@/lib/br-time";
 import { storeNameForErpCode } from "@/lib/stores";
 import { listTemplates, sendTemplate, type WhatsAppTemplate } from "@/lib/meta-whatsapp";
 import { ownTemplates } from "@/lib/meta-sample-templates";
 import {
-  CALL_LABEL, DELIVERED_LIKE, MAX_CALLS, parseCallNumber, checkBillingPhone, groupCustomers, nextBillingStatus, parseVariables, planCampaign, summarizePlan, templateParamCount, templateParams, variableValues,
-  type BillingFilters, type CallLookup, type CallNumber, type CallRecord, type CustomerGroup, type PlannedDispatch, type Receivable, type StageRule, type TemplateVariable,
+  CALL_LABEL, DELIVERED_LIKE, MAX_CALLS, MAX_RANGE_DAYS, autoRunDue, brandLabel, brandMessage, parseAutoSettings, parseBrand, withinMaxDaysLate, parseCallNumber, checkBillingPhone, groupCustomers, nextBillingStatus, parseVariables, planCampaign, summarizePlan, templateParamCount, templateParams, variableValues,
+  type AutoReguaSettings, type BillingBrand, type BillingFilters, type CallLookup, type CallNumber, type CallRecord, type CustomerGroup, type PlannedDispatch, type Receivable, type StageRule, type TemplateVariable,
 } from "@/lib/billing/rules";
 
 const API_URL = () => process.env.VMSET_STOCK_URL?.trim() || "http://host.docker.internal:9005";
@@ -118,11 +118,16 @@ export async function billingPipeline(filters: BillingFilters) {
 
 // ---------------------------------------------------------------- régua
 
-export type StageView = { callNumber: CallNumber; name: string; templateName: string | null; templateLanguage: string; daysOverdue: number; minIntervalDays: number; variables: TemplateVariable[]; isActive: boolean };
+export type StageView = {
+  callNumber: CallNumber; name: string; templateName: string | null; templateLanguage: string; daysOverdue: number; minIntervalDays: number; variables: TemplateVariable[]; isActive: boolean;
+  /** Modelo da Zeis (o templateName acima é o da Óticas Brasil) e qual dos dois vai ao cliente. */
+  zeisTemplateName: string | null; zeisTemplateLanguage: string; zeisVariables: TemplateVariable[]; brand: BillingBrand;
+};
 
+const NO_ZEIS = { zeisTemplateName: null, zeisTemplateLanguage: "pt_BR", zeisVariables: ["nome", "valor", "vencimento", "loja"] as TemplateVariable[], brand: "oticas" as const };
 const DEFAULT_STAGES: StageView[] = [
-  { callNumber: 1, name: "1ª Chamada", templateName: null, templateLanguage: "pt_BR", daysOverdue: 1, minIntervalDays: 0, variables: ["nome", "valor", "vencimento", "loja"], isActive: false },
-  { callNumber: 2, name: "2ª Chamada", templateName: null, templateLanguage: "pt_BR", daysOverdue: 15, minIntervalDays: 7, variables: ["nome", "valor", "vencimento", "loja"], isActive: false },
+  { callNumber: 1, name: "1ª Chamada", templateName: null, templateLanguage: "pt_BR", daysOverdue: 1, minIntervalDays: 0, variables: ["nome", "valor", "vencimento", "loja"], isActive: false, ...NO_ZEIS },
+  { callNumber: 2, name: "2ª Chamada", templateName: null, templateLanguage: "pt_BR", daysOverdue: 15, minIntervalDays: 7, variables: ["nome", "valor", "vencimento", "loja"], isActive: false, ...NO_ZEIS },
 ];
 
 /** 1ª e 2ª chamada sempre existem (padrão quando não salvas); etapas extras (3ª..) vêm do banco, em sequência. */
@@ -130,6 +135,7 @@ export async function getStages(): Promise<StageView[]> {
   const rows = await prisma.billingStage.findMany({ orderBy: { callNumber: "asc" } });
   const view = (row: (typeof rows)[number]): StageView => ({
     callNumber: row.callNumber, name: row.name, templateName: row.templateName, templateLanguage: row.templateLanguage, daysOverdue: row.daysOverdue, minIntervalDays: row.minIntervalDays, variables: parseVariables(row.variables), isActive: row.isActive,
+    zeisTemplateName: row.zeisTemplateName, zeisTemplateLanguage: row.zeisTemplateLanguage, zeisVariables: parseVariables(row.zeisVariables), brand: parseBrand(row.brand) ?? "oticas",
   });
   const stages = DEFAULT_STAGES.map((fallback) => {
     const row = rows.find((item) => item.callNumber === fallback.callNumber);
@@ -198,13 +204,19 @@ export async function saveStage(input: Record<string, unknown>, userId: string) 
   const templateName = typeof input.templateName === "string" && input.templateName.trim() ? input.templateName.trim() : null;
   const templateLanguage = typeof input.templateLanguage === "string" && input.templateLanguage.trim() ? input.templateLanguage.trim() : "pt_BR";
   const variables = parseVariables(input.variables);
+  const zeisTemplateName = typeof input.zeisTemplateName === "string" && input.zeisTemplateName.trim() ? input.zeisTemplateName.trim() : null;
+  const zeisTemplateLanguage = typeof input.zeisTemplateLanguage === "string" && input.zeisTemplateLanguage.trim() ? input.zeisTemplateLanguage.trim() : "pt_BR";
+  const zeisVariables = parseVariables(input.zeisVariables);
+  const brand = parseBrand(input.brand) ?? "oticas";
   const isActive = input.isActive === true;
-  if (isActive && !templateName) throw new BillingError("Escolha o modelo antes de ativar a chamada.");
+  const chosen = brand === "zeis" ? zeisTemplateName : templateName;
+  if (isActive && !chosen) throw new BillingError(`Escolha o modelo ${brandLabel(brand)} antes de ativar a chamada (é ele que vai ao cliente).`);
   if (templateName) await checkTemplate(templateName, templateLanguage, variables);
+  if (zeisTemplateName) await checkTemplate(zeisTemplateName, zeisTemplateLanguage, zeisVariables);
   const defaultName = CALL_LABEL[callNumber].replace(/^./, (letter) => letter.toUpperCase());
   const data = {
     name: typeof input.name === "string" && input.name.trim() ? input.name.trim().slice(0, 60) : defaultName,
-    templateName, templateLanguage, variables,
+    templateName, templateLanguage, variables, zeisTemplateName, zeisTemplateLanguage, zeisVariables, brand,
     // Negativo = dias ANTES do vencimento (lembrete); a 2ª chamada é sempre depois do vencimento.
     daysOverdue: clampInt(input.daysOverdue, callNumber === 1 ? -30 : 0, 365, callNumber === 1 ? 1 : 15 * (callNumber - 1)),
     minIntervalDays: callNumber > 1 ? clampInt(input.minIntervalDays, 0, 180, 7) : 0,
@@ -216,20 +228,30 @@ export async function saveStage(input: Record<string, unknown>, userId: string) 
 
 // ---------------------------------------------------------------- campanhas
 
-export type CampaignInput = { name: string; callNumber: CallNumber; filters: BillingFilters; allowSkip: boolean; templateName?: string; templateLanguage?: string; variables?: TemplateVariable[] };
+export type CampaignInput = {
+  name: string; callNumber: CallNumber; filters: BillingFilters; allowSkip: boolean; templateName?: string; templateLanguage?: string; variables?: TemplateVariable[];
+  /** Modelo da marca (Óticas Brasil / Zeis) configurado na régua; sem modelo avulso, vale o da marca. */
+  brand?: BillingBrand | null;
+  /** Trava: cliente com algum título vencido há mais dias que isto fica de fora (régua automática). */
+  maxCustomerDaysLate?: number | null;
+  automatic?: boolean;
+};
 
 async function campaignSetup(input: CampaignInput, audienceOnly = false) {
   const stage = (await getStages()).find((item) => item.callNumber === input.callNumber);
   if (!stage) throw new BillingError(`A ${CALL_LABEL[input.callNumber] ?? "chamada"} não existe na Régua de Cobrança.`);
-  const templateName = input.templateName || stage.templateName;
-  const templateLanguage = input.templateLanguage || stage.templateLanguage;
-  const variables = input.variables?.length ? input.variables : stage.variables;
+  // Sem modelo avulso, vale o modelo da marca pedida (ou a escolhida na régua para esta chamada).
+  const message = brandMessage(stage, input.brand ?? stage.brand);
+  const templateName = input.templateName || message.templateName;
+  const templateLanguage = input.templateName ? input.templateLanguage || "pt_BR" : message.templateLanguage;
+  const variables = input.variables?.length ? input.variables : message.variables;
+  const brand: BillingBrand | null = input.templateName ? input.brand ?? null : message.brand;
   const rule: StageRule = { callNumber: input.callNumber, daysOverdue: stage.daysOverdue, minIntervalDays: stage.minIntervalDays };
   // Etapa "Público" do assistente: contagem e auditoria sem exigir o modelo (ele é escolhido na etapa seguinte).
-  if (audienceOnly) return { template: null, templateName: templateName ?? "", templateLanguage, variables, rule };
-  if (!templateName) throw new BillingError(`Configure o modelo da ${CALL_LABEL[input.callNumber]} em Régua de Cobrança.`);
+  if (audienceOnly) return { template: null, templateName: templateName ?? "", templateLanguage, variables, rule, brand };
+  if (!templateName) throw new BillingError(`Configure o modelo ${brandLabel(message.brand)} da ${CALL_LABEL[input.callNumber]} em Régua de Cobrança.`);
   const template = await checkTemplate(templateName, templateLanguage, variables);
-  return { template, templateName, templateLanguage, variables, rule };
+  return { template, templateName, templateLanguage, variables, rule, brand };
 }
 
 /** Telefones que já receberam ou estão na fila para receber esta chamada (trava estrita por número). */
@@ -258,7 +280,8 @@ export async function loadCalledPhones(callNumber: number): Promise<Set<string>>
 
 async function buildPlan(input: CampaignInput, fresh = false, audienceOnly = false) {
   const setup = await campaignSetup(input, audienceOnly);
-  const { groups } = await getCustomers(input.filters, { fresh });
+  const { groups: found } = await getCustomers(input.filters, { fresh });
+  const groups = found.filter((group) => withinMaxDaysLate(group, input.maxCustomerDaysLate));
   const blocked = await blockedPhones();
   const alreadyCalledPhones = await loadCalledPhones(input.callNumber);
   const plan = planCampaign(groups, setup.rule, new Date(), {
@@ -299,13 +322,13 @@ export async function createCampaign(input: CampaignInput, user: { id: string; n
   // Etapa inativa na Régua não dispara: a prévia continua liberada, o envio não.
   const stage = (await getStages()).find((item) => item.callNumber === input.callNumber);
   if (stage && !stage.isActive) throw new BillingError(`A ${stage.name} está inativa na Régua de Cobrança. Ative a etapa para enviar.`);
-  const { plan, templateName, templateLanguage, variables, storeName } = await buildPlan(input, true);
+  const { plan, templateName, templateLanguage, variables, storeName, brand } = await buildPlan(input, true);
   const summary = summarizePlan(plan);
   if (!summary.eligible) throw new BillingError("Nenhum cliente apto para envio com esses filtros.");
   const campaign = await prisma.billingCampaign.create({
     data: {
       id: randomUUID(), name: input.name.slice(0, 120), callNumber: input.callNumber, templateName, templateLanguage, variables,
-      filters: input.filters as object, allowSkip: input.allowSkip, status: "sending", startedAt: new Date(), createdById: user.id, createdByName: user.name ?? null,
+      filters: input.filters as object, allowSkip: input.allowSkip, brand, automatic: input.automatic === true, status: "sending", startedAt: new Date(), createdById: user.id, createdByName: user.name ?? null,
     },
   });
   for (const item of plan) {
@@ -536,4 +559,83 @@ export async function savePipelineStages(input: unknown, userId: string) {
   const value = { stages: parsed.stages, updatedById: userId, updatedAt: new Date().toISOString() } as unknown as Prisma.InputJsonValue;
   await prisma.crmWorkspaceData.upsert({ where: { key: PIPELINE_KEY }, create: { key: PIPELINE_KEY, value }, update: { value } });
   return parsed.stages;
+}
+
+// ---------------------------------------------------------------- régua automática
+
+const AUTO_KEY = "billing.auto";
+const AUTO_RUN_PREFIX = "billing.auto.run.";
+
+export type AutoRunResult = { callNumber: number; stage: string; brand: string; campaignId?: string; queued?: number; skipped?: string };
+export type AutoReguaView = AutoReguaSettings & { lastRun: { day: string; at: string; results: AutoRunResult[] } | null };
+
+export async function getAutoRegua(): Promise<AutoReguaView> {
+  const row = await prisma.crmWorkspaceData.findUnique({ where: { key: AUTO_KEY }, select: { value: true } });
+  const value = (row?.value ?? {}) as Record<string, unknown>;
+  const lastRun = value.lastRun && typeof value.lastRun === "object" ? (value.lastRun as AutoReguaView["lastRun"]) : null;
+  return { ...parseAutoSettings(value), lastRun };
+}
+
+export async function saveAutoRegua(input: unknown, userId: string) {
+  const settings = parseAutoSettings(input);
+  if (settings.enabled) {
+    const stages = await getStages();
+    if (!stages.some((stage) => stage.isActive && brandMessage(stage).templateName)) throw new BillingError("Ative ao menos uma etapa com mensagem antes de ligar o envio automático.");
+  }
+  const current = await getAutoRegua();
+  const value = { ...settings, lastRun: current.lastRun, updatedById: userId, updatedAt: new Date().toISOString() } as unknown as Prisma.InputJsonValue;
+  await prisma.crmWorkspaceData.upsert({ where: { key: AUTO_KEY }, create: { key: AUTO_KEY, value }, update: { value } });
+  return getAutoRegua();
+}
+
+let autoRunning = false;
+
+/**
+ * Disparo diário da régua: no horário configurado, cada etapa ativa vira uma campanha com o modelo da marca escolhida
+ * (mesmas travas das campanhas manuais) e a trava de atraso máximo por cliente. Uma vez por dia: a chave do dia no
+ * banco (INSERT sem duplicar) garante que as duas cores do blue/green não disparam juntas.
+ */
+export async function runAutoRegua(now: Date = new Date()) {
+  if (autoRunning) return;
+  autoRunning = true;
+  try {
+    const settings = await getAutoRegua();
+    const clock = brClock(now);
+    if (!autoRunDue(settings, clock, settings.lastRun?.day ?? null)) return;
+    const claimed = await prisma.crmWorkspaceData.createMany({ data: [{ key: `${AUTO_RUN_PREFIX}${clock.day}`, value: { at: now.toISOString() } }], skipDuplicates: true });
+    if (claimed.count !== 1) return;
+
+    const today = clock.day;
+    const label = `${today.slice(8, 10)}/${today.slice(5, 7)}`;
+    // Vencimentos até 30 dias à frente (lembrete antes do vencimento) e o máximo para trás: a trava de atraso
+    // precisa enxergar o título mais antigo do cliente para tirá-lo da régua inteiro.
+    const back = MAX_RANGE_DAYS - 31;
+    const filters: BillingFilters = { dueFrom: addDays(today, -back), dueTo: addDays(today, 30), stores: [], stage: "any", minDaysLate: null, maxDaysLate: null, minAmount: null, maxAmount: null, search: null };
+    const results: AutoRunResult[] = [];
+    for (const stage of await getStages()) {
+      const message = brandMessage(stage);
+      const base = { callNumber: stage.callNumber, stage: stage.name, brand: brandLabel(message.brand) };
+      if (!stage.isActive) continue;
+      if (!message.templateName) { results.push({ ...base, skipped: `Sem modelo ${brandLabel(message.brand)}` }); continue; }
+      try {
+        const campaign = await createCampaign(
+          { name: `Régua automática · ${stage.name} · ${label}`, callNumber: stage.callNumber, filters, allowSkip: false, brand: message.brand, maxCustomerDaysLate: settings.maxDaysLate, automatic: true },
+          { id: "regua-automatica", name: "Régua automática" },
+        );
+        const queued = await prisma.billingDispatch.count({ where: { campaignId: campaign.id, status: "pending" } });
+        results.push({ ...base, campaignId: campaign.id, queued });
+      } catch (error) {
+        results.push({ ...base, skipped: error instanceof BillingError ? error.message : "Erro ao montar a campanha" });
+        if (!(error instanceof BillingError)) console.error(`[financeiro] régua automática ${stage.name}:`, error);
+      }
+    }
+    const fresh = await prisma.crmWorkspaceData.findUnique({ where: { key: AUTO_KEY }, select: { value: true } });
+    const value = { ...((fresh?.value ?? {}) as object), lastRun: { day: today, at: now.toISOString(), results } } as unknown as Prisma.InputJsonValue;
+    await prisma.crmWorkspaceData.update({ where: { key: AUTO_KEY }, data: { value } });
+    console.log(`[financeiro] régua automática ${today}: ${results.map((item) => `${item.stage}=${item.queued ?? item.skipped}`).join(" · ") || "nenhuma etapa ativa"}`);
+  } catch (error) {
+    console.error("[financeiro] régua automática:", error);
+  } finally {
+    autoRunning = false;
+  }
 }

@@ -34,6 +34,70 @@ export const parseCallNumber = (value: unknown): CallNumber | null => {
   return Number.isInteger(number) && number >= 1 && number <= MAX_CALLS ? number : null;
 };
 
+// ---------------------------------------------------------------- modelos por marca
+
+/** Cada chamada tem um modelo da Óticas Brasil e um da Zeis; `brand` da etapa diz qual vai ao cliente. */
+export type BillingBrand = "oticas" | "zeis";
+export const BILLING_BRANDS: readonly { id: BillingBrand; label: string }[] = [
+  { id: "oticas", label: "Óticas Brasil" },
+  { id: "zeis", label: "Zeis" },
+];
+export const brandLabel = (brand: string | null | undefined) => BILLING_BRANDS.find((item) => item.id === brand)?.label ?? "Modelo avulso";
+export const parseBrand = (value: unknown): BillingBrand | null => (value === "oticas" || value === "zeis" ? value : null);
+
+/** Mensagem de uma marca na etapa (a da Óticas Brasil usa os campos originais). */
+export type BrandMessage = { brand: BillingBrand; templateName: string | null; templateLanguage: string; variables: TemplateVariable[] };
+export type StageMessages = {
+  templateName: string | null; templateLanguage: string; variables: TemplateVariable[];
+  zeisTemplateName: string | null; zeisTemplateLanguage: string; zeisVariables: TemplateVariable[];
+  brand: BillingBrand;
+};
+export function brandMessage(stage: StageMessages, brand: BillingBrand = stage.brand): BrandMessage {
+  return brand === "zeis"
+    ? { brand, templateName: stage.zeisTemplateName, templateLanguage: stage.zeisTemplateLanguage, variables: stage.zeisVariables }
+    : { brand, templateName: stage.templateName, templateLanguage: stage.templateLanguage, variables: stage.variables };
+}
+
+// ---------------------------------------------------------------- régua automática
+
+export type AutoReguaSettings = {
+  /** Liga o disparo diário das etapas ativas. */
+  enabled: boolean;
+  /** Horário de Brasília (HH:MM) do disparo diário. */
+  sendTime: string;
+  /** Trava: cliente com algum título vencido há mais que isto não recebe cobrança automática (null = sem limite). */
+  maxDaysLate: number | null;
+};
+export const DEFAULT_AUTO_REGUA: AutoReguaSettings = { enabled: false, sendTime: "09:00", maxDaysLate: 60 };
+/** Depois do horário, a régua ainda roda por esta janela (ex.: servidor reiniciando); fora dela espera o dia seguinte. */
+export const AUTO_WINDOW_MINUTES = 180;
+export const MAX_AUTO_DAYS_LATE = 365;
+
+export function parseAutoSettings(raw: unknown): AutoReguaSettings {
+  const input = (typeof raw === "object" && raw !== null ? raw : {}) as Record<string, unknown>;
+  const time = typeof input.sendTime === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(input.sendTime) ? input.sendTime : DEFAULT_AUTO_REGUA.sendTime;
+  const max = input.maxDaysLate === null ? null : Math.round(Number(input.maxDaysLate ?? DEFAULT_AUTO_REGUA.maxDaysLate));
+  return {
+    enabled: input.enabled === true,
+    sendTime: time,
+    maxDaysLate: max === null || !Number.isFinite(max) ? null : Math.min(MAX_AUTO_DAYS_LATE, Math.max(1, max)),
+  };
+}
+
+const minutesOf = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
+
+/** A régua automática deve rodar agora? Uma vez por dia, a partir do horário e dentro da janela. */
+export function autoRunDue(settings: AutoReguaSettings, clock: { day: string; hour: number; minute: number }, lastRunDay: string | null) {
+  if (!settings.enabled || lastRunDay === clock.day) return false;
+  const now = clock.hour * 60 + clock.minute;
+  const start = minutesOf(settings.sendTime);
+  return now >= start && now < start + AUTO_WINDOW_MINUTES;
+}
+
+/** Trava da régua automática: o cliente sai inteiro se algum título passou do limite de atraso. */
+export const withinMaxDaysLate = (group: Pick<CustomerGroup, "daysLate">, maxDaysLate: number | null | undefined) =>
+  maxDaysLate === null || maxDaysLate === undefined || group.daysLate <= maxDaysLate;
+
 // ---------------------------------------------------------------- telefone
 
 /** DDDs válidos no Brasil (Anatel). */

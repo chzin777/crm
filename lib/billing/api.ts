@@ -1,6 +1,6 @@
 import "server-only";
 import { BillingError, type CampaignInput } from "@/lib/billing/service";
-import { parseCallNumber, parseFilters, parseVariables } from "@/lib/billing/rules";
+import { parseBrand, parseCallNumber, parseFilters, parseVariables } from "@/lib/billing/rules";
 
 /** Erro de regra vira 4xx com a mensagem; o resto vira 500 genérico (com log). */
 export function billingErrorResponse(error: unknown, scope: string) {
@@ -20,5 +20,6 @@ export function parseCampaignInput(body: Record<string, unknown>): CampaignInput
     templateName: typeof body.templateName === "string" ? body.templateName.trim() || undefined : undefined,
     templateLanguage: typeof body.templateLanguage === "string" ? body.templateLanguage.trim() || undefined : undefined,
     variables: parseVariables(body.variables),
+    brand: parseBrand(body.brand),
   };
 }

@@ -5,12 +5,15 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ArrowRight, Check, Info, Loader2, MessageCircle, PhoneOff, Phone, Plus, RefreshCw, RotateCcw, Save, Search, Send,
   ArrowDown, ArrowUp, ExternalLink, Settings2, Trash2, TriangleAlert, Users, Zap, ZapOff,
-  Ban, ChevronUp, Flag, Minus, Pencil, Route, ShieldCheck,
+  Ban, ChevronUp, Clock, Flag, Minus, Pencil, Route, ShieldCheck, CalendarClock, CircleCheck, CircleSlash,
 } from "lucide-react";
 import { useToast } from "@/components/ToastProvider";
 import { usePermissions } from "@/hooks/usePermissions";
 import { LoadingSpinner } from "@/components/LoadingSpinner";
-import { MAX_CALLS, TEMPLATE_VARIABLES, fillTemplate, type TemplateVariable } from "@/lib/billing/rules";
+import {
+  BILLING_BRANDS, DEFAULT_AUTO_REGUA, MAX_AUTO_DAYS_LATE, MAX_CALLS, TEMPLATE_VARIABLES, brandLabel, brandMessage, fillTemplate,
+  type AutoReguaSettings, type BillingBrand, type TemplateVariable,
+} from "@/lib/billing/rules";
 import {
   MAX_PIPELINE_STAGES, TRIGGER_KINDS, buildTimeline, pipelineTriggerText, sanitizePipelineStages, timelineWarnings, triggerLabel, triggerShortcuts,
   type ConfiguredColumn, type PipelineStageConfig, type PipelineTrigger, type PipelineTriggerKind,
@@ -21,7 +24,12 @@ import {
   type FilterState,
 } from "@/components/financeiro/shared";
 
-type Stage = { callNumber: number; name: string; templateName: string | null; templateLanguage: string; daysOverdue: number; minIntervalDays: number; variables: TemplateVariable[]; isActive: boolean };
+type Stage = {
+  callNumber: number; name: string; templateName: string | null; templateLanguage: string; daysOverdue: number; minIntervalDays: number; variables: TemplateVariable[]; isActive: boolean;
+  zeisTemplateName: string | null; zeisTemplateLanguage: string; zeisVariables: TemplateVariable[]; brand: BillingBrand;
+};
+type AutoRun = { callNumber: number; stage: string; brand: string; campaignId?: string; queued?: number; skipped?: string };
+type AutoRegua = AutoReguaSettings & { lastRun: { day: string; at: string; results: AutoRun[] } | null };
 type Template = { name: string; language: string; category: string; body: string; params: number };
 type Column = ConfiguredColumn;
 type PipelineData = { stages: Stage[]; columns: Column[]; unassigned: number; criticalDays: number; stores: { code: string; name: string }[] };
@@ -45,7 +53,10 @@ const sameStage = (left: Stage, right: Stage) =>
   left.callNumber === right.callNumber && left.name === right.name && left.daysOverdue === right.daysOverdue &&
   left.minIntervalDays === right.minIntervalDays && left.templateName === right.templateName &&
   left.templateLanguage === right.templateLanguage && left.isActive === right.isActive &&
-  left.variables.length === right.variables.length && left.variables.every((value, index) => value === right.variables[index]);
+  left.zeisTemplateName === right.zeisTemplateName && left.zeisTemplateLanguage === right.zeisTemplateLanguage && left.brand === right.brand &&
+  left.variables.join() === right.variables.join() && left.zeisVariables.join() === right.zeisVariables.join();
+/** Modelo que vai ao cliente (o da marca escolhida na etapa). */
+const sentTemplate = (stage: Stage) => brandMessage(stage).templateName;
 
 export default function ReguaPage() {
   const toast = useToast();
@@ -146,7 +157,7 @@ export default function ReguaPage() {
     if (!saved) return update(stage.callNumber, { isActive });
     // Grava só a situação, sobre a versão salva: outras edições em andamento continuam pendentes.
     // Exceção: ativar uma etapa cuja mensagem foi escolhida agora grava a etapa inteira (a Meta exige o modelo).
-    const whole = isActive && !saved.templateName && !!stage.templateName;
+    const whole = isActive && !sentTemplate(saved) && !!sentTemplate(stage);
     update(stage.callNumber, { isActive });
     setSaving(true);
     try {
@@ -154,7 +165,7 @@ export default function ReguaPage() {
       const fresh = data.stages.find((item) => item.callNumber === stage.callNumber);
       if (fresh) setSavedStages((current) => current?.map((item) => (item.callNumber === fresh.callNumber ? fresh : item)) ?? null);
       if (fresh && whole) update(stage.callNumber, fresh);
-      toast.success(`${stage.name}: ${isActive ? "Ativo" : "Inativo"}`, isActive ? "Campanhas desta chamada podem ser enviadas." : "Nenhuma campanha desta chamada é enviada.");
+      toast.success(`${stage.name}: ${isActive ? "Ativo" : "Inativo"}`, isActive ? "Entra no envio automático e nas campanhas desta chamada." : "Nada desta chamada é enviado.");
     } catch (error) {
       update(stage.callNumber, { isActive: !isActive });
       toast.error("Não foi possível mudar a situação", error instanceof Error ? error.message : undefined);
@@ -170,6 +181,7 @@ export default function ReguaPage() {
     const next: Stage = {
       callNumber, name: `${callNumber}ª Chamada`, templateName: null, templateLanguage: "pt_BR",
       daysOverdue: Math.max(1, last.daysOverdue + 15), minIntervalDays: 7, variables: [...last.variables], isActive: false,
+      zeisTemplateName: null, zeisTemplateLanguage: "pt_BR", zeisVariables: [...last.zeisVariables], brand: last.brand,
     };
     setStages([...stages, next]);
     setExpanded(callNumber);
@@ -279,6 +291,7 @@ export default function ReguaPage() {
           ) : (
             <>
               <ReguaGuide />
+              <AutoReguaCard canEdit={canEdit} stages={savedStages ?? []} />
               <ReguaFlow
                 timeline={timeline}
                 stages={stages}
@@ -370,8 +383,8 @@ export default function ReguaPage() {
 function ReguaGuide() {
   const items = [
     { icon: Route, title: "O que é", text: "A sequência de mensagens de cobrança pelo WhatsApp: do lembrete antes do vencimento às chamadas de quem está em atraso." },
-    { icon: Zap, title: "O que faz", text: "Define quando cada título fica apto para cada chamada e qual mensagem aprovada é usada. Só etapas ativas podem ser enviadas." },
-    { icon: Ban, title: "O que não faz", text: "Não envia sozinha: o envio sai quando você cria uma Campanha de Cobrança. Nunca repete a mesma chamada no mesmo título nem envia para número inválido ou descadastrado." },
+    { icon: Zap, title: "O que faz", text: "Define quando cada título fica apto para cada chamada e qual mensagem (Óticas Brasil ou Zeis) vai ao cliente. Com o envio automático ligado, dispara sozinha todo dia no horário escolhido." },
+    { icon: Ban, title: "O que não faz", text: "Nunca repete a mesma chamada no mesmo título, não envia para número inválido ou descadastrado e não cobra quem passou do limite de dias de atraso." },
   ];
   return (
     <section aria-label="Como funciona a régua" className="grid min-w-0 gap-3 rounded-2xl bg-[#051647] p-4 text-white sm:grid-cols-3 sm:gap-5 sm:p-5">
@@ -427,7 +440,7 @@ function StageEditor({ stage, canEdit, templates, templatesLoaded, templatesErro
     { id: "after", label: "Depois" },
   ];
   const setMoment = (next: Moment) => onChange({ daysOverdue: next === "on" ? 0 : next === "before" ? -Math.min(30, days || 1) : Math.min(365, days || 1) });
-  const canActivate = stage.isActive || !!stage.templateName;
+  const canActivate = stage.isActive || !!sentTemplate(stage);
   const rules = [
     "Título em aberto no VMSet",
     "WhatsApp válido e cliente não descadastrado (SAIR/PARAR)",
@@ -450,8 +463,8 @@ function StageEditor({ stage, canEdit, templates, templatesLoaded, templatesErro
           </div>
           <p className={fieldHint}>
             {!canActivate
-              ? "Para ativar, escolha a mensagem aprovada logo abaixo."
-              : stage.isActive ? "Ligado = Ativo: campanhas desta chamada podem ser enviadas." : "Desligado = Inativo: fica guardada, mas nenhuma campanha desta chamada é enviada."}
+              ? `Para ativar, escolha o modelo ${brandLabel(stage.brand)} logo abaixo (é ele que vai ao cliente).`
+              : stage.isActive ? "Ligado = Ativo: entra no envio automático e nas campanhas desta chamada." : "Desligado = Inativo: fica guardada, mas nada desta chamada é enviado."}
           </p>
         </div>
         <div className="min-w-0">
@@ -548,7 +561,8 @@ function ReguaFlow({ timeline, stages, savedStages, templates, templatesLoaded, 
           const stage = stages.find((item) => item.callNumber === mark.stage.callNumber) ?? mark.stage;
           const open = editing === stage.callNumber;
           const isNew = !savedStages.some((item) => item.callNumber === stage.callNumber);
-          const template = templates.find((item) => item.name === stage.templateName && item.language === stage.templateLanguage);
+          const sent = brandMessage(stage);
+          const template = templates.find((item) => item.name === sent.templateName && item.language === sent.templateLanguage);
           return (
             <li key={`stage-${stage.callNumber}`} className="grid min-w-0 grid-cols-[36px_minmax(0,1fr)] gap-x-3 sm:gap-x-4">
               <div className="flex flex-col items-center">
@@ -567,12 +581,13 @@ function ReguaFlow({ timeline, stages, savedStages, templates, templatesLoaded, 
                     <p className="mt-1 break-words text-xs text-slate-600 dark:text-slate-300">{triggerSentence(stage)}{mark.day !== stage.daysOverdue ? `. Na prática, a partir de ${dayLabel(mark.day)}.` : "."}</p>
                     <p className="mt-1.5 flex min-w-0 flex-wrap items-center gap-x-1.5 text-[11px]">
                       <MessageCircle className="h-3 w-3 shrink-0 text-slate-400" />
-                      {template || (stage.templateName && !templatesLoaded) ? <span className="min-w-0 truncate text-slate-500 dark:text-slate-400">Mensagem: {stage.templateName}</span>
-                        : <button type="button" disabled={!canEdit} onClick={() => onEdit(stage.callNumber)} className="cursor-pointer font-semibold text-[#b4521f] hover:underline disabled:cursor-default disabled:no-underline dark:text-[#F7915E]">{stage.templateName ? "Mensagem indisponível · trocar" : "Sem mensagem · escolher"}</button>}
+                      <span className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-bold ${sent.brand === "zeis" ? "bg-[#F7915E]/15 text-[#9a3d12] dark:text-[#F7915E]" : "bg-[#002187]/10 text-[#002187] dark:bg-[#C4D600]/15 dark:text-[#C4D600]"}`}>{brandLabel(sent.brand)}</span>
+                      {template || (sent.templateName && !templatesLoaded) ? <span className="min-w-0 truncate text-slate-500 dark:text-slate-400">{sent.templateName}</span>
+                        : <button type="button" disabled={!canEdit} onClick={() => onEdit(stage.callNumber)} className="cursor-pointer font-semibold text-[#b4521f] hover:underline disabled:cursor-default disabled:no-underline dark:text-[#F7915E]">{sent.templateName ? "Mensagem indisponível · trocar" : "Sem mensagem · escolher"}</button>}
                     </p>
                   </div>
                   <div className="flex shrink-0 items-center gap-1">
-                    <StatusSwitch checked={stage.isActive} disabled={!canEdit || (!stage.isActive && !stage.templateName)} title={!stage.isActive && !stage.templateName ? "Escolha a mensagem antes de ativar" : undefined} label={`Situação da ${stage.name}`} onChange={(isActive) => onToggle(stage, isActive)} />
+                    <StatusSwitch checked={stage.isActive} disabled={!canEdit || (!stage.isActive && !sentTemplate(stage))} title={!stage.isActive && !sentTemplate(stage) ? `Escolha o modelo ${brandLabel(stage.brand)} antes de ativar` : undefined} label={`Situação da ${stage.name}`} onChange={(isActive) => onToggle(stage, isActive)} />
                     {canEdit && (
                       <button type="button" aria-expanded={open} onClick={() => onEdit(open ? null : stage.callNumber)} className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold text-[#002187] hover:bg-[#002187]/5 dark:text-[#C4D600] dark:hover:bg-white/5">
                         {open ? <ChevronUp className="h-3.5 w-3.5" /> : <Pencil className="h-3.5 w-3.5" />}<span className="hidden sm:inline">{open ? "Fechar" : "Editar"}</span>
@@ -652,37 +667,140 @@ function StageMessage({ stage, templates, templatesError, templatesLoaded, onCha
   stage: Stage; templates: Template[]; templatesError: string; templatesLoaded: boolean;
   onChange: (patch: Partial<Stage>) => void;
 }) {
-  const template = templates.find((item) => item.name === stage.templateName && item.language === stage.templateLanguage) ?? null;
-  const preview = useMemo(() => (template ? fillTemplate(template.body, stage.variables.map((key) => SAMPLE[key])) : ""), [template, stage.variables]);
+  // Aba aberta (o que está sendo editado) é independente da marca que vai ao cliente.
+  const [view, setView] = useState<BillingBrand>(stage.brand);
+  const isReady = (brand: BillingBrand) => {
+    const message = brandMessage(stage, brand);
+    return !!message.templateName && templates.some((item) => item.name === message.templateName && item.language === message.templateLanguage);
+  };
+  const message = brandMessage(stage, view);
+  const patchSlot = (patch: { templateName?: string | null; templateLanguage?: string; variables?: TemplateVariable[] }) => {
+    if (view === "oticas") return onChange(patch);
+    onChange({
+      ...(patch.templateName !== undefined ? { zeisTemplateName: patch.templateName } : {}),
+      ...(patch.templateLanguage !== undefined ? { zeisTemplateLanguage: patch.templateLanguage } : {}),
+      ...(patch.variables !== undefined ? { zeisVariables: patch.variables } : {}),
+    });
+  };
+  // Tirar o modelo da marca que vai ao cliente desativa a etapa (sem mensagem não há envio).
+  const clearSlot = () => {
+    patchSlot({ templateName: null });
+    if (view === stage.brand) onChange({ isActive: false });
+  };
+  // Trocar para uma marca sem modelo desativa a etapa até escolher o modelo.
+  const chooseBrand = (brand: BillingBrand) => onChange({ brand, ...(brandMessage(stage, brand).templateName ? {} : { isActive: false }) });
+  return (
+    <section className="min-w-0 space-y-3 rounded-xl border border-slate-200 p-3 sm:p-4 dark:border-slate-700" aria-label={`Mensagens da ${stage.name}`}>
+      <header className="flex min-w-0 flex-wrap items-start justify-between gap-2">
+        <div className="min-w-0">
+          <h4 className={`${fieldTitle} flex items-center gap-1.5`}><MessageCircle className="h-3.5 w-3.5 text-[#002187] dark:text-[#C4D600]" />Mensagens da etapa</h4>
+          <p className={fieldHint}>Um modelo da Óticas Brasil e um da Zeis, ambos aprovados pela Meta. Escolha qual vai ao cliente nesta chamada.</p>
+        </div>
+        <Link href="/modelos" className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#002187] underline-offset-2 hover:underline dark:text-[#C4D600]">Criar ou editar modelos<ExternalLink className="h-3 w-3" /></Link>
+      </header>
+
+      <div className="min-w-0 rounded-xl bg-slate-50 p-3 dark:bg-white/[0.04]">
+        <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">Enviar ao cliente</p>
+        <div role="radiogroup" aria-label={`Modelo enviado na ${stage.name}`} className="mt-2 grid min-w-0 gap-2 sm:grid-cols-2">
+          {BILLING_BRANDS.map((item) => {
+            const selected = stage.brand === item.id;
+            const slot = brandMessage(stage, item.id);
+            return (
+              <button
+                key={item.id}
+                type="button"
+                role="radio"
+                aria-checked={selected}
+                onClick={() => { chooseBrand(item.id); setView(item.id); }}
+                className={`flex min-w-0 cursor-pointer items-start gap-2.5 rounded-lg border-2 p-2.5 text-left transition-colors ${selected ? "border-[#002187] bg-white shadow-sm dark:border-[#C4D600] dark:bg-[#051647]" : "border-transparent bg-white/60 hover:border-slate-300 dark:bg-white/[0.03] dark:hover:border-slate-600"}`}
+              >
+                <span className={`mt-0.5 grid h-4 w-4 shrink-0 place-items-center rounded-full border-2 ${selected ? "border-[#002187] dark:border-[#C4D600]" : "border-slate-300 dark:border-slate-600"}`}>
+                  {selected && <span className="h-2 w-2 rounded-full bg-[#002187] dark:bg-[#C4D600]" />}
+                </span>
+                <span className="min-w-0">
+                  <span className="block text-xs font-bold text-[#051647] dark:text-white">{item.label}</span>
+                  <span className={`mt-0.5 flex min-w-0 items-center gap-1 text-[11px] ${isReady(item.id) ? "text-slate-500 dark:text-slate-400" : "text-[#9a3d12] dark:text-[#F7915E]"}`}>
+                    {isReady(item.id) ? <CircleCheck className="h-3 w-3 shrink-0 text-emerald-600 dark:text-emerald-400" /> : <CircleSlash className="h-3 w-3 shrink-0" />}
+                    <span className="truncate">{slot.templateName ? slot.templateName : "Sem modelo escolhido"}</span>
+                  </span>
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      <div role="tablist" aria-label="Editar modelo da marca" className="flex min-w-0 gap-1 border-b border-slate-200 dark:border-slate-700">
+        {BILLING_BRANDS.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            role="tab"
+            aria-selected={view === item.id}
+            onClick={() => setView(item.id)}
+            className={`-mb-px inline-flex cursor-pointer items-center gap-1.5 border-b-2 px-3 py-2 text-xs font-bold transition-colors ${view === item.id ? "border-[#002187] text-[#002187] dark:border-[#C4D600] dark:text-[#C4D600]" : "border-transparent text-slate-500 hover:text-[#051647] dark:text-slate-400 dark:hover:text-white"}`}
+          >
+            Modelo {item.label}
+            {stage.brand === item.id && <span className="rounded-full bg-[#C4D600]/25 px-1.5 py-0.5 text-[9px] font-bold uppercase text-[#051647] dark:text-[#C4D600]">Em uso</span>}
+          </button>
+        ))}
+      </div>
+
+      <BrandSlot
+        key={view}
+        brand={view}
+        inUse={stage.brand === view}
+        stageName={stage.name}
+        message={message}
+        templates={templates}
+        templatesError={templatesError}
+        templatesLoaded={templatesLoaded}
+        onChange={patchSlot}
+        onClear={clearSlot}
+        onUse={() => chooseBrand(view)}
+      />
+    </section>
+  );
+}
+
+/** Modelo de uma marca: escolha do modelo aprovado, mapeamento das variáveis e prévia do WhatsApp. */
+function BrandSlot({ brand, inUse, stageName, message, templates, templatesError, templatesLoaded, onChange, onClear, onUse }: {
+  brand: BillingBrand; inUse: boolean; stageName: string; message: { templateName: string | null; templateLanguage: string; variables: TemplateVariable[] };
+  templates: Template[]; templatesError: string; templatesLoaded: boolean;
+  onChange: (patch: { templateName?: string | null; templateLanguage?: string; variables?: TemplateVariable[] }) => void; onClear: () => void; onUse: () => void;
+}) {
+  const template = templates.find((item) => item.name === message.templateName && item.language === message.templateLanguage) ?? null;
+  const preview = useMemo(() => (template ? fillTemplate(template.body, message.variables.map((key) => SAMPLE[key])) : ""), [template, message.variables]);
   function pickTemplate(value: string) {
     const [name, language] = value.split("|");
     const next = templates.find((item) => item.name === name && item.language === language);
-    if (!next) return onChange({ templateName: null, isActive: false });
-    const variables = Array.from({ length: next.params }, (_, index) => stage.variables[index] ?? TEMPLATE_VARIABLES[index % TEMPLATE_VARIABLES.length].key);
+    if (!next) return onClear();
+    const variables = Array.from({ length: next.params }, (_, index) => message.variables[index] ?? TEMPLATE_VARIABLES[index % TEMPLATE_VARIABLES.length].key);
     onChange({ templateName: next.name, templateLanguage: next.language, variables });
   }
-  const status = template ? "approved" : stage.templateName && !templatesLoaded ? "checking" : stage.templateName ? "missing" : "none";
+  const status = template ? "approved" : message.templateName && !templatesLoaded ? "checking" : message.templateName ? "missing" : "none";
+  const label = brandLabel(brand);
   return (
-    <section className="min-w-0 space-y-3 rounded-xl border border-slate-200 p-3 sm:p-4 dark:border-slate-700" aria-label={`Mensagem da ${stage.name}`}>
-      <header className="flex min-w-0 flex-wrap items-start justify-between gap-2">
-        <div className="min-w-0">
-          <h4 className={`${fieldTitle} flex items-center gap-1.5`}><MessageCircle className="h-3.5 w-3.5 text-[#002187] dark:text-[#C4D600]" />Mensagem da etapa</h4>
-          <p className={fieldHint}>Escolha um modelo já aprovado pela Meta (envio fora da janela de 24 h).</p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <span className={`inline-flex items-center gap-1 rounded-full px-2 py-1 text-[10px] font-bold ${status === "approved" ? "bg-[#C4D600]/20 text-[#051647] dark:text-[#C4D600]" : status === "missing" ? "bg-[#F7915E]/15 text-[#9a3d12] dark:text-[#F7915E]" : "bg-slate-100 text-slate-600 dark:bg-white/10 dark:text-slate-300"}`}>
-            {status === "approved" ? <><Check className="h-3 w-3" />Aprovado</> : status === "checking" ? "Verificando" : status === "missing" ? "Indisponível" : "Sem modelo"}
-          </span>
-          <Link href="/modelos" className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#002187] underline-offset-2 hover:underline dark:text-[#C4D600]">Criar ou editar modelos<ExternalLink className="h-3 w-3" /></Link>
-        </div>
-      </header>
+    <div className="min-w-0 space-y-3" role="tabpanel" aria-label={`Modelo ${label}`}>
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+        <span className={`inline-flex items-center gap-1 rounded-full px-2 py-1 text-[10px] font-bold ${status === "approved" ? "bg-[#C4D600]/20 text-[#051647] dark:text-[#C4D600]" : status === "missing" ? "bg-[#F7915E]/15 text-[#9a3d12] dark:text-[#F7915E]" : "bg-slate-100 text-slate-600 dark:bg-white/10 dark:text-slate-300"}`}>
+          {status === "approved" ? <><Check className="h-3 w-3" />Aprovado</> : status === "checking" ? "Verificando" : status === "missing" ? "Indisponível" : "Sem modelo"}
+        </span>
+        {inUse ? (
+          <span className="text-[11px] font-semibold text-[#002187] dark:text-[#C4D600]">Este é o modelo enviado ao cliente na {stageName}.</span>
+        ) : (
+          <button type="button" onClick={onUse} className="inline-flex cursor-pointer items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold text-[#002187] hover:bg-[#002187]/5 dark:text-[#C4D600] dark:hover:bg-white/5">
+            <Send className="h-3 w-3" />Usar o modelo {label} no envio
+          </button>
+        )}
+      </div>
 
       <div className="grid min-w-0 items-stretch gap-4 xl:grid-cols-2">
         <div className="flex min-w-0 flex-col gap-3">
-          <label className={labelClass}>Modelo aprovado pela Meta
-            <select className={`${inputClass} mt-1 cursor-pointer normal-case tracking-normal`} value={stage.templateName ? `${stage.templateName}|${stage.templateLanguage}` : ""} onChange={(event) => pickTemplate(event.target.value)}>
+          <label className={labelClass}>Modelo {label} aprovado pela Meta
+            <select className={`${inputClass} mt-1 cursor-pointer normal-case tracking-normal`} value={message.templateName ? `${message.templateName}|${message.templateLanguage}` : ""} onChange={(event) => pickTemplate(event.target.value)}>
               <option value="">Selecione um modelo aprovado</option>
-              {stage.templateName && !template && <option value={`${stage.templateName}|${stage.templateLanguage}`}>{stage.templateName} · {stage.templateLanguage} (indisponível)</option>}
+              {message.templateName && !template && <option value={`${message.templateName}|${message.templateLanguage}`}>{message.templateName} · {message.templateLanguage} (indisponível)</option>}
               {templates.map((item) => <option key={`${item.name}|${item.language}`} value={`${item.name}|${item.language}`}>{item.name} · {item.language}</option>)}
             </select>
             {template && <span className="mt-1 block text-[10px] font-medium normal-case tracking-normal text-slate-500 dark:text-slate-400">Aprovado · idioma {template.language} · {template.category} · {template.params} variável(is)</span>}
@@ -691,13 +809,13 @@ function StageMessage({ stage, templates, templatesError, templatesLoaded, onCha
           </label>
           <div className="min-w-0 flex-1 rounded-xl border border-slate-200 p-3 dark:border-slate-700">
             <h3 className={labelClass}>Mapeamento de variáveis</h3>
-            {template && stage.variables.length ? (
+            {template && message.variables.length ? (
               <div className="mt-2 grid min-w-0 gap-2 sm:grid-cols-2 xl:grid-cols-1 2xl:grid-cols-2">
-                {stage.variables.map((key, index) => (
+                {message.variables.map((key, index) => (
                   <label key={index} className="flex min-w-0 items-center gap-2 text-xs text-slate-600 dark:text-slate-300">
                     <span className="shrink-0 rounded bg-slate-100 px-1.5 py-1 font-mono text-[11px] dark:bg-white/10">{`{{${index + 1}}}`}</span>
                     <ArrowRight className="h-3 w-3 shrink-0 text-slate-400" />
-                    <select aria-label={`Variável ${index + 1}`} className={`${inputClass} cursor-pointer`} value={key} onChange={(event) => onChange({ variables: stage.variables.map((item, position) => (position === index ? event.target.value as TemplateVariable : item)) })}>
+                    <select aria-label={`Variável ${index + 1}`} className={`${inputClass} cursor-pointer`} value={key} onChange={(event) => onChange({ variables: message.variables.map((item, position) => (position === index ? event.target.value as TemplateVariable : item)) })}>
                       {TEMPLATE_VARIABLES.map((variable) => <option key={variable.key} value={variable.key}>{variable.label}</option>)}
                     </select>
                   </label>
@@ -709,10 +827,10 @@ function StageMessage({ stage, templates, templatesError, templatesLoaded, onCha
           </div>
         </div>
 
-        <section aria-label={`Pré-visualização do WhatsApp para ${stage.name}`} className="flex min-w-0 flex-col overflow-hidden rounded-xl border border-slate-200 bg-slate-50 dark:border-slate-700 dark:bg-[#051647]">
+        <section aria-label={`Pré-visualização do WhatsApp do modelo ${label}`} className="flex min-w-0 flex-col overflow-hidden rounded-xl border border-slate-200 bg-slate-50 dark:border-slate-700 dark:bg-[#051647]">
           <header className="flex items-center gap-2 border-b border-slate-200 bg-white px-3 py-2.5 dark:border-slate-700 dark:bg-[#07194f]">
             <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[#C4D600]/25 text-[#051647] dark:text-[#C4D600]"><MessageCircle className="h-4 w-4" /></span>
-            <div className="min-w-0"><p className="text-xs font-bold text-[#051647] dark:text-white">Prévia do WhatsApp</p><p className="text-[10px] text-slate-500 dark:text-slate-400">Mensagem como o cliente verá</p></div>
+            <div className="min-w-0"><p className="text-xs font-bold text-[#051647] dark:text-white">Prévia do WhatsApp · {label}</p><p className="text-[10px] text-slate-500 dark:text-slate-400">Mensagem como o cliente verá</p></div>
           </header>
           <div className="flex min-h-40 flex-1 items-end bg-[#f7f8f5] p-3 dark:bg-[#07194f]">
             {template ? (
@@ -723,13 +841,124 @@ function StageMessage({ stage, templates, templatesError, templatesLoaded, onCha
             ) : (
               <div className="m-auto max-w-xs py-4 text-center">
                 <MessageCircle className="mx-auto h-6 w-6 text-slate-300 dark:text-slate-500" />
-                <p className="mt-2 text-xs font-semibold text-slate-500 dark:text-slate-300">Selecione um modelo aprovado para ver a mensagem.</p>
+                <p className="mt-2 text-xs font-semibold text-slate-500 dark:text-slate-300">Selecione o modelo {label} para ver a mensagem.</p>
               </div>
             )}
           </div>
         </section>
       </div>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Régua automática                                                    */
+/* ------------------------------------------------------------------ */
+
+const sameAuto = (left: AutoReguaSettings, right: AutoReguaSettings) => left.enabled === right.enabled && left.sendTime === right.sendTime && left.maxDaysLate === right.maxDaysLate;
+
+/** Envio automático diário: liga/desliga, horário padrão e trava de atraso máximo, com a última execução. */
+function AutoReguaCard({ canEdit, stages }: { canEdit: boolean; stages: Stage[] }) {
+  const toast = useToast();
+  const [saved, setSaved] = useState<AutoRegua | null>(null);
+  const [draft, setDraft] = useState<AutoReguaSettings>(DEFAULT_AUTO_REGUA);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    fetch("/api/financeiro/regua/automatica", { cache: "no-store" })
+      .then((response) => readJson<{ auto: AutoRegua }>(response))
+      .then((data) => { setSaved(data.auto); setDraft(data.auto); })
+      .catch((error: unknown) => toast.error("Envio automático", error instanceof Error ? error.message : undefined));
+  }, [toast]);
+
+  const ready = stages.filter((stage) => stage.isActive && sentTemplate(stage));
+  const dirty = !!saved && !sameAuto(draft, saved);
+  const limited = draft.maxDaysLate !== null;
+
+  async function save(next: AutoReguaSettings) {
+    setSaving(true);
+    try {
+      const data = await readJson<{ auto: AutoRegua }>(await fetch("/api/financeiro/regua/automatica", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(next) }));
+      setSaved(data.auto);
+      setDraft(data.auto);
+      toast.success("Envio automático salvo", data.auto.enabled ? `Todo dia às ${data.auto.sendTime}.` : "Desligado: só campanhas manuais.");
+    } catch (error) {
+      toast.error("Não foi possível salvar o envio automático", error instanceof Error ? error.message : undefined);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  if (!saved) return <section className={`${cardClass} flex justify-center py-8`}><LoadingSpinner label="Carregando envio automático" /></section>;
+  const last = saved.lastRun;
+  return (
+    <section aria-label="Envio automático da régua" className={`${cardClass} min-w-0 space-y-4 p-4 sm:p-6`}>
+      <header className="flex min-w-0 flex-wrap items-start justify-between gap-3">
+        <div className="flex min-w-0 items-start gap-3">
+          <span className={`grid h-9 w-9 shrink-0 place-items-center rounded-lg ${draft.enabled ? "bg-[#051647] text-[#C4D600] dark:bg-[#C4D600] dark:text-[#051647]" : "bg-slate-100 text-slate-500 dark:bg-white/10 dark:text-slate-300"}`}>{draft.enabled ? <Zap className="h-4 w-4" /> : <ZapOff className="h-4 w-4" />}</span>
+          <div className="min-w-0">
+            <h2 className="text-base font-bold text-[#051647] dark:text-white">Envio automático</h2>
+            <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+              {draft.enabled
+                ? `Todo dia às ${draft.sendTime}, cada etapa ativa envia para quem ficou apto${limited ? `, exceto clientes com mais de ${draft.maxDaysLate} dias de atraso` : ""}.`
+                : "Desligado: a régua só envia pelas Campanhas de Cobrança."}
+            </p>
+          </div>
+        </div>
+        <AutoSwitch checked={draft.enabled} disabled={!canEdit || saving || (!draft.enabled && !ready.length)} title={!draft.enabled && !ready.length ? "Ative ao menos uma etapa com mensagem" : undefined} onChange={(enabled) => setDraft({ ...draft, enabled })} />
+      </header>
+
+      <fieldset disabled={!canEdit || saving} className="grid min-w-0 gap-4 md:grid-cols-2">
+        <div className="min-w-0">
+          <label htmlFor="auto-send-time" className={`${fieldTitle} flex items-center gap-1.5`}><Clock className="h-3.5 w-3.5 text-[#002187] dark:text-[#C4D600]" />Horário padrão do disparo</label>
+          <input id="auto-send-time" type="time" step={300} value={draft.sendTime} onChange={(event) => event.target.value && setDraft({ ...draft, sendTime: event.target.value.slice(0, 5) })} className={`${inputClass} mt-1.5 h-10 cursor-pointer font-semibold tabular-nums`} />
+          <p className={fieldHint}>Horário de Brasília. Se o servidor estiver fora nesse momento, dispara em até 3 h; depois disso, só no dia seguinte.</p>
+        </div>
+        <div className="min-w-0">
+          <span className={`${fieldTitle} flex items-center gap-1.5`}><ShieldCheck className="h-3.5 w-3.5 text-[#002187] dark:text-[#C4D600]" />Trava de atraso</span>
+          <label className="mt-1.5 flex min-h-10 cursor-pointer items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-200">
+            <input type="checkbox" className="h-4 w-4 cursor-pointer accent-[#002187]" checked={limited} onChange={(event) => setDraft({ ...draft, maxDaysLate: event.target.checked ? saved.maxDaysLate ?? DEFAULT_AUTO_REGUA.maxDaysLate : null })} />
+            Não cobrar automaticamente quem está muito atrasado
+          </label>
+          {limited && (
+            <div className="mt-1">
+              <NumberStepper label="dias máximos de atraso" value={draft.maxDaysLate ?? 1} min={1} max={MAX_AUTO_DAYS_LATE} suffix="dias de atraso no máximo" onChange={(maxDaysLate) => setDraft({ ...draft, maxDaysLate })} />
+            </div>
+          )}
+          <p className={fieldHint}>{limited ? `Cliente com algum título vencido há mais de ${draft.maxDaysLate} dias fica fora do envio automático (siga com ele pela equipe ou por campanha manual).` : "Sem trava: o envio automático cobra qualquer atraso."}</p>
+        </div>
+      </fieldset>
+
+      <div className="flex min-w-0 flex-col gap-3 rounded-xl bg-slate-50 p-3 sm:flex-row sm:items-center sm:justify-between dark:bg-white/[0.04]">
+        <div className="min-w-0 space-y-1 text-[11px] text-slate-600 dark:text-slate-300">
+          <p className="flex min-w-0 flex-wrap items-center gap-1.5">
+            <Route className="h-3.5 w-3.5 shrink-0 text-[#002187] dark:text-[#C4D600]" />
+            {ready.length ? <>Etapas que entram: {ready.map((stage) => `${stage.name} (${brandLabel(stage.brand)})`).join(" · ")}</> : <span className="font-semibold text-[#9a3d12] dark:text-[#F7915E]">Nenhuma etapa ativa com mensagem.</span>}
+          </p>
+          <p className="flex min-w-0 flex-wrap items-center gap-1.5">
+            <CalendarClock className="h-3.5 w-3.5 shrink-0 text-[#002187] dark:text-[#C4D600]" />
+            {last ? <>Última execução: {brDate(last.day)} · {last.results.length ? last.results.map((item) => `${item.stage}: ${item.queued !== undefined ? `${int(item.queued)} envio(s)` : item.skipped}`).join(" · ") : "nenhuma etapa ativa"}</> : "Ainda não executou."}
+          </p>
+        </div>
+        {canEdit && dirty && (
+          <div className="grid shrink-0 grid-cols-2 gap-2 sm:flex">
+            <button type="button" className={ghostButton} disabled={saving} onClick={() => setDraft(saved)}><RotateCcw className="h-3.5 w-3.5" />Descartar</button>
+            <button type="button" className={primaryButton} disabled={saving} onClick={() => void save(draft)}>{saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}Salvar</button>
+          </div>
+        )}
+      </div>
     </section>
+  );
+}
+
+function AutoSwitch({ checked, disabled, title, onChange }: { checked: boolean; disabled: boolean; title?: string; onChange: (value: boolean) => void }) {
+  return (
+    <button type="button" role="switch" aria-checked={checked} aria-label="Envio automático" title={title} disabled={disabled} onClick={() => onChange(!checked)} className="inline-flex cursor-pointer items-center gap-2 disabled:cursor-not-allowed disabled:opacity-50">
+      <span className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${checked ? "bg-[#002187] dark:bg-[#C4D600]" : "bg-slate-300 dark:bg-slate-600"}`}>
+        <span className={`h-5 w-5 rounded-full bg-white shadow transition-transform ${checked ? "translate-x-[22px]" : "translate-x-0.5"}`} />
+      </span>
+      <span className={`text-xs font-bold ${checked ? "text-[#002187] dark:text-[#C4D600]" : "text-slate-500 dark:text-slate-400"}`}>{checked ? "Ligado" : "Desligado"}</span>
+    </button>
   );
 }
 

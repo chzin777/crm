@@ -1549,6 +1549,12 @@ model BillingStage {
   minIntervalDays  Int      @default(0)
   /// Ordem das variáveis do modelo ({{1}}, {{2}}...): nome, loja, valor, vencimento, referencia...
   variables        Json     @default("[]")
+  /// Modelo da Zeis para a mesma chamada (o de cima é o da Óticas Brasil).
+  zeisTemplateName     String?
+  zeisTemplateLanguage String   @default("pt_BR")
+  zeisVariables        Json     @default("[]")
+  /// Qual modelo vai ao cliente nesta chamada: oticas | zeis.
+  brand            String   @default("oticas")
   isActive         Boolean  @default(true)
   updatedById      String?
   createdAt        DateTime @default(now()) @db.Timestamptz(6)
@@ -1568,6 +1574,10 @@ model BillingCampaign {
   filters          Json              @default("{}")
   /// 2ª chamada sem a 1ª enviada antes (ação explícita da campanha).
   allowSkip        Boolean           @default(false)
+  /// Modelo usado: oticas | zeis (null = campanhas antigas / modelo avulso).
+  brand            String?
+  /// Criada pela régua automática (horário diário em /financeiro/regua).
+  automatic        Boolean           @default(false)
   /// sending | paused | done | cancelled
   status           String            @default("sending")
   pauseReason      String?

@@ -3,9 +3,12 @@
  * validação de cada etapa, modelo padrão da chamada (Régua), ajuste das variáveis ao modelo, prévia ao vivo e
  * corpo enviado à API. Testado em tests/billing-wizard.test.ts.
  */
-import { fillTemplate, TEMPLATE_VARIABLES, type CallNumber, type PlanSummary, type TemplateVariable } from "@/lib/billing/rules";
+import { brandMessage, fillTemplate, TEMPLATE_VARIABLES, type BillingBrand, type CallNumber, type PlanSummary, type TemplateVariable } from "@/lib/billing/rules";
 
-export type WizardStage = { callNumber: CallNumber; templateName: string | null; templateLanguage: string; variables: TemplateVariable[]; daysOverdue: number; minIntervalDays: number; isActive: boolean };
+export type WizardStage = {
+  callNumber: CallNumber; templateName: string | null; templateLanguage: string; variables: TemplateVariable[]; daysOverdue: number; minIntervalDays: number; isActive: boolean;
+  zeisTemplateName?: string | null; zeisTemplateLanguage?: string; zeisVariables?: TemplateVariable[]; brand?: BillingBrand;
+};
 export type WizardTemplate = { name: string; language: string; body: string; params: number; headerText?: string | null; footer?: string | null; buttons?: string[] };
 
 export type BillingWizardState = {
@@ -16,6 +19,8 @@ export type BillingWizardState = {
   audience: PlanSummary | null;
   template: WizardTemplate | null;
   variables: TemplateVariable[];
+  /** Marca do modelo da régua (Óticas Brasil / Zeis); null = modelo avulso escolhido à mão. */
+  brand?: BillingBrand | null;
 };
 
 export const BILLING_STEPS = ["Identificação e chamada", "Público e filtros", "Mensagem", "Revisão e disparo"] as const;
@@ -35,11 +40,14 @@ export function validateBillingStep(step: number, state: BillingWizardState): st
   return validateBillingStep(1, state) || validateBillingStep(2, state) || validateBillingStep(3, state);
 }
 
-/** Modelo e variáveis padrão da chamada escolhida (configurados na Régua), quando existem e estão aprovados. */
-export function stageDefaults(stages: WizardStage[], templates: WizardTemplate[], callNumber: CallNumber) {
+/** Modelo e variáveis padrão da chamada escolhida (configurados na Régua, da marca pedida ou da escolhida na régua). */
+export function stageDefaults(stages: WizardStage[], templates: WizardTemplate[], callNumber: CallNumber, brand?: BillingBrand | null) {
   const stage = stages.find((item) => item.callNumber === callNumber) ?? null;
-  const template = stage?.templateName ? templates.find((item) => item.name === stage.templateName && item.language === stage.templateLanguage) ?? null : null;
-  return { stage, template, variables: template ? fitVariables(stage?.variables ?? [], template.params) : [] };
+  const message = stage
+    ? brandMessage({ zeisTemplateName: null, zeisTemplateLanguage: "pt_BR", zeisVariables: [], brand: "oticas", ...stage }, brand ?? stage.brand ?? "oticas")
+    : null;
+  const template = message?.templateName ? templates.find((item) => item.name === message.templateName && item.language === message.templateLanguage) ?? null : null;
+  return { stage, template, brand: message?.brand ?? brand ?? "oticas", variables: template ? fitVariables(message?.variables ?? [], template.params) : [] };
 }
 
 const DEFAULT_ORDER: TemplateVariable[] = ["nome", "valor", "vencimento", "loja", "referencia", "dias_atraso", "parcelas", "nome_completo"];
@@ -78,6 +86,7 @@ export function campaignPayload(state: BillingWizardState, filters: unknown, aud
     allowSkip: state.callNumber > 1 && state.allowSkip,
     filters,
     ...(state.template ? { templateName: state.template.name, templateLanguage: state.template.language, variables: state.variables } : {}),
+    ...(state.brand ? { brand: state.brand } : {}),
     ...(audienceOnly ? { audienceOnly: true } : {}),
   };
 }

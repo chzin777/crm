@@ -211,3 +211,32 @@ describe("etapas extras da régua (3ª chamada em diante)", () => {
     expect(parseCallNumber("2.5")).toBeNull();
   });
 });
+
+describe("régua automática e modelos por marca", () => {
+  it("roda uma vez por dia, a partir do horário e dentro da janela", async () => {
+    const { autoRunDue, parseAutoSettings } = await import("@/lib/billing/rules");
+    const settings = parseAutoSettings({ enabled: true, sendTime: "09:00", maxDaysLate: 60 });
+    expect(autoRunDue(settings, { day: "2026-12-11", hour: 8, minute: 59 }, null)).toBe(false);
+    expect(autoRunDue(settings, { day: "2026-12-11", hour: 9, minute: 0 }, null)).toBe(true);
+    expect(autoRunDue(settings, { day: "2026-12-11", hour: 9, minute: 30 }, "2026-12-11")).toBe(false);
+    expect(autoRunDue(settings, { day: "2026-12-11", hour: 12, minute: 0 }, null)).toBe(false);
+    expect(autoRunDue({ ...settings, enabled: false }, { day: "2026-12-11", hour: 9, minute: 5 }, null)).toBe(false);
+  });
+  it("valida horário e trava de atraso", async () => {
+    const { parseAutoSettings } = await import("@/lib/billing/rules");
+    expect(parseAutoSettings({ sendTime: "25:00", maxDaysLate: 9999 })).toEqual({ enabled: false, sendTime: "09:00", maxDaysLate: 365 });
+    expect(parseAutoSettings({ enabled: true, sendTime: "14:30", maxDaysLate: null })).toEqual({ enabled: true, sendTime: "14:30", maxDaysLate: null });
+  });
+  it("trava tira o cliente inteiro acima do limite", async () => {
+    const { withinMaxDaysLate } = await import("@/lib/billing/rules");
+    expect(withinMaxDaysLate({ daysLate: 61 }, 60)).toBe(false);
+    expect(withinMaxDaysLate({ daysLate: 60 }, 60)).toBe(true);
+    expect(withinMaxDaysLate({ daysLate: 400 }, null)).toBe(true);
+  });
+  it("modelo enviado segue a marca escolhida na etapa", async () => {
+    const { brandMessage } = await import("@/lib/billing/rules");
+    const stage = { templateName: "ob", templateLanguage: "pt_BR", variables: ["nome" as const], zeisTemplateName: "zeis", zeisTemplateLanguage: "pt_BR", zeisVariables: ["valor" as const], brand: "zeis" as const };
+    expect(brandMessage(stage)).toEqual({ brand: "zeis", templateName: "zeis", templateLanguage: "pt_BR", variables: ["valor"] });
+    expect(brandMessage(stage, "oticas").templateName).toBe("ob");
+  });
+});

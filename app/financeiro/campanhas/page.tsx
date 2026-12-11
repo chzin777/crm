@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Ban, Braces, CheckCircle2, ChevronDown, ClipboardCheck, Copy, FileText, Flag, Hourglass, Loader2, Megaphone, Pause, PhoneOff, Play, Plus, RefreshCw, Send,
-  ShieldCheck, Smartphone, Users, Wallet, AlertTriangle,
+  ShieldCheck, Smartphone, Users, Wallet, AlertTriangle, Zap,
 } from "lucide-react";
 import { EntityDialog } from "@/components/EntityDialog";
 import { LoadingSpinner } from "@/components/LoadingSpinner";
@@ -12,7 +12,7 @@ import { ChannelCard, ReviewItem, WhatsAppPreview, WizardSection } from "@/compo
 import { useToast } from "@/components/ToastProvider";
 import { useCrmTheme } from "@/hooks/useCrmTheme";
 import { usePermissions } from "@/hooks/usePermissions";
-import { CALL_LABEL, TEMPLATE_VARIABLES, parseCallNumber, type CallNumber, type PlanSummary, type TemplateVariable } from "@/lib/billing/rules";
+import { BILLING_BRANDS, CALL_LABEL, TEMPLATE_VARIABLES, brandLabel, brandMessage, parseCallNumber, type BillingBrand, type CallNumber, type PlanSummary, type TemplateVariable } from "@/lib/billing/rules";
 import {
   campaignPayload, EXAMPLE_VALUES, fitVariables, livePreview, stageDefaults, validateBillingStep, variableLabel,
   type BillingWizardState, type WizardStage, type WizardTemplate,
@@ -24,6 +24,7 @@ import {
 
 type Campaign = {
   id: string; name: string; callNumber: number; templateName: string; status: string; pauseReason: string | null; allowSkip: boolean;
+  brand: string | null; automatic: boolean;
   createdAt: string; finishedAt: string | null; createdByName: string | null; counts: Record<string, number>;
 };
 type Preview = {
@@ -117,6 +118,10 @@ export default function CampanhasCobrancaPage() {
                 <header className="flex min-w-0 items-start justify-between gap-2">
                   <div className="min-w-0">
                     <h2 className="line-clamp-2 break-words text-sm font-bold text-slate-900 dark:text-white">{campaign.name}</h2>
+                    <div className="mt-1 flex min-w-0 flex-wrap gap-1">
+                      {campaign.automatic && <span className="inline-flex items-center gap-1 rounded-full bg-[#051647] px-1.5 py-0.5 text-[10px] font-bold text-[#C4D600] dark:bg-[#C4D600] dark:text-[#051647]"><Zap className="h-2.5 w-2.5" />Automática</span>}
+                      {campaign.brand && <span className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold ${campaign.brand === "zeis" ? "bg-[#F7915E]/15 text-[#9a3d12] dark:text-[#F7915E]" : "bg-[#002187]/10 text-[#002187] dark:bg-[#C4D600]/15 dark:text-[#C4D600]"}`}>{brandLabel(campaign.brand)}</span>}
+                    </div>
                     <p className="mt-0.5 truncate text-[11px] text-slate-500 dark:text-slate-400">{campaign.callNumber}ª chamada · {campaign.templateName} · {brDateTime(campaign.createdAt)}{campaign.createdByName ? ` · ${campaign.createdByName}` : ""}</p>
                   </div>
                   <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold ${status.className}`}>{status.label}</span>
@@ -182,6 +187,8 @@ function NewCampaignDialog({ onClose, onCreated, initialCall, initialSearch }: {
   const [chosenVariables, setChosenVariables] = useState<TemplateVariable[]>([]);
   // Modelo trocado à mão: a troca de chamada não sobrescreve mais a escolha.
   const [templateTouched, setTemplateTouched] = useState(false);
+  // Marca do modelo da régua (null = segue a escolhida na Régua para a chamada).
+  const [brandChoice, setBrandChoice] = useState<BillingBrand | null>(null);
   const [audienceResult, setAudienceResult] = useState<{ key: string; data?: Preview; error?: string } | null>(null);
   const [final, setFinal] = useState<Loadable<Preview> | null>(null);
   const [sending, setSending] = useState(false);
@@ -206,7 +213,7 @@ function NewCampaignDialog({ onClose, onCreated, initialCall, initialSearch }: {
   }, []);
 
   // Modelo padrão da chamada na Régua (preenchido sozinho; pode trocar).
-  const defaults = useMemo(() => stageDefaults(stages, templates.data ?? [], callNumber), [stages, templates.data, callNumber]);
+  const defaults = useMemo(() => stageDefaults(stages, templates.data ?? [], callNumber, brandChoice), [stages, templates.data, callNumber, brandChoice]);
   // Sem troca manual, valem o modelo e as variáveis da chamada na régua.
   const template = templateTouched ? chosenTemplate : defaults.template;
   const variables = templateTouched ? chosenVariables : defaults.variables;
@@ -230,7 +237,7 @@ function NewCampaignDialog({ onClose, onCreated, initialCall, initialSearch }: {
   }, [audienceKey]);
   const audience: Loadable<Preview> = { loading: audienceResult?.key !== audienceKey, data: audienceResult?.data, error: audienceResult?.key === audienceKey ? audienceResult.error : undefined };
 
-  const state: BillingWizardState = { name, callNumber, allowSkip, audience: audience.loading ? null : audience.data?.summary ?? null, template, variables };
+  const state: BillingWizardState = { name, callNumber, allowSkip, audience: audience.loading ? null : audience.data?.summary ?? null, template, variables, brand: templateTouched ? null : defaults.brand };
   const sampleValues = audience.data?.sample?.values ?? null;
   const previewBody = livePreview(template, variables, sampleValues);
   const stage = defaults.stage;
@@ -382,16 +389,43 @@ function NewCampaignDialog({ onClose, onCreated, initialCall, initialSearch }: {
                 ) : templates.error ? (
                   <WizardError text={templates.error} />
                 ) : (
+                  <div className="space-y-3">
+                  <div role="radiogroup" aria-label="Modelo da régua" className="grid min-w-0 gap-2 sm:grid-cols-2">
+                    {BILLING_BRANDS.map((item) => {
+                      const selected = !templateTouched && defaults.brand === item.id;
+                      const slot = stage ? brandMessage({ zeisTemplateName: null, zeisTemplateLanguage: "pt_BR", zeisVariables: [], brand: "oticas", ...stage }, item.id) : null;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          role="radio"
+                          aria-checked={selected}
+                          disabled={!slot?.templateName}
+                          title={slot?.templateName ? undefined : `A ${CALL_LABEL[callNumber]} não tem modelo ${item.label} na Régua`}
+                          onClick={() => { setBrandChoice(item.id); setTemplateTouched(false); setFormError(""); }}
+                          className={`flex min-w-0 cursor-pointer flex-col items-start rounded-lg border-2 px-3 py-2 text-left transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${selected ? "border-[#002187] bg-[#002187]/[0.04] dark:border-[#C4D600] dark:bg-[#C4D600]/10" : "border-slate-200 hover:border-slate-300 dark:border-slate-700 dark:hover:border-slate-600"}`}
+                        >
+                          <span className="flex items-center gap-1.5 text-xs font-bold text-[#051647] dark:text-white">
+                            Modelo {item.label}
+                            {stage?.brand === item.id && <span className="rounded-full bg-[#C4D600]/25 px-1.5 py-0.5 text-[9px] font-bold uppercase text-[#051647] dark:text-[#eaf28b]">Padrão</span>}
+                          </span>
+                          <span className="mt-0.5 w-full truncate text-[11px] font-normal text-slate-500 dark:text-slate-400">{slot?.templateName ?? "Não configurado na Régua"}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
                   <label className="block space-y-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300">
                     <span className="flex flex-wrap items-center gap-1.5">Modelo
-                      {template && defaults.template && template.name === defaults.template.name && <span className="rounded-full bg-[#C4D600]/25 px-2 py-0.5 text-[10px] font-semibold text-[#051647] dark:text-[#eaf28b]">Padrão da {CALL_LABEL[callNumber]} na régua</span>}
+                      {template && !templateTouched && defaults.template && template.name === defaults.template.name && <span className="rounded-full bg-[#C4D600]/25 px-2 py-0.5 text-[10px] font-semibold text-[#051647] dark:text-[#eaf28b]">{brandLabel(defaults.brand)} · {CALL_LABEL[callNumber]} na régua</span>}
+                      {templateTouched && template && <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600 dark:bg-white/10 dark:text-slate-300">Modelo avulso</span>}
                     </span>
                     <select value={template ? `${template.name}|${template.language}` : ""} onChange={(event) => chooseTemplate(event.target.value)} className={`${inputClass} cursor-pointer`}>
                       <option value="">Escolha o modelo</option>
                       {(templates.data ?? []).map((item) => <option key={`${item.name}|${item.language}`} value={`${item.name}|${item.language}`}>{item.name} ({item.language}) · {item.params} variável(is)</option>)}
                     </select>
-                    {!defaults.template && stage && <span className="block text-[11px] font-normal text-slate-500 dark:text-slate-400">A {CALL_LABEL[callNumber]} não tem modelo padrão na Régua: escolha um aqui.</span>}
+                    {!defaults.template && stage && <span className="block text-[11px] font-normal text-slate-500 dark:text-slate-400">A {CALL_LABEL[callNumber]} não tem modelo {brandLabel(defaults.brand)} na Régua: escolha um aqui.</span>}
                   </label>
+                  </div>
                 )}
               </WizardSection>
               {template && template.params > 0 && (
@@ -426,7 +460,7 @@ function NewCampaignDialog({ onClose, onCreated, initialCall, initialSearch }: {
                 <ReviewItem label="Campanha" icon={Megaphone} value={name || "—"} detail="WhatsApp · envio imediato pela fila" onEdit={() => setStep(1)} />
                 <ReviewItem label="Chamada" icon={Flag} value={`${callNumber}ª Chamada`} detail={stage ? `Atraso mín. ${stage.daysOverdue} dia(s)${callNumber > 1 ? ` · ${allowSkip ? `sem exigir a ${callNumber - 1}ª` : `${stage.minIntervalDays} dia(s) após a ${callNumber - 1}ª`}` : ""}` : undefined} onEdit={() => setStep(1)} />
                 <ReviewItem label="Público apto" icon={Users} value={<span className="tabular-nums">{reviewSummary ? `${int(reviewSummary.eligible)} cliente${reviewSummary.eligible === 1 ? "" : "s"}` : "Calculando..."}</span>} detail={reviewSummary ? `${money(reviewSummary.amount)} em aberto` : undefined} onEdit={() => setStep(2)} />
-                <ReviewItem label="Modelo" icon={FileText} value={template?.name ?? "—"} detail={variables.length ? variables.map((key, index) => `{{${index + 1}}} ${variableLabel(key)}`).join(" · ") : "Sem variáveis"} onEdit={() => setStep(3)} />
+                <ReviewItem label="Modelo" icon={FileText} value={template ? `${template.name}${state.brand ? ` · ${brandLabel(state.brand)}` : " · avulso"}` : "—"} detail={variables.length ? variables.map((key, index) => `{{${index + 1}}} ${variableLabel(key)}`).join(" · ") : "Sem variáveis"} onEdit={() => setStep(3)} />
               </div>
               <div className="rounded-xl border border-slate-200 dark:border-slate-700">
                 <header className="px-3.5 pt-2.5"><h4 className="flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400"><Smartphone className="h-3 w-3" />Mensagem</h4></header>

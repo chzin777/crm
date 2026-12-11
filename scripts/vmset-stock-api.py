@@ -8,7 +8,7 @@ GET /stock?codes=146011,145644  (cabeçalho x-api-key)  ->  {"items": [{"code", 
   - saldo disponível = quantidade - reserva de venda, só setores ativos que vendem (mesma regra da VIEW_OTCS_ESTOQUE);
   - unidades virtuais (100-199, 1000-2999) ficam de fora; o filtro de varejo (ADM, CD, fábrica) é feito no CRM.
 GET /installments?cpf=12345678901  (cabeçalho x-api-key)  ->  {"found", "name", "items": [{"numero", "parcela", "vencimento", "valor", "posicao", "pagamento", "valorPago", "tipo", "loja"}]}
-  - títulos a receber (carnê/boleto) do CPF, últimos 3 anos, sem cancelados;
+  - títulos a receber (carnê/boleto/cheque) do CPF, últimos 3 anos, sem cancelados;
 GET /receivables?from=YYYY-MM-DD&to=YYYY-MM-DD  (cabeçalho x-api-key)  ->  {"at", "items": [{"id", "cpf", "name", "mobile", "phone", "number", "installment", "due", "amount", "paid", "store", "storeCode", "invoice", "issuedAt", "position"}]}
   - títulos a receber em aberto (Aberto/Recebendo) com vencimento no período (até 400 dias) para a cobrança do CRM;
 GET /events?kind=overdue|due|paid|good_payer|lab_ready&date=YYYY-MM-DD  (cabeçalho x-api-key)  ->  {"items": [...]}
@@ -190,15 +190,20 @@ def stock(codes):
 
 
 
+# Inadimplência = só boleto, carnê e cheque. Fora: devolução a fornecedor (LENTES, ARMACOES/OCULOS), royalties,
+# aluguéis, empréstimos, crédito interno etc., que poluem o contas a receber e não são cliente devendo.
+DEBT_DOC_TYPES = "(D.TPDC_DESCRICAO LIKE 'BOLETO%' OR D.TPDC_DESCRICAO LIKE 'CARNE%' OR D.TPDC_DESCRICAO LIKE 'CHEQUE%')"
+DEBT_DOCS = f"JOIN TIPO_DOCUMENTO D ON D.TIPO_DOCUMENTO_ID = T.TIPO_DOCUMENTO_ID AND {DEBT_DOC_TYPES}"
+
 # Parcelas do crediário (carnê/boleto) de um CPF: títulos A RECEBER (FATURA.FTRA_TIPO = 'Recebimento'), ativos e não
 # cancelados, dos últimos 3 anos. Só leitura; o CRM decide o que mostrar (com aprovação do operador antes do cliente).
-INSTALLMENTS_SQL = """
+INSTALLMENTS_SQL = f"""
 SELECT P.PRCR_NOME, T.TITL_NUMERO, T.TITL_PARCELA, T.TITL_DT_VENCTO, T.TITL_VALOR, T.TITL_POSICAO,
        T.TITL_DT_PAGTO, T.TITL_VLR_PAGTO, D.TPDC_DESCRICAO, MAX(LJ.PRCR_NOME)
 FROM PARCEIRO P
 JOIN TITULO T ON T.PARCEIRO_ID = P.PARCEIRO_ID AND T.STATUS LIKE 'Ativo%' AND T.TITL_POSICAO <> 'Cancelado'
 JOIN FATURA F ON F.FATURA_ID = T.FATURA_ID AND F.FTRA_TIPO = 'Recebimento'
-LEFT JOIN TIPO_DOCUMENTO D ON D.TIPO_DOCUMENTO_ID = T.TIPO_DOCUMENTO_ID
+{DEBT_DOCS}
 LEFT JOIN PARCEIRO LJ ON LJ.PARCEIRO_ID = T.UNIDADE_MANTENEDORA_ID
 WHERE P.PRCR_CGC_CPF = :cpf
   AND T.TITL_DT_VENCTO >= ADD_MONTHS(TRUNC(SYSDATE), -36)
@@ -234,9 +239,10 @@ def installments(cpf):
 
 
 # Eventos do ERP para os gatilhos de /automacoes (só leitura). Cada linha: cliente (CPF, nome, celular) + dados do evento.
-TITLE_BASE = """
+TITLE_BASE = f"""
 FROM TITULO T
 JOIN FATURA F ON F.FATURA_ID = T.FATURA_ID AND F.FTRA_TIPO = 'Recebimento'
+{DEBT_DOCS}
 JOIN PARCEIRO P ON P.PARCEIRO_ID = T.PARCEIRO_ID
 LEFT JOIN PARCEIRO LJ ON LJ.PARCEIRO_ID = T.UNIDADE_MANTENEDORA_ID
 WHERE T.STATUS LIKE 'Ativo%'
@@ -246,6 +252,8 @@ TITLE_COLS = """SELECT T.TITULO_ID, P.PRCR_CGC_CPF, P.PRCR_NOME, P.PRCR_CELULAR,
 OPEN = "T.TITL_POSICAO IN ('Aberto', 'Recebendo')"
 OVERDUE_ELSEWHERE = """NOT EXISTS (
   SELECT 1 FROM TITULO T3 JOIN FATURA F3 ON F3.FATURA_ID = T3.FATURA_ID AND F3.FTRA_TIPO = 'Recebimento'
+  JOIN TIPO_DOCUMENTO D3 ON D3.TIPO_DOCUMENTO_ID = T3.TIPO_DOCUMENTO_ID
+    AND (D3.TPDC_DESCRICAO LIKE 'BOLETO%' OR D3.TPDC_DESCRICAO LIKE 'CARNE%' OR D3.TPDC_DESCRICAO LIKE 'CHEQUE%')
   WHERE T3.PARCEIRO_ID = T.PARCEIRO_ID AND T3.STATUS LIKE 'Ativo%' AND T3.TITL_POSICAO IN ('Aberto', 'Recebendo')
     AND T3.TITL_DT_VENCTO < TRUNC(SYSDATE))"""
 REMAINING = """(SELECT COUNT(*) FROM TITULO T2 WHERE T2.FATURA_ID = T.FATURA_ID AND T2.STATUS LIKE 'Ativo%'
@@ -318,9 +326,9 @@ def money(value):
     return round(float(value), 2) if value is not None else None
 
 
-# Pontualidade por CPF para a matriz RFV-P do CRM: parcelas de carnê/boleto/crédito interno vencidas na janela
+# Pontualidade por CPF para a matriz RFV-P do CRM: parcelas de carnê/boleto/cheque vencidas na janela
 # (:months meses até hoje). "Em dia" = quitada até o vencimento + :grace dias. Também o maior atraso em aberto hoje.
-PUNCTUALITY_SQL = """
+PUNCTUALITY_SQL = f"""
 SELECT P.PRCR_CGC_CPF,
        COUNT(*),
        SUM(CASE WHEN T.TITL_POSICAO = 'Quitado' AND TRUNC(T.TITL_DT_PAGTO) <= TRUNC(T.TITL_DT_VENCTO) + :grace THEN 1 ELSE 0 END),
@@ -330,7 +338,7 @@ SELECT P.PRCR_CGC_CPF,
 FROM TITULO T
 JOIN FATURA F ON F.FATURA_ID = T.FATURA_ID AND F.FTRA_TIPO = 'Recebimento'
 JOIN PARCEIRO P ON P.PARCEIRO_ID = T.PARCEIRO_ID
-JOIN TIPO_DOCUMENTO D ON D.TIPO_DOCUMENTO_ID = T.TIPO_DOCUMENTO_ID AND D.TPDC_DESCRICAO IN ('CARNE', 'BOLETO BANCARIO', 'CREDITO INTERNO')
+{DEBT_DOCS}
 WHERE T.STATUS LIKE 'Ativo%' AND T.TITL_POSICAO <> 'Cancelado'
   AND T.TITL_DT_VENCTO >= ADD_MONTHS(TRUNC(SYSDATE), -:months) AND T.TITL_DT_VENCTO < TRUNC(SYSDATE)
   AND P.PRCR_CGC_CPF IS NOT NULL
@@ -483,13 +491,13 @@ SELECT PCPS_NR_PARCELA, PCPS_DT_VENCTO, PCPS_VALOR FROM PARCELA_PEDIDO_SAIDA
 WHERE PEDIDO_SAIDA_ID = :id AND NVL(TRIM(STATUS), 'Ativo') LIKE 'Ativo%'
 ORDER BY PCPS_NR_PARCELA
 """
-# Títulos a receber do cliente (carnê/boleto/crédito interno), últimos 5 anos, sem cancelados.
-CUSTOMER_TITLES_SQL = """
+# Títulos a receber do cliente (carnê/boleto/cheque), últimos 5 anos, sem cancelados.
+CUSTOMER_TITLES_SQL = f"""
 SELECT T.TITL_NUMERO, T.TITL_PARCELA, T.TITL_DT_VENCTO, T.TITL_VALOR, T.TITL_POSICAO, T.TITL_DT_PAGTO,
        T.TITL_VLR_PAGTO, MAX(LJ.PRCR_NOME)
 FROM TITULO T
 JOIN FATURA F ON F.FATURA_ID = T.FATURA_ID AND F.FTRA_TIPO = 'Recebimento'
-JOIN TIPO_DOCUMENTO D ON D.TIPO_DOCUMENTO_ID = T.TIPO_DOCUMENTO_ID AND D.TPDC_DESCRICAO IN ('CARNE', 'BOLETO BANCARIO', 'CREDITO INTERNO')
+{DEBT_DOCS}
 LEFT JOIN PARCEIRO LJ ON LJ.PARCEIRO_ID = T.UNIDADE_MANTENEDORA_ID
 WHERE T.PARCEIRO_ID = :p AND T.STATUS LIKE 'Ativo%' AND T.TITL_POSICAO <> 'Cancelado'
   AND T.TITL_DT_VENCTO >= ADD_MONTHS(TRUNC(SYSDATE), -60)
