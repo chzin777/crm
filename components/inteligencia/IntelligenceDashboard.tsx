@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { AnimatePresence, motion } from "motion/react";
+import { motion } from "motion/react";
 import { ArrowLeftRight, CalendarRange, ChartNoAxesCombined, Clock3, Database, LayoutDashboard, MapPinned, MessageCircle, Radar, RefreshCw, ScanEye, Warehouse, type LucideIcon } from "lucide-react";
 import { addDays, COMPARISONS, comparisonRange, presetRange, PRESETS, todayBR, type Comparison, type Preset } from "@/lib/inteligencia/periods";
 import type { Region } from "@/lib/inteligencia/types";
@@ -126,7 +126,7 @@ function Panel() {
       />
 
       <nav id="intel-tabs" aria-label="Seções" className="sticky top-0 z-10 -mx-1 scroll-mt-4 px-1 py-1 lg:top-[92px] lg:compact:top-14 laptop:top-14">
-        <div className="no-scrollbar flex gap-1 overflow-x-auto rounded-2xl border border-slate-200/70 bg-white/85 p-1.5 shadow-[0_8px_24px_-16px_rgba(5,22,71,0.25)] backdrop-blur-xl">
+        <div className="no-scrollbar flex gap-1 overflow-x-auto rounded-2xl border border-slate-200/70 bg-white/95 p-1.5 shadow-[0_8px_24px_-16px_rgba(5,22,71,0.25)]">
           {TABS.map((t) => {
             const on = tab === t.value;
             return (
@@ -154,21 +154,14 @@ function Panel() {
         </p>
       )}
 
-      <AnimatePresence mode="wait">
-        <motion.div
-          key={tab}
-          initial={{ opacity: 0, y: 14, filter: "blur(6px)" }}
-          animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
-          exit={{ opacity: 0, y: -8, filter: "blur(4px)" }}
-          transition={{ duration: 0.35, ease: EASE }}
-        >
+      {/* Troca de aba imediata (sem esperar a saída da anterior) e sem filtro de desfoque, que pesava. */}
+      <motion.div key={tab} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.25, ease: EASE }}>
           {tab === "visao" && <OverviewTab filters={filters} onOpenStore={openStore} onGo={setTab} />}
           {tab === "faturamento" && <RevenueTab filters={filters} onOpenStore={openStore} />}
           {tab === "motivos" && <FactorsTab filters={filters} store={focusStore} onStore={setFocusStore} />}
           {tab === "reposicao" && <ReplenishTab filters={filters} />}
           {tab === "estoque" && <StockTab filters={filters} />}
-        </motion.div>
-      </AnimatePresence>
+      </motion.div>
 
       <SummaryDialog open={summaryOpen} onClose={() => setSummaryOpen(false)} />
     </div>
@@ -209,22 +202,18 @@ function Hero(props: {
       className="relative isolate overflow-hidden rounded-[28px] bg-[#051647] text-white shadow-[0_24px_60px_-28px_rgba(5,22,71,0.75)]"
     >
       {/* Fundo vivo: luzes da marca se movendo devagar, grade fina e o olho da marca com a linha de "raio X". */}
-      <motion.div aria-hidden className="absolute -left-24 -top-32 -z-10 h-[420px] w-[420px] rounded-full bg-[#002187] blur-[90px]" animate={{ x: [0, 40, 0], y: [0, 30, 0] }} transition={{ duration: 14, repeat: Infinity, ease: "easeInOut" }} />
-      <motion.div aria-hidden className="absolute -bottom-40 right-[10%] -z-10 h-[380px] w-[380px] rounded-full bg-[#C4D600]/25 blur-[100px]" animate={{ x: [0, -50, 0], y: [0, -20, 0] }} transition={{ duration: 18, repeat: Infinity, ease: "easeInOut" }} />
-      <motion.div aria-hidden className="absolute -top-24 right-[35%] -z-10 h-[260px] w-[260px] rounded-full bg-[#F7915E]/15 blur-[90px]" animate={{ x: [0, 30, 0], y: [0, 40, 0] }} transition={{ duration: 16, repeat: Infinity, ease: "easeInOut" }} />
+      {/* Luzes da marca como gradiente estático: blur animado repintava o cabeçalho a cada quadro e pesava a página. */}
+      <div aria-hidden className="absolute inset-0 -z-10 [background:radial-gradient(420px_circle_at_8%_0%,rgba(0,33,135,0.95),transparent_70%),radial-gradient(380px_circle_at_80%_110%,rgba(196,214,0,0.18),transparent_70%),radial-gradient(260px_circle_at_60%_0%,rgba(247,145,94,0.14),transparent_70%)]" />
       <div aria-hidden className="absolute inset-0 -z-10 opacity-[0.07] [background-image:linear-gradient(rgba(255,255,255,0.6)_1px,transparent_1px),linear-gradient(90deg,rgba(255,255,255,0.6)_1px,transparent_1px)] [background-size:44px_44px] [mask-image:radial-gradient(ellipse_at_70%_30%,black,transparent_75%)]" />
       {/* Radar girando devagar no canto: o "raio X" da rede (a logo já está na sidebar do CRM). */}
       <div aria-hidden className="pointer-events-none absolute -right-16 -top-16 -z-10 hidden h-[340px] w-[340px] md:block">
         {[0, 1, 2, 3].map((ring) => (
           <div key={ring} className="absolute rounded-full border border-white/[0.08]" style={{ inset: `${ring * 42}px` }} />
         ))}
-        <motion.div
-          className="absolute inset-0 rounded-full [background:conic-gradient(from_0deg,rgba(196,214,0,0.28),rgba(196,214,0,0)_70deg,transparent_360deg)]"
-          animate={{ rotate: 360 }}
-          transition={{ duration: 7, repeat: Infinity, ease: "linear" }}
-        />
-        <motion.span className="absolute left-[30%] top-[58%] h-2 w-2 rounded-full bg-[#C4D600]" animate={{ opacity: [0.2, 1, 0.2] }} transition={{ duration: 2.4, repeat: Infinity }} />
-        <motion.span className="absolute left-[62%] top-[36%] h-1.5 w-1.5 rounded-full bg-[#F7915E]" animate={{ opacity: [1, 0.2, 1] }} transition={{ duration: 3, repeat: Infinity }} />
+        {/* Animação em CSS (só transform/opacity, roda na GPU) e parada para quem prefere menos movimento. */}
+        <div className="absolute inset-0 rounded-full [background:conic-gradient(from_0deg,rgba(196,214,0,0.28),rgba(196,214,0,0)_70deg,transparent_360deg)] [will-change:transform] motion-safe:animate-[spin_7s_linear_infinite]" />
+        <span className="absolute left-[30%] top-[58%] h-2 w-2 rounded-full bg-[#C4D600] motion-safe:animate-pulse" />
+        <span className="absolute left-[62%] top-[36%] h-1.5 w-1.5 rounded-full bg-[#F7915E] motion-safe:animate-pulse [animation-delay:1s]" />
       </div>
 
       <div className="relative px-5 pb-5 pt-5 sm:px-8 sm:pb-7 sm:pt-7">
@@ -265,7 +254,7 @@ function Hero(props: {
           </p>
         </div>
 
-        <div className="mt-6 flex flex-wrap items-end gap-x-5 gap-y-3 rounded-2xl bg-white/[0.06] p-3 ring-1 ring-inset ring-white/10 backdrop-blur-md sm:p-4">
+        <div className="mt-6 flex flex-wrap items-end gap-x-5 gap-y-3 rounded-2xl bg-white/[0.06] p-3 ring-1 ring-inset ring-white/10 sm:p-4">
           <Group label="Período" icon={CalendarRange}>
             <Seg dark size="sm" value={props.preset} onChange={props.onPreset} options={PRESETS.map((p) => ({ value: p.value, label: p.label, title: p.title }))} />
           </Group>

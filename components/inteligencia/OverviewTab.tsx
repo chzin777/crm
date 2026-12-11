@@ -4,7 +4,7 @@ import { useId, useMemo, useState } from "react";
 import { motion } from "motion/react";
 import { Area, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import {
-  AlertTriangle, ArrowDownRight, ArrowLeftRight, ArrowRight, ArrowUpRight, BadgeDollarSign, Boxes, ChartNoAxesCombined, CreditCard, Glasses, MapPinned, PackageX, Receipt, ShoppingBag, Sparkles, Store, Tags, Trophy, Users,
+  AlertTriangle, ArrowDownRight, ArrowLeftRight, ArrowRight, ArrowUpRight, BadgeDollarSign, Boxes, ChartNoAxesCombined, CreditCard, Glasses, MapPinned, PackageX, Receipt, ShoppingBag, Sparkles, Store, Tags, Trophy, Undo2, Users,
   type LucideIcon,
 } from "lucide-react";
 import type { OverviewReport, ReplenishSummary, Slice, StoreRevenue } from "@/lib/inteligencia/types";
@@ -36,8 +36,20 @@ export function OverviewTab({ filters, onOpenStore, onGo }: { filters: Filters; 
         </Notice>
       )}
 
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-3 2xl:grid-cols-6">
-        <Kpi icon={BadgeDollarSign} label="Faturamento líquido" value={a.revenue} previous={b.revenue} format={money} spark={spark} sub={<span>antes {money(b.revenue)}</span>} delay={0} />
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+        <Kpi icon={Receipt} tone="blue" label="Faturamento bruto" value={a.gross} previous={b.gross} format={money} sub={<span>antes das devoluções · antes {money(b.gross)}</span>} delay={0} />
+        <Kpi
+          icon={Undo2}
+          tone="orange"
+          label="Devoluções"
+          value={a.returns}
+          previous={b.returns}
+          lowerIsBetter
+          format={money}
+          sub={<span>{pct(a.gross ? a.returns / a.gross : 0)} do bruto · antes {money(b.returns)}</span>}
+          delay={0.03}
+        />
+        <Kpi icon={BadgeDollarSign} label="Faturamento líquido" value={a.revenue} previous={b.revenue} format={money} spark={spark} sub={<span>bruto − devoluções · antes {money(b.revenue)}</span>} delay={0.05} />
         <Kpi icon={ShoppingBag} tone="lime" label="Vendas (pedidos)" value={a.orders} previous={b.orders} format={int} sub={<span>antes {int(b.orders)}</span>} delay={0.05} />
         <Kpi icon={Tags} tone="orange" label="Ticket médio" value={a.ticket} previous={b.ticket} format={money} sub={<span>antes {money(b.ticket)}</span>} delay={0.1} />
         <Kpi icon={Glasses} tone="blue" label="Peças vendidas" value={a.pieces} previous={b.pieces} format={int} sub={<span>sem serviços</span>} delay={0.15} />
@@ -145,7 +157,7 @@ function DayTip({ active, payload }: { active?: boolean; payload?: TipPayload[] 
   const p = payload[0].payload;
   const ratio = p.vb ? change(p.va, p.vb) : null;
   return (
-    <div className="min-w-[200px] rounded-2xl border border-white/60 bg-white/90 px-3.5 py-3 text-xs shadow-[0_16px_40px_-12px_rgba(5,22,71,0.35)] backdrop-blur-xl">
+    <div className="min-w-[200px] rounded-2xl border border-white/60 bg-white/90 px-3.5 py-3 text-xs shadow-[0_16px_40px_-12px_rgba(5,22,71,0.35)]">
       <div className="flex items-center justify-between gap-4">
         <span className="flex items-center gap-2 text-slate-500">
           <span className="h-2 w-2 rounded-full" style={{ background: COLORS.brand2 }} />

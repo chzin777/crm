@@ -46,18 +46,36 @@ export const COLORS = { up: "#1f4fd1", down: "#e2733d", brand: "#051647", brand2
 /* Dados                                                               */
 /* ------------------------------------------------------------------ */
 
+/** Respostas recentes em memória: voltar para uma aba já vista abre na hora, sem esperar o servidor. */
+const CLIENT_TTL_MS = 2 * 60_000;
+const clientCache = new Map<string, { at: number; data: unknown }>();
+const fresh = (url: string | null) => {
+  const hit = url ? clientCache.get(url) : undefined;
+  return hit && Date.now() - hit.at < CLIENT_TTL_MS ? hit.data : undefined;
+};
+
 /** GET com cancelamento: a troca rápida de filtros nunca mostra a resposta de um filtro antigo. */
 export function useJson<T>(url: string | null) {
-  const [state, setState] = useState<{ data: T | null; error: string | null; loading: boolean }>({ data: null, error: null, loading: !!url });
+  const [state, setState] = useState<{ data: T | null; error: string | null; loading: boolean }>(() => {
+    const cached = fresh(url) as T | undefined;
+    return cached ? { data: cached, error: null, loading: false } : { data: null, error: null, loading: !!url };
+  });
   useEffect(() => {
     if (!url) return;
+    const cached = fresh(url) as T | undefined;
+    if (cached) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- resposta recente em memória
+      setState({ data: cached, error: null, loading: false });
+      return;
+    }
     const controller = new AbortController();
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- início da carga de uma nova URL
     setState((s) => ({ ...s, loading: true, error: null }));
     fetch(url, { signal: controller.signal, cache: "no-store" })
       .then(async (res) => {
         const body = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(body.error ?? `Erro ${res.status}`);
+        clientCache.set(url, { at: Date.now(), data: body });
+        if (clientCache.size > 60) clientCache.delete(clientCache.keys().next().value!);
         setState({ data: body as T, error: null, loading: false });
       })
       .catch((error: unknown) => {
@@ -67,6 +85,11 @@ export function useJson<T>(url: string | null) {
     return () => controller.abort();
   }, [url]);
   return state;
+}
+
+/** Esquece as respostas em memória (botão "Atualizar" e depois de sincronizar). */
+export function clearClientCache() {
+  clientCache.clear();
 }
 
 export function downloadCsv(name: string, header: string[], rows: (string | number)[][]) {
@@ -115,7 +138,7 @@ export function CountUp({ value, format }: { value: number; format: (n: number) 
 /** Entrada em cascata dos blocos de uma aba. */
 export function Reveal({ children, delay = 0, className = "" }: { children: ReactNode; delay?: number; className?: string }) {
   return (
-    <motion.div initial={{ opacity: 0, y: 14, filter: "blur(4px)" }} animate={{ opacity: 1, y: 0, filter: "blur(0px)" }} transition={{ duration: 0.55, delay, ease: EASE }} className={className}>
+    <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4, delay: Math.min(delay, 0.3), ease: EASE }} className={className}>
       {children}
     </motion.div>
   );
