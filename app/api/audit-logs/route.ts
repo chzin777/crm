@@ -2,6 +2,11 @@ import { NextResponse } from "next/server";
 import { Prisma } from "@/generated/prisma/client";
 import { requireModule } from "@/lib/api-auth";
 import { prisma } from "@/lib/prisma";
+import { auditDefaultAction } from "@/lib/audit-log";
+
+/** Linhas gravadas com o texto genérico antigo ("Criou ou executou em ...") ganham o texto exato da ação. */
+const actionOf = (row: { action: string; method: string; path: string }) =>
+  /^(Criou ou executou|Alterou|Excluiu) em /.test(row.action) ? auditDefaultAction(row.method, row.path) : row.action;
 
 const PAGE_SIZE = 50;
 
@@ -34,7 +39,7 @@ export async function GET(request: Request) {
       prisma.auditLog.groupBy({ by: ["area"], orderBy: { area: "asc" } }),
     ]);
     return NextResponse.json({
-      rows: rows.map((row) => ({ id: row.id, at: row.createdAt.toISOString(), userName: row.userName, userEmail: row.userEmail, method: row.method, path: row.path, area: row.area, action: row.action, details: row.details, ip: row.ip })),
+      rows: rows.map((row) => ({ id: row.id, at: row.createdAt.toISOString(), userName: row.userName, userEmail: row.userEmail, method: row.method, path: row.path, area: row.area, action: actionOf(row), details: row.details, ip: row.ip })),
       total,
       page,
       pageSize: PAGE_SIZE,
