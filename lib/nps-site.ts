@@ -138,6 +138,8 @@ async function sendOne(item: Candidate, chosen: ReturnType<typeof pickTemplate>)
 export async function runSiteNpsSweep(now = Date.now()) {
   if (now - lastSweep < SWEEP_MS) return 0;
   lastSweep = now;
+  // Pede a aprovação do modelo próprio logo no primeiro ciclo, para ele já estar aprovado quando o 1º pedido vencer os 2 dias.
+  if (!templateRequested) await requestTemplate(await listTemplates().catch(() => [] as WhatsAppTemplate[]));
   if (!businessHours(new Date(now))) return 0;
   const list = await candidates();
   if (!list.length) return 0;
