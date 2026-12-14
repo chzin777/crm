@@ -5,7 +5,7 @@ import { brDay } from "@/lib/br-time";
 import { retryInboundMedia } from "@/lib/chat/inbound";
 import { conversationEngaged, customerInteracted } from "@/lib/chat/noise-db";
 import { planInactivity } from "@/lib/chat/inactivity";
-import { isAdminRole, resolveChatCapabilities } from "@/lib/permissions";
+import { isAdminCargo, isAdminRole, resolveChatCapabilities } from "@/lib/permissions";
 import { chatScopeRule, scopeAllows } from "@/lib/chat/regional-routing";
 import { regionalQueueIds } from "@/lib/chat/regional-routing-db";
 import { closeConversation } from "@/lib/chat/actions";
@@ -53,13 +53,13 @@ const MEDIA_RETRY_BATCH = 5;
 /** Quem tem "Ver todas as conversas" e enxerga a fila (filas regionais ficam isoladas das outras equipes). */
 async function supervisors(queueId: string | null) {
   const [users, regional] = await Promise.all([
-    prisma.user.findMany({ where: { banned: false }, select: { id: true, role: true, roleRef: { select: { permissions: true } }, chatQueues: { select: { queueId: true } } } }),
+    prisma.user.findMany({ where: { banned: false }, select: { id: true, role: true, roleRef: { select: { name: true, permissions: true } }, chatQueues: { select: { queueId: true } } } }),
     regionalQueueIds(),
   ]);
   return users.filter((user) => {
     const viewAll = resolveChatCapabilities(user.role, user.roleRef?.permissions)["chat.viewAll"];
     if (!viewAll) return false;
-    const actor = { id: user.id, isAdmin: isAdminRole(user.role), viewAll, queueIds: user.chatQueues.map((item) => item.queueId) };
+    const actor = { id: user.id, isAdmin: isAdminRole(user.role) || isAdminCargo(user.roleRef?.name), viewAll, queueIds: user.chatQueues.map((item) => item.queueId) };
     return scopeAllows(chatScopeRule(actor, regional), actor, { queueId, assigneeId: null });
   }).map((user) => user.id);
 }

@@ -1,7 +1,7 @@
 import "server-only";
 import { getUserAccess, requireApiSession } from "@/lib/api-auth";
 import { prisma } from "@/lib/prisma";
-import { resolveChatCapabilities, type ChatCapabilities, type ChatCapability, type ModuleKey } from "@/lib/permissions";
+import { isAdminCargo, resolveChatCapabilities, type ChatCapabilities, type ChatCapability, type ModuleKey } from "@/lib/permissions";
 import type { Prisma } from "@/generated/prisma/client";
 import { chatScopeRule } from "@/lib/chat/regional-routing";
 import { regionalQueueIds } from "@/lib/chat/regional-routing-db";
@@ -14,7 +14,13 @@ export type ChatActor = {
   queueIds: string[];
   /** Filas regionais (passos "Rotear por região" + Vendas Tocantins): isoladas das outras equipes. */
   regionalQueueIds: string[];
+  /** Cargo Admin: vê todas as filas no /chat (inclusive as regionais), sem os demais poderes do administrador. */
+  allQueues?: boolean;
 };
+
+/** Regra de visão do atendente: administrador ou cargo Admin vê todas as filas. */
+export const actorScopeRule = (actor: ChatActor) =>
+  chatScopeRule({ isAdmin: actor.isAdmin || actor.allQueues === true, viewAll: actor.capabilities["chat.viewAll"], queueIds: actor.queueIds }, actor.regionalQueueIds);
 
 type ActorGuard = { actor: ChatActor; response?: undefined } | { actor?: undefined; response: Response };
 
@@ -33,7 +39,7 @@ export async function requireChatActor(capability?: ChatCapability, modules: Mod
   }
   const record = await prisma.user.findUnique({
     where: { id: user.id },
-    select: { name: true, role: true, roleRef: { select: { permissions: true } }, chatQueues: { select: { queueId: true } } },
+    select: { name: true, role: true, roleRef: { select: { name: true, permissions: true } }, chatQueues: { select: { queueId: true } } },
   });
   if (!record) return { response: chatError("Sem permissão para esta ação.", 403) };
   const capabilities = resolveChatCapabilities(record.role, record.roleRef?.permissions);
@@ -46,12 +52,13 @@ export async function requireChatActor(capability?: ChatCapability, modules: Mod
       capabilities,
       queueIds: record.chatQueues.map((item) => item.queueId),
       regionalQueueIds: await regionalQueueIds(),
+      allQueues: isAdminCargo(record.roleRef?.name),
     },
   };
 }
 
 export function scopeWhere(actor: ChatActor): Prisma.ChatConversationWhereInput {
-  const rule = chatScopeRule({ isAdmin: actor.isAdmin, viewAll: actor.capabilities["chat.viewAll"], queueIds: actor.queueIds }, actor.regionalQueueIds);
+  const rule = actorScopeRule(actor);
   if (rule.mode === "all") return {};
   if (rule.mode === "own") {
     // Vendedor (sem "Ver todas as conversas"): as dele e as da fila ainda sem atendente, nunca as de outro vendedor.

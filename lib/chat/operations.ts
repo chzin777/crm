@@ -1,7 +1,7 @@
 import "server-only";
 import type { ChatConversation } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
-import { isAdminRole, resolveChatCapabilities } from "@/lib/permissions";
+import { isAdminCargo, isAdminRole, resolveChatCapabilities } from "@/lib/permissions";
 import { regionalQueueIds } from "@/lib/chat/regional-routing-db";
 import type { ChatActor } from "@/lib/chat/access";
 import { AUTO_REPLY_COOLDOWN_MS, GLOBAL_HOURS_SCOPE, OFF_HOURS_TAG, autoReplyText, isOpenAt, sanitizeSchedule, type HoursRule } from "@/lib/chat/hours";
@@ -63,7 +63,7 @@ export async function handleOffHours(conversation: ChatConversation, receivedAt 
 async function actorFor(userId: string): Promise<ChatActor | null> {
   const record = await prisma.user.findUnique({
     where: { id: userId },
-    select: { name: true, role: true, banned: true, roleRef: { select: { permissions: true } }, chatQueues: { select: { queueId: true } } },
+    select: { name: true, role: true, banned: true, roleRef: { select: { name: true, permissions: true } }, chatQueues: { select: { queueId: true } } },
   });
   if (!record || record.banned) return null;
   return {
@@ -73,6 +73,7 @@ async function actorFor(userId: string): Promise<ChatActor | null> {
     capabilities: resolveChatCapabilities(record.role, record.roleRef?.permissions),
     queueIds: record.chatQueues.map((item) => item.queueId),
     regionalQueueIds: await regionalQueueIds(),
+    allQueues: isAdminCargo(record.roleRef?.name),
   };
 }
 

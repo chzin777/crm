@@ -183,6 +183,9 @@ export function normalizePermissions(permissions: unknown): Record<PermissionKey
 
 export const isAdminRole = (role: string | null | undefined) => (role ?? "").split(",").map((item) => item.trim()).includes("admin");
 
+/** Cargo "Admin" em /permissoes: no /chat vê todas as filas, inclusive as regionais (ex.: Vendas Tocantins), como o administrador. */
+export const isAdminCargo = (roleName: string | null | undefined) => (roleName ?? "").trim().toLowerCase() === "admin";
+
 /** Tudo que o usuário pode (admin: tudo). */
 export function resolvePermissions(role: string | null | undefined, permissions: unknown): Record<PermissionKey, boolean> {
   const normalized = normalizePermissions(permissions);

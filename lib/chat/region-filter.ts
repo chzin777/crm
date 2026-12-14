@@ -3,8 +3,8 @@ import type { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import { storeErpCode, storeFriendlyLabel } from "@/lib/stores";
 import { DDD_UF } from "@/lib/service-metrics";
-import type { ChatActor } from "@/lib/chat/access";
-import { chatScopeRule, regionFilterWhere, type RegionFilterSources } from "@/lib/chat/regional-routing";
+import { actorScopeRule, type ChatActor } from "@/lib/chat/access";
+import { regionFilterWhere, type RegionFilterSources } from "@/lib/chat/regional-routing";
 import { activeRegionRules } from "@/lib/chat/regional-routing-db";
 
 /**
@@ -13,7 +13,7 @@ import { activeRegionRules } from "@/lib/chat/regional-routing-db";
  * UFs da região dele. Devolve as UFs permitidas, ou null = todas.
  */
 export async function regionFilterUfs(actor: ChatActor): Promise<string[] | null> {
-  const rule = chatScopeRule({ isAdmin: actor.isAdmin, viewAll: actor.capabilities["chat.viewAll"], queueIds: actor.queueIds }, actor.regionalQueueIds);
+  const rule = actorScopeRule(actor);
   if (rule.mode !== "own" || !actor.regionalQueueIds.some((id) => actor.queueIds.includes(id))) return null;
   const rules = await activeRegionRules().catch(() => []);
   return [...new Set(rules.filter((item) => actor.queueIds.includes(item.queueId)).flatMap((item) => item.ufs.map((uf) => uf.trim().toUpperCase())))].filter(Boolean);
