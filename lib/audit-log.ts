@@ -37,8 +37,24 @@ export function auditArea(path: string) {
 
 const VERBS: Record<string, string> = { POST: "Criou ou executou", PUT: "Alterou", PATCH: "Alterou", DELETE: "Excluiu" };
 
-/** Texto padrão: "Alterou em Automações". A rota pode trocar por um texto exato com auditAction. */
-export const auditDefaultAction = (method: string, path: string) => `${VERBS[method] ?? method} em ${auditArea(path)}`;
+/** Ações conhecidas pelo caminho (o mais comum no dia a dia), antes do texto genérico. */
+const KNOWN: [string, RegExp, string][] = [
+  ["POST", /^\/api\/chat\/conversations\/[^/]+\/close$/, "Encerrou uma conversa"],
+  ["POST", /^\/api\/chat\/conversations\/[^/]+\/reopen$/, "Reabriu uma conversa"],
+  ["POST", /^\/api\/chat\/conversations\/[^/]+\/assume$/, "Assumiu uma conversa"],
+  ["POST", /^\/api\/chat\/conversations\/[^/]+\/transfer$/, "Transferiu uma conversa"],
+  ["POST", /^\/api\/chat\/conversations\/[^/]+\/messages$/, "Enviou mensagem no atendimento"],
+  ["POST", /^\/api\/chat\/conversations\/[^/]+\/ai-resume$/, "Devolveu uma conversa para a IA"],
+  ["POST", /^\/api\/chat\/conversations\/[^/]+\/follow-ups$/, "Agendou retorno"],
+  ["DELETE", /^\/api\/chat\/conversations\/[^/]+$/, "Excluiu uma conversa"],
+  ["POST", /^\/api\/campaigns\/dispatch/, "Disparou uma campanha"],
+  ["POST", /^\/api\/email-marketing\/campaigns\/[^/]+\/send$/, "Enviou ou agendou campanha de e-mail"],
+  ["POST", /^\/api\/segments\/import$/, "Importou planilha de contatos"],
+];
+
+/** Texto padrão: "Encerrou uma conversa" ou "Alterou em Automações". A rota pode trocar por um texto exato com auditAction. */
+export const auditDefaultAction = (method: string, path: string) =>
+  KNOWN.find(([verb, pattern]) => verb === method && pattern.test(path))?.[2] ?? `${VERBS[method] ?? method} em ${auditArea(path)}`;
 
 type AuditUser = { id: string; name?: string | null; email?: string | null };
 const recorded = new Set<string>();
