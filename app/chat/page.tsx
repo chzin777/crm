@@ -60,6 +60,8 @@ function ChatWorkspace() {
   const [items, setItems] = useState<ConversationItem[]>([]);
   const [counts, setCounts] = useState(EMPTY_COUNTS);
   const [loadingList, setLoadingList] = useState(true);
+  // Lista que está na tela: diferente da pedida (aba/filtro novo) = carregando o filtro.
+  const [shownListKey, setShownListKey] = useState("");
   const [listError, setListError] = useState(false);
   // Termo da última resposta da lista: diferente do digitado = busca pendente (debounce ou servidor).
   const [searchedTerm, setSearchedTerm] = useState("");
@@ -217,6 +219,7 @@ function ChatWorkspace() {
 
   // Lista que está na tela (aba + busca + filtros). Mudou = volta para a 1ª página.
   const listKey = JSON.stringify([tab, debouncedSearch, queueId, priority, tab !== "mine" ? assigneeId : "", storeCode, uf]);
+  const filtering = !loadingList && shownListKey !== listKey;
   const listUrl = useCallback((extra: Record<string, number>) => {
     const params = new URLSearchParams({ tab });
     if (debouncedSearch) params.set("search", debouncedSearch);
@@ -260,12 +263,14 @@ function ChatWorkspace() {
       setMoreError(false);
       setListError(false);
       setSearchedTerm(debouncedSearch);
+      setShownListKey(listKey);
     } catch (error) {
       if ((error as { name?: string })?.name === "AbortError") return;
       console.error("[chat] falha ao carregar conversas:", error);
       if (requestId === listRequest.current) {
         setListError(true);
         setSearchedTerm(debouncedSearch);
+        setShownListKey(listKey);
       }
     } finally {
       if (requestId === listRequest.current) setLoadingList(false);
@@ -661,6 +666,7 @@ function ChatWorkspace() {
             silentTriage={silentTriage}
             loading={loadingList}
             searching={!loadingList && search.trim() !== searchedTerm}
+            filtering={filtering}
             onRetry={() => void loadList()}
             error={listError}
             selectedId={selectedId}

@@ -204,6 +204,8 @@ type Props = {
   loading: boolean;
   /** Termo digitado ainda sem resposta (debounce ou servidor). */
   searching?: boolean;
+  /** Aba ou filtro novo ainda sem resposta do servidor. */
+  filtering?: boolean;
   onRetry?: () => void;
   error: boolean;
   selectedId: string | null;
@@ -254,7 +256,7 @@ function FilterSelect({ label, value, placeholder, options, onChange }: FilterSe
   );
 }
 
-export function ConversationList({ items, counts, tab, onTab, search, onSearch, queueId, onQueue, priority, onPriority, queues, assigneeId, onAssignee, attendants, showAttendantFilter = true, regionFilter, storeCode = "", onStore, uf = "", onUf, silentTriage, loading, searching = false, onRetry, error, selectedId, onSelect, onDelete, onContextMenu, onEndReached, hasMore = false, onSearchContacts, loadingMore = false, moreError = false, actions }: Props) {
+export function ConversationList({ items, counts, tab, onTab, search, onSearch, queueId, onQueue, priority, onPriority, queues, assigneeId, onAssignee, attendants, showAttendantFilter = true, regionFilter, storeCode = "", onStore, uf = "", onUf, silentTriage, loading, searching = false, filtering = false, onRetry, error, selectedId, onSelect, onDelete, onContextMenu, onEndReached, hasMore = false, onSearchContacts, loadingMore = false, moreError = false, actions }: Props) {
   const phoneDisplay = usePhoneDisplay();
   // Lista só troca para "Buscando..." se a busca demorar: resposta rápida não pisca carregamento.
   const [slowSearch, setSlowSearch] = useState(false);
@@ -428,6 +430,8 @@ export function ConversationList({ items, counts, tab, onTab, search, onSearch, 
           <ListSkeleton />
         ) : searching && (showSearching || items.length === 0) ? (
           <ListSkeleton label="Buscando conversas..." rows={4} />
+        ) : filtering && !searching ? (
+          <ListSkeleton label="Filtrando conversas..." rows={6} />
         ) : error && (search.trim() || items.length === 0) ? (
           <div role="alert" className="flex h-48 flex-col items-center justify-center gap-2 px-6 text-center text-slate-500 dark:text-slate-400">
             <AlertCircle className="h-8 w-8 text-red-400 opacity-70" />
@@ -603,7 +607,7 @@ export function ConversationList({ items, counts, tab, onTab, search, onSearch, 
             );
           })
         )}
-        {!loading && !(searching && (showSearching || items.length === 0)) && items.length > 0 && (
+        {!loading && !(searching && (showSearching || items.length === 0)) && !(filtering && !searching) && items.length > 0 && (
           <ListFooter hasMore={hasMore} loadingMore={loadingMore} moreError={moreError} total={items.length} onLoadMore={onEndReached} onOlder={sectioned ? () => onTab("closed") : undefined} />
         )}
       </div>
