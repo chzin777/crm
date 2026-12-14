@@ -48,6 +48,7 @@ import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { LoadingSpinner } from "@/components/LoadingSpinner";
 import { FormMultiSelect } from "@/components/FormMultiSelect";
 import { useCrmData } from "@/hooks/useCrmData";
+import { PRESET_AUDIENCE_CRITERIA } from "@/lib/segment-audience-client";
 import { useToast } from "@/components/ToastProvider";
 import { CampaignMetricsPanel } from "@/components/CampaignMetricsPanel";
 import { CampaignDetailsLayout, CampaignFunnelCards, CampaignProgressBar } from "@/components/campaign-details/CampaignDetailParts";
@@ -379,15 +380,7 @@ const filterMatches: Record<DisplayFilter, DisplayStatus[] | null> = {
 };
 const filters = Object.keys(filterMatches) as DisplayFilter[];
 
-const presetAudienceCriteria: AudienceCriterion[] = [
-  { id: "criteria-30d", nome: "Comprou nos últimos 30 dias", tipo: "geral" },
-  { id: "criteria-90d", nome: "Comprou nos últimos 90 dias", tipo: "geral" },
-  { id: "criteria-180d", nome: "Comprou nos últimos 180 dias", tipo: "geral" },
-  { id: "criteria-inactive-180d", nome: "Sem compra há mais de 180 dias", tipo: "geral" },
-  { id: "criteria-no-nps", nome: "Ainda não respondeu ao NPS", tipo: "geral" },
-  { id: "criteria-low-nps", nome: "Recebeu NPS abaixo de 7", tipo: "geral" },
-  { id: "criteria-valid-phone", nome: "Telefone válido", tipo: "geral" },
-];
+const presetAudienceCriteria: AudienceCriterion[] = PRESET_AUDIENCE_CRITERIA;
 
 function sortIcon(sortConfig: { field: string; order: "asc" | "desc" }, field: string) {
   if (sortConfig.field !== field) return <ChevronsUpDown className="h-3 w-3 text-slate-300 dark:text-slate-600" />;

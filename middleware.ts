@@ -2,7 +2,7 @@ import { getSessionCookie } from "better-auth/cookies";
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 
-const PUBLIC_PATHS = ["/login", "/api/health", "/recuperar-senha", "/redefinir-senha", "/api/auth", "/api/whatsapp/webhook", "/api/chat/clock", "/api/automations/webhook/", "/api/webhooks/automacoes/","/api/contacts/sync", "/api/stores/sync", "/api/vendas/metas/sync", "/exclusao-de-dados", "/politica-de-privacidade", "/termos-de-servico", "/r/", "/i/", "/_next", "/favicon.ico", "/icon.png", "/logos", "/images/brasil-point-transparent.png", "/w/"];
+const PUBLIC_PATHS = ["/login", "/api/health", "/recuperar-senha", "/redefinir-senha", "/api/auth", "/api/whatsapp/webhook", "/api/chat/clock", "/api/automations/webhook/", "/api/webhooks/automacoes/","/api/contacts/sync", "/api/stores/sync", "/api/vendas/metas/sync", "/exclusao-de-dados", "/politica-de-privacidade", "/termos-de-servico", "/r/", "/i/", "/_next", "/favicon.ico", "/icon.png", "/logos", "/images/brasil-point-transparent.png", "/w/", "/e/", "/api/email/unsubscribe", "/api/webhooks/resend"];
 
 /** Host do subdomínio da Indicação Premiada (REFERRAL_BASE_URL, ex.: https://indique.oticasbrasil.com.br), se for um host próprio. */
 function referralHost() {

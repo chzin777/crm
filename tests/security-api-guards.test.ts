@@ -109,6 +109,8 @@ const PUBLIC_ROUTES: Record<string, RegExp> = {
   "db/refresh-materialized-view": /process\.env\.SYNC_API_TOKEN;/,
   "sync/incremental": /status: 410/,
   "webhook/evolution": /status: 410/,
+  "email/unsubscribe": /verifyUnsubscribeToken/,
+  "webhooks/resend": /verifyResendWebhook/,
 };
 const GUARD = /requireApiSession|requireModule|requireChatActor|forbidUnless|requireSessionOrSyncToken|getAuthSession|require[A-Z]\w*\(/;
 

@@ -60,6 +60,15 @@ export async function register() {
       .catch((error) => console.error("[process] fila de cobrança:", error));
   }, BILLING_QUEUE_MS).unref();
 
+  // E-mail marketing: agendadas que venceram e campanhas esperando cota do Resend (renova por dia/mês). A trava por
+  // campanha no banco e o "FOR UPDATE SKIP LOCKED" por envio evitam e-mail em dobro entre as cores do blue/green.
+  setInterval(() => {
+    if (closing) return;
+    void import("@/lib/email-marketing/server")
+      .then(({ runEmailQueue }) => runEmailQueue())
+      .catch((error) => console.error("[process] fila de e-mail marketing:", error));
+  }, EMAIL_QUEUE_MS).unref();
+
   // Inteligência comercial: espelho incremental do VMSet (vendas em páginas de 7 dias, estoque a cada 15 min) e o
   // resumo diário no WhatsApp. A trava no Redis deixa só uma cor do blue/green sincronizando; o resumo tem trava por dia.
   if (process.env.INTEL_SYNC_DISABLED !== "1") {
@@ -97,6 +106,9 @@ export async function register() {
 
 /** Intervalo da retomada da fila de cobrança. */
 const BILLING_QUEUE_MS = 60_000;
+
+/** Intervalo da fila de e-mail marketing. */
+const EMAIL_QUEUE_MS = 60_000;
 
 /** Intervalo da sincronização da inteligência comercial com o VMSet. */
 const INTEL_SYNC_MS = 10 * 60_000;

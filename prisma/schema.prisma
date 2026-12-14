@@ -129,6 +129,9 @@ model Contact {
   invalidWhatsApp           Boolean                @default(false)
   invalidWhatsAppAt         DateTime?
   invalidWhatsAppReason     String?
+  /// Pediu para não receber e-mail marketing (link "descadastrar" do e-mail ou marcado pela equipe).
+  emailOptOut               Boolean                @default(false)
+  emailOptOutAt             DateTime?
   /// Score de engajamento no WhatsApp: +5 leu campanha, +15 respondeu, −5 por campanha não lida em 72 h.
   engagementScore           Int                    @default(0)
   engagementUpdatedAt       DateTime?
@@ -1800,4 +1803,76 @@ model Referral {
   @@index([referredContactId])
   @@index([referredPhone])
   @@map("referrals")
+}
+
+/// E-mail marketing (/campanhas/email): campanha montada no editor (blocos ou HTML) e enviada pelo Resend.
+/// Tabelas aditivas em prisma/email-marketing.sql.
+model EmailCampaign {
+  id            String      @id @default(cuid())
+  name          String
+  subject       String      @default("")
+  preheader     String      @default("")
+  fromName      String      @default("")
+  replyTo       String      @default("")
+  /// "blocks" = editor arrastar e soltar (design em `design`); "html" = código escrito à mão em `html`.
+  mode          String      @default("blocks")
+  design        Json?
+  html          String      @default("")
+  /// draft | scheduled | sending | paused | sent | canceled
+  status        String      @default("draft")
+  /// Público escolhido (segmentos, todos com e-mail ou lista colada), só para exibir.
+  audience      Json?
+  scheduledAt   DateTime?
+  startedAt     DateTime?
+  finishedAt    DateTime?
+  /// Aviso do envio (limite do plano atingido, erro do Resend...).
+  note          String?
+  lockedUntil   DateTime?
+  createdById   String?
+  createdByName String?
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+  sends         EmailSend[]
+
+  @@index([status])
+  @@index([createdAt])
+}
+
+/// Um destinatário de uma campanha de e-mail: fila de envio + rastreio (webhook do Resend).
+model EmailSend {
+  id            String        @id @default(cuid())
+  campaignId    String
+  campaign      EmailCampaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  contactId     String?
+  email         String
+  name          String        @default("")
+  /// queued | sending | sent | delivered | opened | clicked | bounced | complained | failed | skipped
+  status        String        @default("queued")
+  resendId      String?       @unique
+  sentAt        DateTime?
+  deliveredAt   DateTime?
+  openedAt      DateTime?
+  clickedAt     DateTime?
+  bouncedAt     DateTime?
+  failureReason String?
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  @@unique([campaignId, email])
+  @@index([campaignId, status])
+  @@index([sentAt])
+  @@index([contactId])
+}
+
+/// Modelos salvos do editor de e-mail (reaproveitar layout em novas campanhas).
+model EmailTemplate {
+  id        String   @id @default(cuid())
+  name      String
+  subject   String   @default("")
+  preheader String   @default("")
+  mode      String   @default("blocks")
+  design    Json?
+  html      String   @default("")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 }
