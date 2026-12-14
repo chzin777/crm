@@ -185,3 +185,14 @@ describe("layout de /permissoes", () => {
     expect(page).toMatch(/title="Ações nas telas"/);
   });
 });
+
+describe("tela de entrada (homePathFor)", () => {
+  it("Painel para quem tem, senão Atendimento, senão a primeira tela liberada", async () => {
+    const { homePathFor } = await import("@/lib/permissions");
+    expect(homePathFor({ painel: true, chat: true })).toBe("/painel");
+    expect(homePathFor({ painel: false, chat: true, contatos: true })).toBe("/chat");
+    expect(homePathFor({ lojas: true })).toBe("/lojas");
+    expect(homePathFor({})).toBeNull();
+    expect(homePathFor(null)).toBeNull();
+  });
+});

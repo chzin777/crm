@@ -1,13 +1,13 @@
 "use client";
-import { useCallback, useState } from "react";
-import { usePathname } from "next/navigation";
+import { useCallback, useEffect, useState } from "react";
+import { usePathname, useRouter } from "next/navigation";
 import { ChevronRight } from "lucide-react";
 import { Sidebar } from "@/components/Sidebar";
 import { TabSystem } from "@/components/TabSystem";
 import { LoadingSpinner } from "@/components/LoadingSpinner";
 import { MobileBottomBar, MobileDrawer, MobileHeader, useIsDesktop } from "@/components/MobileNav";
 import { usePermissions } from "@/hooks/usePermissions";
-import { canAccessModule, moduleForPath } from "@/lib/permissions";
+import { canAccessModule, homePathFor, moduleForPath } from "@/lib/permissions";
 
 export function CrmShell({ children }: { children: React.ReactNode }) {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
@@ -21,6 +21,12 @@ export function CrmShell({ children }: { children: React.ReactNode }) {
   // Enquanto modules estiver null (carregando ou falha), não bloquear — tratar como loading
   const allowed = modules === null || canAccessModule(moduleKey, modules);
   const isChat = pathname === "/chat";
+  const router = useRouter();
+  // Tela sem permissão (ex.: /painel logo após o login): leva o usuário para a tela de entrada dele.
+  const homePath = allowed ? null : homePathFor(modules);
+  useEffect(() => {
+    if (homePath && homePath !== pathname) router.replace(homePath);
+  }, [homePath, pathname, router]);
 
   return (
     // Celular/tablet (< 1024 px): cabeçalho fixo + gaveta + barra inferior; desktop: sidebar e abas como antes.
@@ -56,6 +62,8 @@ export function CrmShell({ children }: { children: React.ReactNode }) {
               <div className="flex h-64 items-center justify-center"><LoadingSpinner label="Verificando permissões..." /></div>
             ) : allowed ? (
               children
+            ) : homePath && homePath !== pathname ? (
+              <div className="flex h-64 items-center justify-center"><LoadingSpinner label="Abrindo sua tela..." /></div>
             ) : (
               <div className="flex h-64 flex-col items-center justify-center gap-1 text-center">
                 <p className="text-base font-semibold text-[#051647] dark:text-white">Sem permissão para acessar esta tela</p>

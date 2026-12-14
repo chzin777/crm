@@ -210,3 +210,13 @@ export function moduleForPath(pathname: string): ModuleKey | null {
   const match = MODULES.find((module) => (module.href === "/" ? pathname === "/" : pathname === module.href || pathname.startsWith(`${module.href}/`)));
   return match?.key ?? null;
 }
+
+/** Ordem da tela inicial: Painel para quem tem, senão Atendimento, senão a primeira tela liberada do menu. */
+const HOME_PRIORITY: readonly ModuleKey[] = ["painel", "chat", "pipelines", "vendas", "contatos"];
+
+/** Tela de entrada do usuário conforme as permissões (null quando nenhuma tela está liberada). */
+export function homePathFor(modules: Partial<ModuleAccess> | null | undefined): string | null {
+  if (!modules) return null;
+  const key = HOME_PRIORITY.find((item) => modules[item] === true) ?? MODULES.find((module) => modules[module.key] === true)?.key;
+  return key ? MODULES.find((module) => module.key === key)!.href : null;
+}
