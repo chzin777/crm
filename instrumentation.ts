@@ -80,6 +80,17 @@ export async function register() {
     }, 60_000).unref();
   }
 
+  // Sacola abandonada da loja online: lembrete no WhatsApp de 3 a 24 h depois (horário comercial); a reserva por sacola
+  // no banco evita envio em dobro entre as cores do blue/green.
+  if (process.env.CART_REMINDER_DISABLED !== "1") {
+    setInterval(() => {
+      if (closing) return;
+      void import("@/lib/ecommerce-engagement")
+        .then(({ runAbandonedCartSweep }) => runAbandonedCartSweep())
+        .catch((error) => console.error("[process] sacola abandonada:", error));
+    }, 60_000).unref();
+  }
+
   // Inteligência comercial: espelho incremental do VMSet (vendas em páginas de 7 dias, estoque a cada 15 min) e o
   // resumo diário no WhatsApp. A trava no Redis deixa só uma cor do blue/green sincronizando; o resumo tem trava por dia.
   if (process.env.INTEL_SYNC_DISABLED !== "1") {

@@ -1,3 +1,4 @@
+import { notifyStockBackIn } from "@/lib/ecommerce-engagement";
 import { timingSafeEqual } from "node:crypto";
 import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
@@ -230,7 +231,7 @@ export async function POST(request: Request) {
   const data = object(event?.data);
   const eventId = String(event?.eventId || "");
   const type = String(event?.type || "");
-  if (!uuid.test(eventId) || !data || !["customer.upsert", "cart.upsert", "order.upsert", "order.pix_reminder", "promotions.snapshot"].includes(type)) {
+  if (!uuid.test(eventId) || !data || !["customer.upsert", "cart.upsert", "order.upsert", "order.pix_reminder", "promotions.snapshot", "stock.back_in"].includes(type)) {
     return Response.json({ error: "Evento de integração inválido." }, { status: 400 });
   }
 
@@ -241,6 +242,8 @@ export async function POST(request: Request) {
         skipDuplicates: true,
       });
       if (!receipt.count) return { duplicate: true, notify: null, notifyPixReminder: null };
+      // "Avise-me quando chegar": só o registro do evento; o WhatsApp sai fora da transação
+      if (type === "stock.back_in") return { duplicate: false, notify: null, notifyPixReminder: null };
 
       if (type === "customer.upsert") {
         await upsertCustomer(tx, data);
@@ -293,6 +296,10 @@ export async function POST(request: Request) {
       }
       return { duplicate: false, notify: null, notifyPixReminder: null };
     });
+    if (type === "stock.back_in") {
+      if (!result.duplicate) void notifyStockBackIn(data);
+      return Response.json({ accepted: true, duplicate: result.duplicate });
+    }
     if (!result.duplicate) await invalidateCache("dashboard", "audience:store:");
     // Aviso de pedido no WhatsApp fora da transação, sem atrasar a resposta ao e-commerce
     if (result.notifyPixReminder) {
