@@ -4,7 +4,7 @@ import { useMemo, useRef, useState } from "react";
 import { AlertCircle, BellOff, CheckCircle2, Copy, FileSpreadsheet, Loader2, Search, Trash2, UserPlus, Users, UserX, X } from "lucide-react";
 
 /** Contato devolvido pela importação, para a prévia. */
-export type SpreadsheetContact = { id: string; name: string; phone: string | null; optOut: boolean; created: boolean };
+export type SpreadsheetContact = { id: string; name: string; phone: string | null; email?: string | null; optOut: boolean; created: boolean };
 
 export type SpreadsheetImportResult = {
   fileName: string;
@@ -13,6 +13,11 @@ export type SpreadsheetImportResult = {
   linked: number;
   matchedByDocument: number;
   matchedByPhone: number;
+  matchedByEmail?: number;
+  /** Contatos já existentes que ganharam o e-mail da planilha (estavam sem nenhum). */
+  emailsAdded?: number;
+  /** Contatos da planilha com e-mail válido no CRM. */
+  withEmail?: number;
   /** Contatos que não existiam na base e foram cadastrados pela importação. */
   created?: number;
   notFound: number;
@@ -57,7 +62,7 @@ const format = (value: number) => value.toLocaleString("pt-BR");
 const PREVIEW_LIMIT = 50;
 
 /**
- * Importa contatos por planilha (.xlsx/.csv), uma ou várias de uma vez: cruza CPF/CNPJ e telefone com a base do CRM.
+ * Importa contatos por planilha (.xlsx/.csv), uma ou várias de uma vez: cruza CPF/CNPJ, telefone e e-mail com a base do CRM.
  * Quem não está na base é cadastrado na hora. A lista do segmento soma todas as planilhas sem repetir contato.
  */
 export function SegmentSpreadsheetImport({
@@ -130,7 +135,7 @@ export function SegmentSpreadsheetImport({
               : imports.length > 0 ? "Adicionar mais planilhas" : "Selecionar ou arrastar planilhas (.xlsx ou .csv)"}
           </span>
           <span className="block break-words text-[10px] text-slate-500 dark:text-slate-400">
-            {progress ? progress.fileName : "Pode escolher várias de uma vez. Precisa de uma coluna de celular (com DDD) ou CPF/CNPJ; quem não existe no CRM é cadastrado."}
+            {progress ? progress.fileName : "Pode escolher várias de uma vez. Precisa de uma coluna de celular (com DDD), CPF/CNPJ ou e-mail; quem não existe no CRM é cadastrado."}
           </span>
         </span>
       </button>
@@ -172,7 +177,7 @@ export function SegmentSpreadsheetImport({
                 <p className="flex items-start gap-1.5">
                   <UserX className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#F7915E]" />
                   <span className="min-w-0">
-                    {item.withoutKey > 0 && <><b className="text-slate-900 dark:text-white">{format(item.withoutKey)}</b> linhas sem celular válido nem CPF</>}
+                    {item.withoutKey > 0 && <><b className="text-slate-900 dark:text-white">{format(item.withoutKey)}</b> linhas sem celular, CPF nem e-mail válido</>}
                     {item.withoutKey > 0 && item.notFound > 0 && " · "}
                     {item.notFound > 0 && <><b className="text-slate-900 dark:text-white">{format(item.notFound)}</b> não puderam ser cadastradas</>}
                     {" "}(ignoradas)
@@ -180,7 +185,8 @@ export function SegmentSpreadsheetImport({
                 </p>
               )}
               <p className="break-words text-[10px] text-slate-400">
-                {format(item.rows)} linhas lidas · {format(item.matchedByDocument)} por CPF/CNPJ · {format(item.matchedByPhone)} por telefone
+                {format(item.rows)} linhas lidas · {format(item.matchedByDocument)} por CPF/CNPJ · {format(item.matchedByPhone)} por telefone{item.matchedByEmail ? ` · ${format(item.matchedByEmail)} por e-mail` : ""}
+                {item.withEmail !== undefined ? ` · ${format(item.withEmail)} com e-mail` : ""}{item.emailsAdded ? ` (${format(item.emailsAdded)} e-mails novos gravados)` : ""}
               </p>
             </div>
           ))}
@@ -214,7 +220,7 @@ export function SpreadsheetContactsPreview({
   const digits = query.replace(/\D/g, "");
   const filtered = useMemo(
     () => (normalized
-      ? contacts.filter((contact) => contact.name.toLocaleLowerCase("pt-BR").includes(normalized) || (digits.length > 0 && (contact.phone ?? "").includes(digits)))
+      ? contacts.filter((contact) => contact.name.toLocaleLowerCase("pt-BR").includes(normalized) || (contact.email ?? "").toLowerCase().includes(normalized) || (digits.length > 0 && (contact.phone ?? "").includes(digits)))
       : contacts),
     [contacts, normalized, digits],
   );
@@ -240,7 +246,7 @@ export function SpreadsheetContactsPreview({
           type="search"
           value={query}
           onChange={(event) => setQuery(event.target.value)}
-          placeholder="Buscar por nome ou celular..."
+          placeholder="Buscar por nome, celular ou e-mail..."
           className="h-8 w-full rounded-lg border border-slate-200 bg-slate-50 pl-8 pr-2 text-xs text-slate-900 outline-none placeholder:text-slate-400 focus:border-[#002187] dark:border-slate-700 dark:bg-slate-800 dark:text-white dark:focus:border-[#C4D600]"
         />
       </label>
@@ -250,7 +256,8 @@ export function SpreadsheetContactsPreview({
             <div className="min-w-0 flex-1">
               <p className="break-words text-xs font-medium text-slate-800 dark:text-slate-100">{contact.name}</p>
               <p className="break-words text-[10px] text-slate-500 dark:text-slate-400">
-                {formatPhone(contact.phone)}
+                {contact.phone || !contact.email ? formatPhone(contact.phone) : contact.email}
+                {contact.phone && contact.email ? ` · ${contact.email}` : ""}
                 {contact.files.length > 1 ? ` · em ${contact.files.length} planilhas` : ""}
               </p>
             </div>

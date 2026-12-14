@@ -328,6 +328,8 @@ function criterionCondition(criterion: z.infer<typeof criterionSchema>, stores: 
       return Prisma.sql`EXISTS (SELECT 1 FROM "NpsResponse" n WHERE n."contactId" = c.id AND n.rating < 7)`;
     case "criteria-valid-phone":
       return Prisma.sql`regexp_replace(regexp_replace(COALESCE(c.phone, ''), '[^0-9]', '', 'g'), '^55(?=[0-9]{10,11}$)', '') ~ '^[0-9]{10,11}$'`;
+    case "criteria-valid-email":
+      return Prisma.sql`btrim(COALESCE(c.email, '')) ~* '^[^@[:space:]]+@[^@[:space:]]+\\.[^@[:space:]]+$' AND NOT c."emailOptOut"`;
     default:
       return Prisma.sql`FALSE`;
   }

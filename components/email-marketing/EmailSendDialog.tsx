@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import { CalendarClock, ClipboardList, Layers, Loader2, Send, Users } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { CalendarClock, ClipboardList, FileSpreadsheet, Layers, Loader2, Send, Users, X } from "lucide-react";
 import { EntityDialog } from "@/components/EntityDialog";
 import { useCrmData } from "@/hooks/useCrmData";
 import { storeDisplayName } from "@/lib/stores";
@@ -10,12 +10,13 @@ import type { EmailUsage } from "@/lib/email-marketing/limits";
 import { int } from "@/components/email-marketing/shared";
 
 type Summary = { total: number; valid: number; invalid: number; optedOut: number; bounced: number; duplicates: number; selected: number };
-type Kind = "segments" | "all" | "emails";
+type Kind = "segments" | "all" | "file" | "emails";
+type UploadedSheet = { fileName: string; rows: number; contactIds: string[]; withEmail?: number; created?: number; emailsAdded?: number };
 type AudiencePayload = { kind: "all"; limit?: number } | { kind: "contacts"; contactIds: string[]; label: string; limit?: number } | { kind: "emails"; emails: string[]; limit?: number };
 
 const optionClass = (active: boolean) => `flex min-w-0 cursor-pointer items-start gap-2 rounded-xl border p-3 text-left ${active ? "border-[#002187] bg-[#002187]/5 dark:border-[#C4D600]" : "border-slate-200 hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800"}`;
 
-/** Escolha do público (segmentos, todos com e-mail ou lista colada), conferência da cota e disparo/agendamento. */
+/** Escolha do público (segmentos, todos com e-mail, planilha ou lista colada), conferência da cota e disparo/agendamento. */
 export function EmailSendDialog({ campaignId, usage, onClose, onStarted }: { campaignId: string; usage: EmailUsage | null; onClose: () => void; onStarted: () => void }) {
   const { data: segments, isLoading: segmentsLoading } = useCrmData<AudienceSegment[]>("segments", [], { autoSave: false });
   const { data: savedCriteria } = useCrmData<AudienceCriterionDef[]>("criteria", [], { autoSave: false });
@@ -23,6 +24,9 @@ export function EmailSendDialog({ campaignId, usage, onClose, onStarted }: { cam
   const [kind, setKind] = useState<Kind>("segments");
   const [selectedSegments, setSelectedSegments] = useState<string[]>([]);
   const [emailsText, setEmailsText] = useState("");
+  const [sheets, setSheets] = useState<UploadedSheet[]>([]);
+  const [uploading, setUploading] = useState("");
+  const fileRef = useRef<HTMLInputElement>(null);
   const [limitOn, setLimitOn] = useState(true);
   const [limit, setLimit] = useState(() => Math.max(1, usage?.availableMonth ?? 100));
   const [when, setWhen] = useState<"now" | "later">("now");
@@ -46,11 +50,33 @@ export function EmailSendDialog({ campaignId, usage, onClose, onStarted }: { cam
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- descarta a prévia ao mudar o público
     setPreview(null);
-  }, [kind, selectedSegments, emailsText, limitOn, limit]);
+  }, [kind, selectedSegments, emailsText, sheets, limitOn, limit]);
+
+  /** Planilhas com coluna de e-mail (ou CPF/celular): cruzadas com a base pela mesma importação de /segmentos. */
+  const uploadSheets = async (files: File[]) => {
+    setError("");
+    for (const file of files) {
+      setUploading(file.name);
+      try {
+        if (!/\.(xlsx|csv|txt)$/i.test(file.name)) throw new Error("formato não suportado (use .xlsx ou .csv)");
+        const body = new FormData();
+        body.append("file", file);
+        const response = await fetch("/api/segments/import", { method: "POST", body });
+        const data = (await response.json().catch(() => null)) as (UploadedSheet & { error?: string }) | null;
+        if (!response.ok || !data) throw new Error(data?.error ?? "não foi possível ler a planilha");
+        setSheets((list) => [...list, { fileName: data.fileName, rows: data.rows, contactIds: data.contactIds, withEmail: data.withEmail, created: data.created, emailsAdded: data.emailsAdded }]);
+      } catch (cause) {
+        setError(`${file.name}: ${cause instanceof Error ? cause.message : "não foi possível ler a planilha"}`);
+      }
+    }
+    setUploading("");
+    if (fileRef.current) fileRef.current.value = "";
+  };
 
   const audienceLabel = () => {
     if (kind === "all") return "Todos os contatos com e-mail";
     if (kind === "emails") return "Lista de e-mails colada";
+    if (kind === "file") return `Planilha: ${sheets.map((sheet) => sheet.fileName).join(", ")}`;
     return segments.filter((segment) => selectedSegments.includes(segment.id)).map((segment) => segment.nome).join(", ");
   };
 
@@ -61,6 +87,11 @@ export function EmailSendDialog({ campaignId, usage, onClose, onStarted }: { cam
       const emails = emailsText.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
       if (emails.length === 0) throw new Error("Cole pelo menos um e-mail (um por linha).");
       return { kind: "emails", emails, ...cap };
+    }
+    if (kind === "file") {
+      const contactIds = [...new Set(sheets.flatMap((sheet) => sheet.contactIds))];
+      if (contactIds.length === 0) throw new Error("Suba pelo menos uma planilha com contatos.");
+      return { kind: "contacts", contactIds, label: audienceLabel(), ...cap };
     }
     const chosen = segments.filter((segment) => selectedSegments.includes(segment.id));
     if (chosen.length === 0) throw new Error("Escolha pelo menos um segmento.");
@@ -113,9 +144,10 @@ export function EmailSendDialog({ campaignId, usage, onClose, onStarted }: { cam
       <div className="space-y-5">
         <fieldset>
           <legend className="text-xs font-bold text-slate-800 dark:text-slate-100">1. Público</legend>
-          <div className="mt-2 grid gap-2 sm:grid-cols-3">
+          <div className="mt-2 grid gap-2 sm:grid-cols-2">
             <button type="button" onClick={() => setKind("segments")} className={optionClass(kind === "segments")}><Layers className="mt-0.5 h-4 w-4 shrink-0 text-[#002187]" /><span><b className="block text-sm">Segmentos</b><span className="text-xs text-slate-500">Os mesmos de /segmentos</span></span></button>
             <button type="button" onClick={() => setKind("all")} className={optionClass(kind === "all")}><Users className="mt-0.5 h-4 w-4 shrink-0 text-[#002187]" /><span><b className="block text-sm">Todos com e-mail</b><span className="text-xs text-slate-500">Prioriza quem mais compra</span></span></button>
+            <button type="button" onClick={() => setKind("file")} className={optionClass(kind === "file")}><FileSpreadsheet className="mt-0.5 h-4 w-4 shrink-0 text-[#002187]" /><span><b className="block text-sm">Subir planilha</b><span className="text-xs text-slate-500">.xlsx ou .csv com coluna E-mail</span></span></button>
             <button type="button" onClick={() => setKind("emails")} className={optionClass(kind === "emails")}><ClipboardList className="mt-0.5 h-4 w-4 shrink-0 text-[#002187]" /><span><b className="block text-sm">Colar lista</b><span className="text-xs text-slate-500">Um e-mail por linha</span></span></button>
           </div>
           {kind === "segments" && (
@@ -125,6 +157,25 @@ export function EmailSendDialog({ campaignId, usage, onClose, onStarted }: { cam
                   <input type="checkbox" className="h-4 w-4 cursor-pointer accent-[#002187]" checked={selectedSegments.includes(segment.id)} onChange={(event) => setSelectedSegments((current) => event.target.checked ? [...current, segment.id] : current.filter((id) => id !== segment.id))} />
                   <span className="min-w-0 truncate">{segment.nome}</span>
                 </label>
+              ))}
+            </div>
+          )}
+          {kind === "file" && (
+            <div className="mt-3 space-y-2">
+              <input ref={fileRef} type="file" multiple accept=".xlsx,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv" className="hidden" onChange={(event) => void uploadSheets(Array.from(event.target.files ?? []))} />
+              <button type="button" disabled={!!uploading} onClick={() => fileRef.current?.click()} onDragOver={(event) => event.preventDefault()} onDrop={(event) => { event.preventDefault(); if (!uploading) void uploadSheets(Array.from(event.dataTransfer.files ?? [])); }} className="flex w-full min-w-0 cursor-pointer items-center gap-3 rounded-xl border border-dashed border-slate-300 px-3 py-3 text-left hover:border-[#002187] hover:bg-[#002187]/5 disabled:cursor-wait disabled:opacity-70 dark:border-slate-600 dark:hover:border-[#C4D600]">
+                {uploading ? <Loader2 className="h-4 w-4 shrink-0 animate-spin text-[#002187]" /> : <FileSpreadsheet className="h-4 w-4 shrink-0 text-[#002187]" />}
+                <span className="min-w-0">
+                  <b className="block break-words text-xs">{uploading ? `Lendo ${uploading}...` : sheets.length ? "Adicionar mais planilhas" : "Selecionar ou arrastar planilhas (.xlsx ou .csv)"}</b>
+                  <span className="block break-words text-[11px] text-slate-500">Coluna E-mail (e, se tiver, Nome, CPF ou Celular). Quem não existe no CRM é cadastrado; quem já existe sem e-mail ganha o da planilha.</span>
+                </span>
+              </button>
+              {sheets.map((sheet, index) => (
+                <div key={`${sheet.fileName}-${index}`} className="flex min-w-0 items-center gap-2 rounded-lg bg-slate-50 px-3 py-2 text-xs dark:bg-slate-800/60">
+                  <FileSpreadsheet className="h-3.5 w-3.5 shrink-0 text-[#002187] dark:text-[#C4D600]" />
+                  <span className="min-w-0 flex-1 break-words"><b>{sheet.fileName}</b> · {int(sheet.contactIds.length)} contatos{sheet.withEmail !== undefined ? ` · ${int(sheet.withEmail)} com e-mail` : ""}{sheet.created ? ` · ${int(sheet.created)} novos no CRM` : ""}</span>
+                  <button type="button" onClick={() => setSheets((list) => list.filter((_, position) => position !== index))} aria-label={`Remover ${sheet.fileName}`} className="grid h-6 w-6 shrink-0 cursor-pointer place-items-center rounded-md text-slate-400 hover:bg-slate-200 hover:text-slate-700 dark:hover:bg-slate-700"><X className="h-3.5 w-3.5" /></button>
+                </div>
               ))}
             </div>
           )}

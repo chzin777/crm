@@ -4,6 +4,7 @@ import { requireApiSession } from "@/lib/api-auth";
 import { parseSpreadsheet } from "@/lib/spreadsheet";
 import { invalidateCache } from "@/lib/cache";
 import { forbidUnless } from "@/lib/api-auth";
+import { isValidEmail, normalizeEmail } from "@/lib/email-marketing/blocks";
 
 const MAX_FILE_BYTES = 15 * 1024 * 1024;
 const MAX_ROWS = 50_000;
@@ -46,7 +47,13 @@ function isoDay(value: string | undefined) {
   return null;
 }
 
-type Columns = { document: number; ddd: number; phone: number; name: number; store: number; lastPurchase: number };
+type Columns = { document: number; ddd: number; phone: number; email: number; name: number; store: number; lastPurchase: number };
+
+/** E-mail da célula em minúsculas; null se vazio ou inválido. */
+function emailKey(value: string | undefined) {
+  const email = normalizeEmail((value ?? "").replace(/^mailto:/i, ""));
+  return email && isValidEmail(email) ? email : null;
+}
 
 function detectColumns(header: string[]): Columns {
   const keys = header.map(normalizeHeader);
@@ -59,6 +66,7 @@ function detectColumns(header: string[]): Columns {
   ].find((index) => index >= 0) ?? -1;
   const dddCandidates = keys.map((key, index) => (key.includes("ddd") ? index : -1)).filter((index) => index >= 0);
   return {
+    email: find((key) => key === "email" || key === "emailcliente" || key === "correioeletronico" || (key.includes("email") && !key.includes("optout"))),
     document: find((key) => key.includes("cpf") || key.includes("cnpj") || key === "documento"),
     ddd: dddCandidates.find((index) => keys[index].includes("celular")) ?? dddCandidates[0] ?? -1,
     phone,
@@ -69,9 +77,9 @@ function detectColumns(header: string[]): Columns {
 }
 
 /**
- * Cruza uma planilha (.xlsx/.csv) com os contatos do CRM, por CPF/CNPJ e, na falta, telefone.
- * Quem não existe na base é cadastrado na hora (nome, CPF, celular, loja e última compra) e entra no segmento.
- * Contatos já existentes não são alterados.
+ * Cruza uma planilha (.xlsx/.csv) com os contatos do CRM, por CPF/CNPJ, telefone e, na falta, e-mail.
+ * Quem não existe na base é cadastrado na hora (nome, CPF, celular, e-mail, loja e última compra) e entra no segmento.
+ * Contatos já existentes só ganham o e-mail da planilha quando ainda não têm nenhum (nada é sobrescrito).
  */
 export async function POST(request: Request) {
   const forbidden = await forbidUnless("segments/import", "POST");
@@ -92,13 +100,13 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: error instanceof Error ? error.message : "Não foi possível ler a planilha." }, { status: 400 });
   }
 
-  // Cabeçalho: primeira das 10 linhas iniciais com coluna de CPF/CNPJ ou telefone.
+  // Cabeçalho: primeira das 10 linhas iniciais com coluna de CPF/CNPJ, telefone ou e-mail.
   const headerIndex = rows.slice(0, 10).findIndex((row) => {
     const columns = detectColumns(row);
-    return columns.document >= 0 || columns.phone >= 0;
+    return columns.document >= 0 || columns.phone >= 0 || columns.email >= 0;
   });
   if (headerIndex < 0) {
-    return NextResponse.json({ error: "Não encontrei as colunas CPF/CNPJ nem Telefone celular na planilha." }, { status: 400 });
+    return NextResponse.json({ error: "Não encontrei as colunas CPF/CNPJ, Telefone celular nem E-mail na planilha." }, { status: 400 });
   }
   const columns = detectColumns(rows[headerIndex]);
   const dataRows = rows.slice(headerIndex + 1, headerIndex + 1 + MAX_ROWS);
@@ -107,15 +115,17 @@ export async function POST(request: Request) {
   const parsed = dataRows.map((row) => ({
     document: columns.document >= 0 ? documentKey(row[columns.document]) : null,
     phones: columns.phone >= 0 ? phoneKeys(columns.ddd >= 0 ? row[columns.ddd] : undefined, row[columns.phone]) : [],
+    email: columns.email >= 0 ? emailKey(row[columns.email]) : null,
     name: cell(row, columns.name).replace(/\s+/g, " "),
     store: cell(row, columns.store).replace(/^0+(?=\d)/, "") || null,
     lastPurchase: isoDay(cell(row, columns.lastPurchase)),
   }));
   const documents = [...new Set(parsed.flatMap((row) => (row.document ? [row.document] : [])))];
   const phones = [...new Set(parsed.flatMap((row) => row.phones))];
+  const emails = [...new Set(parsed.flatMap((row) => (row.email ? [row.email] : [])))];
 
   // Duas consultas pelos índices de cpf e phone. Com cadastros repetidos, fica o que tem telefone.
-  const [byDocumentRows, byPhoneRows] = await Promise.all([
+  const [byDocumentRows, byPhoneRows, byEmailRows] = await Promise.all([
     documents.length
       ? prisma.$queryRaw<{ id: string; cpf: string }[]>`
           SELECT DISTINCT ON (cpf) id, cpf FROM "Contact"
@@ -128,30 +138,43 @@ export async function POST(request: Request) {
           WHERE phone = ANY(${phones}::text[])
           ORDER BY phone, id`
       : Promise.resolve([]),
+    emails.length
+      ? prisma.$queryRaw<{ id: string; email: string }[]>`
+          SELECT DISTINCT ON (lower(btrim(email))) id, lower(btrim(email)) AS email FROM "Contact"
+          WHERE lower(btrim(email)) = ANY(${emails}::text[])
+          ORDER BY lower(btrim(email)), "updatedAt" DESC`
+      : Promise.resolve([]),
   ]);
   const byDocument = new Map(byDocumentRows.map((row) => [row.cpf, row.id]));
   const byPhone = new Map(byPhoneRows.map((row) => [row.phone, row.id]));
+  const byEmail = new Map(byEmailRows.map((row) => [row.email, row.id]));
 
   const contactIds = new Set<string>();
   let matchedByDocument = 0;
   let matchedByPhone = 0;
+  let matchedByEmail = 0;
   let withoutKey = 0;
+  // E-mail da planilha para contatos já existentes (gravado só onde o contato não tem e-mail).
+  const emailFill = new Map<string, string>();
   // Linhas sem cadastro, uma por cliente: chave "cpf:<cpf>" (mesma do ERP, para a sincronização reaproveitar) ou "planilha:<celular>".
   const missing = new Map<string, (typeof parsed)[number]>();
   const missingRows: string[] = [];
   for (const row of parsed) {
-    if (!row.document && row.phones.length === 0) { withoutKey++; continue; }
+    if (!row.document && row.phones.length === 0 && !row.email) { withoutKey++; continue; }
     const documentId = row.document ? byDocument.get(row.document) : undefined;
     const phoneId = documentId ? undefined : row.phones.map((phone) => byPhone.get(phone)).find(Boolean);
-    const id = documentId ?? phoneId;
+    const emailId = documentId || phoneId || !row.email ? undefined : byEmail.get(row.email);
+    const id = documentId ?? phoneId ?? emailId;
     if (!id) {
-      const key = row.document ? `cpf:${row.document}` : `planilha:${row.phones[0]}`;
+      const key = row.document ? `cpf:${row.document}` : row.phones[0] ? `planilha:${row.phones[0]}` : `email:${row.email}`;
       if (!missing.has(key)) missing.set(key, row);
       missingRows.push(key);
       continue;
     }
     if (documentId) matchedByDocument++;
-    else matchedByPhone++;
+    else if (phoneId) matchedByPhone++;
+    else matchedByEmail++;
+    if (row.email && !emailId && !emailFill.has(id)) emailFill.set(id, row.email);
     contactIds.add(id);
   }
 
@@ -165,9 +188,10 @@ export async function POST(request: Request) {
         const row = missing.get(sourceKey)!;
         return {
           sourceKey,
-          name: row.name || (row.phones[0] ? `Cliente ${row.phones[0]}` : "Cliente da planilha"),
+          name: row.name || (row.phones[0] ? `Cliente ${row.phones[0]}` : row.email ? row.email.split("@")[0] : "Cliente da planilha"),
           cpf: row.document,
           phone: row.phones[0] ?? null,
+          email: row.email,
           store: row.store,
           lastPurchaseDate: row.lastPurchase,
         };
@@ -187,19 +211,29 @@ export async function POST(request: Request) {
     if (id) contactIds.add(id);
     else notFound++;
   }
-  if (created > 0) await invalidateCache("dashboard", "audience:store:");
+  // Completa o e-mail de quem já existia e estava sem nenhum (nunca troca um e-mail já cadastrado).
+  let emailsAdded = 0;
+  const fills = [...emailFill.entries()];
+  for (let start = 0; start < fills.length; start += 5000) {
+    const chunk = fills.slice(start, start + 5000);
+    emailsAdded += await prisma.$executeRaw`
+      UPDATE "Contact" AS c SET email = v.email, "updatedAt" = NOW()
+      FROM unnest(${chunk.map(([id]) => id)}::text[], ${chunk.map(([, email]) => email)}::text[]) AS v(id, email)
+      WHERE c.id = v.id AND (c.email IS NULL OR btrim(c.email) = '')`;
+  }
+  if (created > 0 || emailsAdded > 0) await invalidateCache("dashboard", "audience:store:");
 
   // Prévia dos contatos vinculados (nome, celular, opt-out e se foram cadastrados agora pela planilha).
   const createdIdSet = new Set(createdIds.values());
   const linkedIds = [...contactIds];
-  const contacts: { id: string; name: string; phone: string | null; optOut: boolean; created: boolean }[] = [];
+  const contacts: { id: string; name: string; phone: string | null; email: string | null; optOut: boolean; created: boolean }[] = [];
   for (let start = 0; start < linkedIds.length; start += 5000) {
     const found = await prisma.contact.findMany({
       where: { id: { in: linkedIds.slice(start, start + 5000) } },
-      select: { id: true, name: true, phone: true, marketingOptOut: true },
+      select: { id: true, name: true, phone: true, email: true, marketingOptOut: true },
     });
     for (const contact of found) {
-      contacts.push({ id: contact.id, name: contact.name, phone: contact.phone, optOut: contact.marketingOptOut, created: createdIdSet.has(contact.id) });
+      contacts.push({ id: contact.id, name: contact.name, phone: contact.phone, email: contact.email, optOut: contact.marketingOptOut, created: createdIdSet.has(contact.id) });
     }
   }
   // Linhas da própria planilha que apontam para um contato já contado (repetidas no arquivo).
@@ -212,6 +246,9 @@ export async function POST(request: Request) {
     linked: contactIds.size,
     matchedByDocument,
     matchedByPhone,
+    matchedByEmail,
+    emailsAdded,
+    withEmail: contacts.filter((contact) => contact.email && isValidEmail(normalizeEmail(contact.email))).length,
     created,
     notFound,
     withoutKey,
@@ -221,6 +258,7 @@ export async function POST(request: Request) {
       document: columns.document >= 0 ? rows[headerIndex][columns.document] : null,
       phone: columns.phone >= 0 ? rows[headerIndex][columns.phone] : null,
       ddd: columns.ddd >= 0 ? rows[headerIndex][columns.ddd] : null,
+      email: columns.email >= 0 ? rows[headerIndex][columns.email] : null,
     },
   });
 }

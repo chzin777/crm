@@ -27,6 +27,7 @@ export const PRESET_AUDIENCE_CRITERIA: AudienceCriterionDef[] = [
   { id: "criteria-no-nps", nome: "Ainda não respondeu ao NPS", tipo: "geral" },
   { id: "criteria-low-nps", nome: "Recebeu NPS abaixo de 7", tipo: "geral" },
   { id: "criteria-valid-phone", nome: "Telefone válido", tipo: "geral" },
+  { id: "criteria-valid-email", nome: "E-mail válido", tipo: "geral" },
 ];
 
 /** Critério pelo nome gravado no segmento (aceita o formato antigo "Loja: 12" e lojas excluídas). */

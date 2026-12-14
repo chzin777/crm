@@ -126,6 +126,7 @@ const presetCriteria: SegmentCriterion[] = [
   { id: "criteria-no-nps", nome: "Ainda não respondeu ao NPS", tipo: "geral" },
   { id: "criteria-low-nps", nome: "Recebeu NPS abaixo de 7", tipo: "geral" },
   { id: "criteria-valid-phone", nome: "Telefone válido", tipo: "geral" },
+  { id: "criteria-valid-email", nome: "E-mail válido", tipo: "geral" },
 ];
 
 const criterionKinds: CriterionKind[] = ["geral", "loja"];
