@@ -12,7 +12,9 @@ describe("recortes do NPS por gatilho", () => {
     expect(segmentWhere("atendimento")).toEqual({ surveyType: "ATENDIMENTO", source: "chat" });
     expect(segmentWhere("pedido")).toEqual({ surveyType: "ATENDIMENTO", source: "automacao" });
     expect(segmentWhere("adaptacao")).toEqual({ surveyType: "PRODUTO_ADAPTACAO" });
-    expect(NPS_SEGMENTS.map((item) => item.id)).toEqual(["atendimento", "pedido", "adaptacao"]);
+    expect(segmentWhere("site")).toEqual({ surveyType: "ECOMMERCE" });
+    expect(segmentOf({ surveyType: "ECOMMERCE", source: "automacao" })).toBe("site");
+    expect(NPS_SEGMENTS.map((item) => item.id)).toEqual(["atendimento", "pedido", "adaptacao", "site"]);
     expect(isNpsSegment("pedido")).toBe(true);
     expect(isNpsSegment("todos")).toBe(false);
   });

@@ -35,7 +35,7 @@ describe("relatório NPS da IA", () => {
     expect(report.segment).toBe("atendimento");
     expect(report.customers).toEqual([]);
     expect(report.latest[0]).toMatchObject({ segment: "atendimento", customerKind: "lead" });
-    expect(report.bySegment.map((item: { segment: string }) => item.segment)).toEqual(["atendimento", "pedido", "adaptacao"]);
+    expect(report.bySegment.map((item: { segment: string }) => item.segment)).toEqual(["atendimento", "pedido", "adaptacao", "site"]);
     expect(report.bySegment[0]).toMatchObject({ sent: 2, answered: 2 });
   });
 

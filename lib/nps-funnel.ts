@@ -20,6 +20,7 @@ export function nextDispatchStatus(current: DispatchStatus, event: string): Disp
 export const NPS_STEP_LABELS: Record<NpsSurveyType, { short: string; long: string; note: string }> = {
   ATENDIMENTO: { short: "30 min", long: "Pesquisa 30 minutos", note: "Nota 1 · Atendimento (30 min)" },
   PRODUTO_ADAPTACAO: { short: "30 dias", long: "Pesquisa 30 dias", note: "Nota 2 · Produto (30 dias)" },
+  ECOMMERCE: { short: "Site", long: "Pesquisa compra no site", note: "Compra no site" },
 };
 
 export type FunnelCounts = { sent: number; delivered: number; read: number; failed: number; deliveryRate: number | null; readRate: number | null };
@@ -84,7 +85,8 @@ const round1 = (value: number) => Math.round(value * 10) / 10;
 export function customerScores(answers: ScoredAnswer[]): CustomerScores[] {
   const byContact = new Map<string, ScoredAnswer[]>();
   for (const answer of answers) {
-    if (!isNpsSurveyType(answer.surveyType) || !Number.isFinite(answer.score)) continue;
+    // Nota 1 e Nota 2 são da loja física; a pesquisa da compra no site tem a própria aba em /nps.
+    if (!isNpsSurveyType(answer.surveyType) || answer.surveyType === "ECOMMERCE" || !Number.isFinite(answer.score)) continue;
     byContact.set(answer.contactId, [...(byContact.get(answer.contactId) ?? []), answer]);
   }
   return [...byContact].map(([contactId, list]) => {

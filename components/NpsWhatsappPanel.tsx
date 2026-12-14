@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { AlertTriangle, ArrowUpRight, Award, Bot, CheckCheck, Clock, Eye, Headphones, LayoutGrid, MessageCircleHeart, MessageSquareText, PhoneOff, Search, Send, ShoppingBag, Star, Store, UserRound, Users, type LucideIcon } from "lucide-react";
+import { AlertTriangle, ArrowUpRight, Award, Bot, CheckCheck, Clock, Eye, Globe, Headphones, LayoutGrid, MessageCircleHeart, MessageSquareText, PhoneOff, Search, Send, ShoppingBag, Star, Store, UserRound, Users, type LucideIcon } from "lucide-react";
 import { LoadingSpinner } from "@/components/LoadingSpinner";
 import { NPS_BANDS, NPS_BAND_BADGE, npsBand, type NpsBand, type NpsMetrics } from "@/lib/nps-scale";
 import { type FailureReason, type FunnelCounts, type ScoreView } from "@/lib/nps-funnel";
@@ -48,7 +48,7 @@ const PERIODS: { id: Period; label: string }[] = [
   { id: "90d", label: "90 dias" },
 ];
 
-const SEGMENT_ICON: Record<NpsSegmentId, LucideIcon> = { atendimento: Headphones, pedido: ShoppingBag, adaptacao: Clock };
+const SEGMENT_ICON: Record<NpsSegmentId, LucideIcon> = { atendimento: Headphones, pedido: ShoppingBag, adaptacao: Clock, site: Globe };
 const segmentInfo = (id: NpsSegmentId | null) => NPS_SEGMENTS.find((item) => item.id === id);
 
 const BAR: Record<NpsBand, string> = { detractor: "bg-red-500", neutral: "bg-amber-400", promoter: "bg-emerald-500" };

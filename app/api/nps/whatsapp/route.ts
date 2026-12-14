@@ -120,7 +120,7 @@ export async function GET(request: Request) {
       detractorsCount: metrics.detractors,
       withComment: answers.filter((row) => row.comment).length,
     },
-    byType: NPS_SURVEY_TYPES.map((type) => ({ type, ...npsFromValues(scored.map((customer) => (type === "ATENDIMENTO" ? customer.note1 : customer.note2)).filter((value): value is number => value !== null)) })),
+    byType: NPS_SURVEY_TYPES.filter((type) => type !== "ECOMMERCE").map((type) => ({ type, ...npsFromValues(scored.map((customer) => (type === "ATENDIMENTO" ? customer.note1 : customer.note2)).filter((value): value is number => value !== null)) })),
     funnel: { ...npsFunnel(dispatches), bySegment: segmentFunnel },
     segment,
     bySegment,

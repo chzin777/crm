@@ -33,13 +33,14 @@ export const isNpsScore = (value: unknown): value is number => Number.isInteger(
 
 // ---------------------------------------------------------------- Tipos de pesquisa
 
-export const NPS_SURVEY_TYPES = ["ATENDIMENTO", "PRODUTO_ADAPTACAO"] as const;
+export const NPS_SURVEY_TYPES = ["ATENDIMENTO", "PRODUTO_ADAPTACAO", "ECOMMERCE"] as const;
 export type NpsSurveyType = (typeof NPS_SURVEY_TYPES)[number];
 export const isNpsSurveyType = (value: unknown): value is NpsSurveyType => (NPS_SURVEY_TYPES as readonly unknown[]).includes(value);
 
 export const NPS_SURVEY_LABELS: Record<NpsSurveyType, string> = {
   ATENDIMENTO: "Atendimento",
   PRODUTO_ADAPTACAO: "Produto e adaptação",
+  ECOMMERCE: "Compra no site",
 };
 
 // ---------------------------------------------------------------- Leitura da nota no WhatsApp
@@ -169,6 +170,14 @@ export const NPS_TEMPLATES: Record<NpsSurveyType, { name: string; language: stri
     footer: "Sua opinião nos ajuda a melhorar",
     examples: ["Ana"],
   },
+  ECOMMERCE: {
+    name: "nps_compra_site",
+    language: "pt_BR",
+    category: "UTILITY",
+    body: "Olá, {{1}}! Aqui é da Óticas Brasil. Obrigado por comprar na nossa loja online. De 0 a 10, qual nota você dá para a experiência de comprar e receber nossos produtos pela nossa loja online? Considere 0 para muito insatisfeito e 10 para muito satisfeito. É só responder com o número.",
+    footer: "Sua opinião nos ajuda a melhorar",
+    examples: ["Maria"],
+  },
 };
 
 /** Modelos de NPS da versão anterior (seguem aprovados e válidos para quem ainda os usa). */
@@ -185,6 +194,7 @@ export const NPS_LIST_BUTTON = "Avaliar agora";
 const NPS_LIST_BODY: Record<NpsSurveyType, string> = {
   ATENDIMENTO: "Olá, {{nome}}! 😊 Passando rapidinho para saber como foi sua experiência com a nossa equipe hoje na Óticas Brasil. Sua opinião ajuda muito a gente a melhorar cada vez mais! Toque no botão abaixo e escolha uma nota de 0 a 10:",
   PRODUTO_ADAPTACAO: "Olá, {{nome}}! 😊 Já faz 30 dias desde a sua compra na Óticas Brasil e queremos saber como você está se adaptando aos seus óculos! Toque no botão abaixo e escolha uma nota de 0 a 10:",
+  ECOMMERCE: "Olá, {{nome}}! 😊 Obrigado por comprar na loja online da Óticas Brasil. De 0 a 10, qual nota você dá para a experiência de comprar e receber nossos produtos pelo e-commerce? Toque no botão abaixo e escolha sua nota:",
 };
 
 const NPS_ROW_DESCRIPTIONS: Record<number, string> = {
@@ -218,7 +228,11 @@ export const npsListBody = (surveyType: NpsSurveyType) => NPS_LIST_BODY[surveyTy
 
 /** Lista interativa da pesquisa: botão "Avaliar agora", notas de 10 a 1 (id nps_N) e a nota 0 digitada. */
 export function buildNpsList(surveyType: NpsSurveyType, name?: string | null, customBody?: string | null) {
-  const descriptions: Record<number, string> = { ...NPS_ROW_DESCRIPTIONS, 10: surveyType === "ATENDIMENTO" ? "Excelente! Atendimento nota 10" : "Excelente! Óculos nota 10", 8: surveyType === "ATENDIMENTO" ? "Bom, gostei do atendimento" : "Bom, estou gostando" };
+  const descriptions: Record<number, string> = {
+    ...NPS_ROW_DESCRIPTIONS,
+    10: surveyType === "ATENDIMENTO" ? "Excelente! Atendimento nota 10" : surveyType === "ECOMMERCE" ? "Excelente! Compra nota 10" : "Excelente! Óculos nota 10",
+    8: surveyType === "ATENDIMENTO" ? "Bom, gostei do atendimento" : surveyType === "ECOMMERCE" ? "Bom, gostei da compra" : "Bom, estou gostando",
+  };
   const body = fillNpsName(customBody?.trim() || NPS_LIST_BODY[surveyType], name).slice(0, 1000);
   return {
     body,
@@ -256,6 +270,7 @@ export const NPS_COMPANY = "Óticas Brasil";
 export const NPS_SUBJECT: Record<NpsSurveyType, string> = {
   ATENDIMENTO: "o atendimento que você recebeu na loja",
   PRODUTO_ADAPTACAO: "seus óculos novos e a adaptação às lentes",
+  ECOMMERCE: "a compra e a entrega dos nossos produtos pela loja online",
 };
 
 /** Variáveis padrão do modelo de NPS: {{1}} primeiro nome, {{2}} empresa, {{3}} assunto da pesquisa. */

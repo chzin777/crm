@@ -69,6 +69,17 @@ export async function register() {
       .catch((error) => console.error("[process] fila de e-mail marketing:", error));
   }, EMAIL_QUEUE_MS).unref();
 
+  // NPS da compra no site: 2 dias depois do pedido concluído (horário comercial); a reserva por pedido no banco evita
+  // envio em dobro entre as cores do blue/green.
+  if (process.env.NPS_SITE_DISABLED !== "1") {
+    setInterval(() => {
+      if (closing) return;
+      void import("@/lib/nps-site")
+        .then(({ runSiteNpsSweep }) => runSiteNpsSweep())
+        .catch((error) => console.error("[process] NPS da compra no site:", error));
+    }, 60_000).unref();
+  }
+
   // Inteligência comercial: espelho incremental do VMSet (vendas em páginas de 7 dias, estoque a cada 15 min) e o
   // resumo diário no WhatsApp. A trava no Redis deixa só uma cor do blue/green sincronizando; o resumo tem trava por dia.
   if (process.env.INTEL_SYNC_DISABLED !== "1") {
