@@ -35,6 +35,7 @@ export const MENU_ITEMS: NavItem[] = [
   { title: "Indicação Premiada", href: "/indicacoes", icon: Gift, label: "Indicação Premiada" },
   { title: "Usuários", href: "/usuarios", icon: UserCog },
   { title: "Permissões", href: "/permissoes", icon: KeyRound },
+  { title: "Logs do sistema", href: "/logs", icon: ScrollText, short: "Logs" },
   { title: "Régua de Cobrança", href: "/financeiro/regua", icon: CalendarClock, short: "Régua" },
   { title: "Campanhas de Cobrança", href: "/financeiro/campanhas", icon: Send, short: "Cobrança" },
   { title: "Inadimplentes", href: "/financeiro/inadimplentes", icon: AlertTriangle },
@@ -55,7 +56,7 @@ export const NAV_GROUPS: NavGroup[] = [
   { id: "clientes", label: "Clientes", icon: Contact, hrefs: ["/contatos", "/aniversariantes", "/segmentos", "/clientes-vip", "/indicacoes", "/brasil-points"] },
   { id: "marketing", label: "Marketing", icon: Megaphone, hrefs: ["/campanhas", "/campanhas/email", "/modelos", "/automacoes", "/nps"] },
   { id: "financeiro", label: "Financeiro", icon: Wallet, hrefs: ["/financeiro/regua", "/financeiro/campanhas", "/financeiro/inadimplentes", "/financeiro/logs"] },
-  { id: "administracao", label: "Administração", icon: ShieldCheck, hrefs: ["/lojas", "/usuarios", "/permissoes", "/ia", "/configuracoes"] },
+  { id: "administracao", label: "Administração", icon: ShieldCheck, hrefs: ["/lojas", "/usuarios", "/permissoes", "/logs", "/ia", "/configuracoes"] },
 ];
 /** Itens soltos no topo, fora dos grupos. */
 export const TOP_ITEMS = ["/painel", "/inteligencia"];

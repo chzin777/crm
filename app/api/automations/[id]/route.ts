@@ -5,6 +5,9 @@ import { requireModule } from "@/lib/api-auth";
 import { prisma } from "@/lib/prisma";
 import { flowTemplates, readFlowSettings, sanitizeGraph, templateApprovalProblems, triggerTypesOf, validateGraph } from "@/lib/automations/nodes";
 import { listTemplates } from "@/lib/meta-whatsapp";
+import { auditAction } from "@/lib/audit-log";
+
+const STATUS_VERB: Record<string, string> = { active: "Ativou", paused: "Pausou", draft: "Voltou para rascunho" };
 
 type Context = { params: Promise<{ id: string }> };
 const STATUSES = ["draft", "active", "paused"];
@@ -54,6 +57,11 @@ export async function PUT(request: Request, { params }: Context) {
       ...(body?.settings !== undefined ? { settings: readFlowSettings(body.settings) as unknown as Prisma.InputJsonValue } : {}),
     },
   });
+  await auditAction(
+    guard.user,
+    status !== current.status ? `${STATUS_VERB[status] ?? "Alterou"} a automação "${flow.name}"` : `Editou a automação "${flow.name}"`,
+    { automacao: flow.name, id: flow.id, ...(status !== current.status ? { statusAntes: current.status, statusDepois: status } : {}), ...(name !== current.name ? { nomeAntes: current.name } : {}) },
+  );
   return NextResponse.json({ flow: { id: flow.id, name: flow.name, description: flow.description, status: flow.status, webhookToken: flow.webhookToken, updatedAt: flow.updatedAt, settings: readFlowSettings(flow.settings), ...graph } });
 }
 
@@ -62,6 +70,7 @@ export async function DELETE(_request: Request, { params }: Context) {
   const guard = await requireModule("automacoes");
   if (guard.response) return guard.response;
   const { id } = await params;
-  await prisma.automationFlow.delete({ where: { id } }).catch(() => null);
+  const deleted = await prisma.automationFlow.delete({ where: { id } }).catch(() => null);
+  if (deleted) await auditAction(guard.user, `Excluiu a automação "${deleted.name}"`, { automacao: deleted.name, id, statusAntes: deleted.status });
   return NextResponse.json({ ok: true });
 }

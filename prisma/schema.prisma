@@ -1876,3 +1876,21 @@ model EmailTemplate {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 }
+
+/// Log de atividades (/logs): quem fez o quê e quando. Tabela aditiva em prisma/audit-log.sql.
+model AuditLog {
+  id        String   @id
+  createdAt DateTime @default(now())
+  userId    String?
+  userName  String   @default("")
+  userEmail String   @default("")
+  method    String
+  path      String
+  area      String   @default("")
+  action    String
+  details   Json?
+  ip        String?
+
+  @@index([createdAt(sort: Desc)])
+  @@index([userId, createdAt(sort: Desc)])
+}

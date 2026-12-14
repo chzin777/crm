@@ -49,7 +49,18 @@ export function middleware(request: NextRequest) {
     return NextResponse.redirect(loginUrl);
   }
 
-  return NextResponse.next();
+  // Log de atividades (/logs): marca a requisição que altera dados; a checagem de sessão no servidor grava quem fez.
+  // Os cabeçalhos vindos do navegador são sempre descartados (não dá para forjar).
+  const forwarded = new Headers(request.headers);
+  forwarded.delete("x-audit-id");
+  forwarded.delete("x-audit-method");
+  forwarded.delete("x-audit-path");
+  if (pathname.startsWith("/api/") && !["GET", "HEAD", "OPTIONS"].includes(request.method)) {
+    forwarded.set("x-audit-id", crypto.randomUUID());
+    forwarded.set("x-audit-method", request.method);
+    forwarded.set("x-audit-path", pathname);
+  }
+  return NextResponse.next({ request: { headers: forwarded } });
 }
 
 export const config = {

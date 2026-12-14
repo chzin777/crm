@@ -4,6 +4,7 @@ import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { isAdminRole, resolveAccess, resolvePermissions, type ModuleAccess, type ModuleKey, type PermissionKey } from "@/lib/permissions";
 import { allowsAny, modulesFor, type PolicyRoute } from "@/lib/api-policy";
+import { auditRequest } from "@/lib/audit-log";
 
 /** Sessão válida, inclusive de quem ainda está com senha provisória (só para a tela de primeiro acesso). */
 export async function getAuthSession() {
@@ -15,6 +16,8 @@ export async function requireApiSession() {
   const session = await getAuthSession();
   // Bloqueado (banned) perde o acesso na hora, mesmo com sessão ainda válida no navegador.
   if (!session?.user || session.user.mustChangePassword || (session.user as { banned?: boolean | null }).banned) return null;
+  // Log de atividades: ação que altera dados fica registrada com quem fez (só nas requisições marcadas pelo middleware).
+  await auditRequest(session.user);
   return session.user;
 }
 

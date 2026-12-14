@@ -27,6 +27,7 @@ export const MODULES = [
   { key: "brasil_points", label: "Brasil Points", href: "/brasil-points", group: "Gestão" },
   { key: "usuarios", label: "Usuários", href: "/usuarios", group: "Gestão" },
   { key: "permissoes", label: "Permissões", href: "/permissoes", group: "Gestão" },
+  { key: "logs", label: "Logs do sistema", href: "/logs", group: "Gestão" },
   { key: "financeiro", label: "Financeiro (cobrança)", href: "/financeiro", group: "Financeiro" },
   { key: "chat", label: "Atendimento", href: "/chat", group: "Vendas" },
   { key: "filas", label: "Filas de Atendimento", href: "/filas", group: "Vendas" },
@@ -135,6 +136,8 @@ const on = (raw: Raw, ...keys: string[]) => keys.some((key) => raw[key] === true
  */
 const DEFAULTS: Partial<Record<PermissionKey, (raw: Raw) => boolean>> = {
   ia: (raw) => on(raw, "configuracoes"),
+  // Logs do sistema: quem já gerencia permissões.
+  logs: (raw) => on(raw, "permissoes"),
   respostas: (raw) => on(raw, "chat", "filas", "configuracoes"),
   produtos: (raw) => on(raw, "chat", "pipelines", "contatos"),
   vendas: (raw) => on(raw, "painel", "campanhas", "metricas"),
