@@ -26,6 +26,8 @@ export async function GET(request: Request) {
   const page = Math.max(0, Number(url.searchParams.get("page")) || 0);
   const day = /^\d{4}-\d{2}-\d{2}$/;
   const where: Prisma.AuditLogWhereInput = {
+    // Consultas gravadas no primeiro dia (antes de saírem do log) não aparecem.
+    path: { notIn: ["/api/financeiro/regua/pipeline", "/api/financeiro/clientes", "/api/metas/comemoracoes"] },
     ...(userId ? { userId } : {}),
     ...(area ? { area } : {}),
     ...(day.test(from) || day.test(to) ? { createdAt: { ...(day.test(from) ? { gte: brStart(from) } : {}), ...(day.test(to) ? { lt: new Date(brStart(to).getTime() + 86_400_000) } : {}) } } : {}),
