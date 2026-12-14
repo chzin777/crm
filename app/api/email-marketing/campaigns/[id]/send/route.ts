@@ -1,6 +1,9 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { requireModule } from "@/lib/api-auth";
+import { auditAction } from "@/lib/audit-log";
+
+const AUDIT_TEXT: Record<string, string> = { preview: "Conferiu o público de uma campanha de e-mail", start: "Disparou uma campanha de e-mail", pause: "Pausou uma campanha de e-mail", resume: "Retomou uma campanha de e-mail", cancel: "Cancelou uma campanha de e-mail" };
 import { buildAudience, controlCampaign, getEmailUsage, startCampaign, type AudienceInput } from "@/lib/email-marketing/server";
 import { estimateDays } from "@/lib/email-marketing/limits";
 import { emailError } from "@/app/api/email-marketing/shared";
@@ -28,6 +31,7 @@ export async function POST(request: Request, context: Context) {
   const parsed = bodySchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: "Pedido inválido." }, { status: 400 });
   const { action, audience, audienceLabel, scheduledAt } = parsed.data;
+  await auditAction(guard.user, action === "start" && scheduledAt ? "Agendou uma campanha de e-mail" : AUDIT_TEXT[action] ?? "Alterou uma campanha de e-mail", { campanha: id, ...(audienceLabel ? { publico: audienceLabel } : {}) });
   try {
     if (action === "preview" || action === "start") {
       if (!audience) return NextResponse.json({ error: "Escolha o público." }, { status: 400 });

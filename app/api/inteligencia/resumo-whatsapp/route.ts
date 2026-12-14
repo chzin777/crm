@@ -1,4 +1,5 @@
 import { requireModule } from "@/lib/api-auth";
+import { auditAction } from "@/lib/audit-log";
 import { normalizePhone } from "@/lib/meta-whatsapp";
 import { buildSummary, createSummaryTemplate, getSummarySettings, saveSummarySettings, sendSummary, templateStatus } from "@/lib/inteligencia/daily-summary";
 
@@ -48,6 +49,7 @@ export async function POST(request: Request) {
   const guard = await requireModule("inteligencia");
   if (guard.response) return guard.response;
   const action = new URL(request.url).searchParams.get("acao");
+  if (action === "modelo" || action === "teste") await auditAction(guard.user, action === "modelo" ? "Enviou o modelo do resumo diário para aprovação da Meta" : "Enviou o resumo diário de teste no WhatsApp");
   try {
     if (action === "modelo") {
       const result = await createSummaryTemplate();
