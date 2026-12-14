@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { periodRange } from "@/lib/sales-live/feed";
+import { periodRange, shiftDay } from "@/lib/sales-live/feed";
 import {
   clockOf, cutoffGap, formatPct, ordersUntil, sameWeekdayLastYear, shiftYear, weekdayOccurrence, weekdayOf, yoyChange, yoyLabel, yoyPairs, yoyPairsDetail, yoyRange,
 } from "@/lib/sales-live/yoy";
@@ -19,7 +19,8 @@ describe("intervalo do ano passado (YoY)", () => {
     expect(yoyLabel("today", last, "11:40")).toBe("vs. Seg, 24/11/2025 até 11:40");
   });
 
-  it("mesma ocorrência no mês (4 x 5 semanas): 1ª com 1ª, 4ª com 4ª, 5ª sem par vira a última", () => {
+  it("mesmo dia da semana mais próximo da mesma data, sem sair do mês", () => {
+    expect(sameWeekdayLastYear("2026-12-14")).toBe("2025-12-15"); // seg 14/12 ↔ seg 15/12 (não seg 08/12)
     expect(sameWeekdayLastYear("2026-11-02")).toBe("2025-11-03"); // 1ª segunda
     expect(sameWeekdayLastYear("2026-11-23")).toBe("2025-11-24"); // 4ª segunda
     expect(sameWeekdayLastYear("2026-12-31")).toBe("2025-12-25"); // 5ª quinta de dez/26; dez/25 só tem 4 quintas (4..25)
@@ -32,7 +33,11 @@ describe("intervalo do ano passado (YoY)", () => {
       expect(weekday(last)).toBe(weekday(day));
       expect(last.slice(5, 7)).toBe(day.slice(5, 7));
       expect(Number(last.slice(0, 4))).toBe(Number(day.slice(0, 4)) - 1);
-      expect(Math.min(weekdayOccurrence(day), Math.ceil(Number(last.slice(8, 10)) / 7))).toBe(weekdayOccurrence(last));
+      const base = shiftYear(day);
+      const offset = Math.round((noon(last) - noon(base)) / 86_400_000);
+      expect(Math.abs(offset)).toBeLessThanOrEqual(6);
+      // Passou de 3 dias só quando o par mais próximo (do outro lado) cairia no mês vizinho.
+      if (Math.abs(offset) > 3) expect(shiftDay(base, offset > 0 ? offset - 7 : offset + 7).slice(5, 7)).not.toBe(day.slice(5, 7));
     }
   });
 

@@ -21,19 +21,18 @@ export const weekdayOf = (day: string) => WEEKDAYS[weekdayIndex(day)];
 export const weekdayOccurrence = (day: string) => Math.ceil(Number(day.slice(8, 10)) / 7);
 
 /**
- * Mesmo dia da semana DENTRO DO MESMO MÊS do ano passado (nunca vaza para o mês vizinho):
- * a mesma ocorrência (ex.: 2ª segunda de novembro → 2ª segunda de novembro do ano anterior); se o mês do ano
- * anterior não tem essa ocorrência (5ª segunda num mês com só 4), vale a ÚLTIMA ocorrência daquele dia no mês.
- * Ex.: seg 30/11/2026 (5ª segunda) → seg 24/11/2025 (última segunda de nov/2025), e não 01/12/2025.
+ * Mesmo dia da semana MAIS PRÓXIMO da mesma data do ano passado, DENTRO DO MESMO MÊS (nunca vaza para o mês vizinho):
+ * a data −1 ano anda no máximo 3 dias até cair no mesmo dia da semana (ex.: seg 14/12/2026 → seg 15/12/2025, e não
+ * seg 08/12/2025, que era outro momento do mês). Se o mais próximo cair no mês vizinho, vale o do outro lado (±7).
+ * Ex.: seg 30/11/2026 → seg 24/11/2025 (01/12/2025 seria dezembro).
  */
 export function sameWeekdayLastYear(day: string) {
-  const [y, m] = day.split("-").map(Number);
-  const year = y - 1;
-  const firstWeekday = new Date(Date.UTC(year, m - 1, 1)).getUTCDay();
-  const daysInMonth = new Date(Date.UTC(year, m, 0)).getUTCDate();
-  let date = 1 + ((weekdayIndex(day) - firstWeekday + 7) % 7) + (weekdayOccurrence(day) - 1) * 7;
-  while (date > daysInMonth) date -= 7;
-  return `${year}-${String(m).padStart(2, "0")}-${String(date).padStart(2, "0")}`;
+  const base = shiftYear(day);
+  let diff = (weekdayIndex(day) - weekdayIndex(base) + 7) % 7;
+  if (diff > 3) diff -= 7;
+  let last = shiftDay(base, diff);
+  if (last.slice(0, 7) !== base.slice(0, 7)) last = shiftDay(base, diff > 0 ? diff - 7 : diff + 7);
+  return last;
 }
 
 export type YoyPair = { day: string; last: string };
