@@ -10,7 +10,7 @@ const money = (value: number) => value.toLocaleString("pt-BR", { style: "currenc
  * Seletor de Categoria, Marca ou Produto do /vendas/ao-vivo (mesmo padrão do seletor de lojas): busca instantânea,
  * seleção múltipla e, em cada opção, unidades vendidas e R$ do período.
  */
-export function ItemMultiSelect({ icon: Icon, noun, plural, allLabel, options, selected, onChange }: {
+export function ItemMultiSelect({ icon: Icon, noun, plural, allLabel, options, selected, onChange, panelClassName = "w-[min(92vw,380px)]" }: {
   icon: ComponentType<{ className?: string }>;
   noun: string;
   plural: string;
@@ -19,6 +19,8 @@ export function ItemMultiSelect({ icon: Icon, noun, plural, allLabel, options, s
   options: FilterOption[];
   selected: string[];
   onChange: (next: string[]) => void;
+  /** Largura do painel aberto (dentro de modal: a mesma do botão, para não vazar). */
+  panelClassName?: string;
 }) {
   const [open, setOpen] = useState(false);
   const [term, setTerm] = useState("");
@@ -66,7 +68,7 @@ export function ItemMultiSelect({ icon: Icon, noun, plural, allLabel, options, s
       </div>
 
       {open && (
-        <div className="absolute left-0 z-50 mt-1.5 w-[min(92vw,380px)] overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-white/10 dark:bg-[#0a1d4d]">
+        <div className={`absolute left-0 z-50 mt-1.5 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-white/10 dark:bg-[#0a1d4d] ${panelClassName}`}>
           <div className="space-y-2 border-b border-slate-100 p-2.5 dark:border-white/10">
             <label className="relative block">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />

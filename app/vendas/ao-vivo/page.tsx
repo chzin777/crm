@@ -5,7 +5,7 @@ import Link from "next/link";
 import { Bar, CartesianGrid, Cell, ComposedChart, Area, AreaChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import {
   Activity, BadgeCheck, BadgeDollarSign, Bell, BellOff, CalendarDays, Check, ChevronLeft, ChevronRight, CreditCard, Expand, Eye, Glasses, Hash, LayoutList, Loader2, MessageCircle, Minimize, Package, Pencil,
-  ChevronDown, Handshake, MapPin, Megaphone, Receipt, SlidersHorizontal, RefreshCw, Search, ShoppingBag, Store, Sun, Tags, Target, TrendingUp, Trophy, UserRound, Users, WifiOff, X, Zap, ArrowDownRight, ArrowUpRight, History,
+  ChevronDown, FileSpreadsheet, Handshake, MapPin, Megaphone, Receipt, SlidersHorizontal, RefreshCw, Search, ShoppingBag, Store, Sun, Tags, Target, TrendingUp, Trophy, UserRound, Users, WifiOff, X, Zap, ArrowDownRight, ArrowUpRight, History,
 } from "lucide-react";
 import { clockOf, cutoffGap, formatPct, fullMonthLastYear, monthReachPct, ordersUntil, weekdayOf, yoyChange, yoyLabel, yoyPairsDetail, yoyRange } from "@/lib/sales-live/yoy";
 import { goalTitle } from "@/lib/sales-goals/network";
@@ -15,6 +15,7 @@ import { ChartTooltip, FadeGradient, FilterSelect, SegmentedControl, cardClass, 
 import { useCrmTheme } from "@/hooks/useCrmTheme";
 import { StoreMultiSelect } from "@/components/sales-live/StoreMultiSelect";
 import { ItemMultiSelect } from "@/components/sales-live/ItemMultiSelect";
+import { ExportReportDialog } from "@/components/sales-live/ExportReportDialog";
 import { EMPTY_ITEM_FILTER, filterOrdersByItems, filterReturnsByItems, hasItemFilter, itemFilterOptions, itemTotals, type ItemFilter } from "@/lib/sales-live/item-filter";
 import { ordersInStores, placeLabel, placeOptions, scopeStores, searchOrders, storeInPlace, storeSelectionLabel } from "@/lib/sales-live/filters";
 import { LeaderboardCard } from "@/components/sales-live/LeaderboardCard";
@@ -497,6 +498,7 @@ export default function LiveSalesPage() {
   const [period, setPeriod] = useState<PeriodPreset>("today");
   const [network, setNetwork] = useState<Network>("propria");
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
   // Franquias e Ecommerce não têm canal ao vivo nem Meta Geral: "Hoje" sai pela consulta a cada 15 s.
   const franchise = network !== "propria";
   const [customFrom, setCustomFrom] = useState("");
@@ -948,6 +950,9 @@ export default function LiveSalesPage() {
           </div>
           <div className="flex items-center gap-1.5">
             <span className="max-sm:hidden"><StatusPill status={status} updatedAt={updatedAt} now={now} /></span>
+            <button type="button" onClick={() => setExportOpen(true)} aria-label="Exportar relatório" title="Exportar relatório em planilha (.xlsx)" className="inline-flex h-10 shrink-0 cursor-pointer items-center gap-1.5 rounded-xl border border-slate-200 px-2.5 text-sm font-semibold text-slate-600 transition-colors hover:text-slate-900 dark:border-white/10 dark:text-slate-300 dark:hover:text-white">
+              <FileSpreadsheet className="h-5 w-5" /><span className="max-sm:hidden">Exportar relatório</span>
+            </button>
             <button type="button" onClick={toggleSound} aria-pressed={sound} title={sound ? "Desligar alerta de nova venda" : "Ligar alerta (som e vibração) a cada nova venda"} className={`${iconButton} ${sound ? "border-[#C4D600] bg-[#C4D600]/20 text-[#051647] dark:text-[#C4D600]" : "border-slate-200 text-slate-500 hover:text-slate-800 dark:border-white/10 dark:text-slate-400"}`}>
               {sound ? <Bell className="h-5 w-5" /> : <BellOff className="h-5 w-5" />}
             </button>
@@ -1247,6 +1252,18 @@ export default function LiveSalesPage() {
       </div>
 
       {selectedOrder && <OrderDrawer order={selectedOrder} now={now} today={today} onClose={() => setSelected(null)} />}
+      {exportOpen && (
+        <ExportReportDialog
+          today={today}
+          onClose={() => setExportOpen(false)}
+          initial={{
+            network, period, from: range.from, to: range.to, place, items: itemFilter,
+            // Vendedor do ranking é "loja|nome": o relatório abre na loja dele.
+            stores: seller ? [seller.slice(0, seller.indexOf("|"))] : selectedStores,
+            sellers: seller ? [seller.slice(seller.indexOf("|") + 1)] : [],
+          }}
+        />
+      )}
     </main>
   );
 }

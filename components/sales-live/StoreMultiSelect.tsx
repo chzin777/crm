@@ -10,7 +10,7 @@ const money = (value: number) => value.toLocaleString("pt-BR", { style: "currenc
  * Seletor de lojas do /vendas/ao-vivo: botão com o estado atual e painel com busca por número ou nome da unidade,
  * seleção múltipla, pedidos e faturamento do período por loja e atalhos (todas, top 5, limpar).
  */
-export function StoreMultiSelect({ options, selected, onChange }: { options: StoreOption[]; selected: string[]; onChange: (next: string[]) => void }) {
+export function StoreMultiSelect({ options, selected, onChange, panelClassName = "w-[min(92vw,380px)]" }: { options: StoreOption[]; selected: string[]; onChange: (next: string[]) => void; /** Largura do painel aberto (dentro de modal: a mesma do botão). */ panelClassName?: string }) {
   const [open, setOpen] = useState(false);
   const [term, setTerm] = useState("");
   const [sort, setSort] = useState<StoreSort>("revenue");
@@ -54,7 +54,7 @@ export function StoreMultiSelect({ options, selected, onChange }: { options: Sto
       </div>
 
       {open && (
-        <div className="absolute left-0 z-50 mt-1.5 w-[min(92vw,380px)] overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-white/10 dark:bg-[#0a1d4d]">
+        <div className={`absolute left-0 z-50 mt-1.5 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-white/10 dark:bg-[#0a1d4d] ${panelClassName}`}>
           <div className="space-y-2 border-b border-slate-100 p-2.5 dark:border-white/10">
             <label className="relative block">
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
