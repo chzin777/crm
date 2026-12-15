@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { memo, useEffect, useMemo, useState } from "react";
 import { BadgeCheck, Download, Loader2, MapPin, Package, Tags, UserRound } from "lucide-react";
 import { EntityDialog } from "@/components/EntityDialog";
 import { useToast } from "@/components/ToastProvider";
@@ -13,7 +13,12 @@ import { EMPTY_ITEM_FILTER, itemFilterOptions, type ItemFilter } from "@/lib/sal
 import { ordersOfSellers, salesReportFile, salesReportRows, sellerOptions, withOnlineProductNames } from "@/lib/sales-live/export";
 
 type Network = "propria" | "franquias" | "ecommerce";
-export type ExportInitial = { network: Network; period: PeriodPreset; from: string; to: string; stores: string[]; place: string; sellers: string[]; items: ItemFilter };
+type SalesData = Pick<LiveSnapshot, "orders" | "stores">;
+/** data: vendas que a tela já tem desse período e rede (o modal abre sem baixar de novo); null = ainda não carregadas. */
+export type ExportInitial = { network: Network; period: PeriodPreset; from: string; to: string; stores: string[]; place: string; sellers: string[]; items: ItemFilter; data: SalesData | null };
+const reportData = (network: string, data: SalesData): SalesData => ({ stores: data.stores, orders: network === "ecommerce" ? withOnlineProductNames(data.orders) : data.orders });
+/** Espera antes de consultar: trocar datas em sequência faz uma consulta só. */
+const FETCH_DELAY_MS = 250;
 
 const NETWORKS: { value: Network; label: string }[] = [
   { value: "propria", label: "Rede própria" },
@@ -30,8 +35,11 @@ const FULL_PANEL = "right-0 w-full";
 const labelClass = "mb-1.5 block text-[11px] font-semibold text-slate-500 dark:text-slate-400";
 const dateClass = "h-10 cursor-pointer rounded-xl border border-slate-200 bg-white px-2.5 text-sm font-medium text-slate-800 outline-none focus:border-[#002187] dark:border-white/10 dark:bg-white/[0.04] dark:text-slate-100 dark:[color-scheme:dark] dark:focus:border-[#C4D600]";
 
-/** Modal "Exportar relatório" do /vendas/ao-vivo: abre com os filtros da tela e gera o .xlsx por loja, vendedor e produto. */
-export function ExportReportDialog({ initial, today, onClose }: { initial: ExportInitial; today: string; onClose: () => void }) {
+/**
+ * Modal "Exportar relatório" do /vendas/ao-vivo: abre com os filtros da tela e gera o .xlsx por loja, vendedor e produto.
+ * memo: a página atrás redesenha a cada segundo (relógio); o modal só quando algo dele muda.
+ */
+export const ExportReportDialog = memo(function ExportReportDialog({ initial, today, onClose }: { initial: ExportInitial; today: string; onClose: () => void }) {
   const toast = useToast();
   const [network, setNetwork] = useState(initial.network);
   const [period, setPeriod] = useState(initial.period);
@@ -40,7 +48,8 @@ export function ExportReportDialog({ initial, today, onClose }: { initial: Expor
   const [place, setPlace] = useState(initial.place);
   const [sellers, setSellers] = useState(initial.sellers);
   const [items, setItems] = useState(initial.items);
-  const [result, setResult] = useState<{ key: string; data?: LiveSnapshot; error?: string } | null>(null);
+  const [result, setResult] = useState<{ key: string; data?: SalesData; error?: string } | null>(() =>
+    initial.data ? { key: `${initial.network}|${initial.from}|${initial.to}|0`, data: reportData(initial.network, initial.data) } : null);
   const [attempt, setAttempt] = useState(0);
   const [exporting, setExporting] = useState(false);
 
@@ -48,24 +57,27 @@ export function ExportReportDialog({ initial, today, onClose }: { initial: Expor
   const valid = validPeriod(from, to);
   const key = valid ? `${network}|${from}|${to}|${attempt}` : "";
 
+  const current = key && result?.key === key ? result : null;
+  const missing = !!key && !current;
   useEffect(() => {
-    if (!key) return;
+    if (!missing) return;
     const [net, start, end] = key.split("|");
     const controller = new AbortController();
-    fetch(`/api/vendas/ao-vivo?from=${start}&to=${end}${net === "propria" ? "" : `&network=${net}`}`, { cache: "no-store", signal: controller.signal })
+    const timer = window.setTimeout(() => void fetch(`/api/vendas/ao-vivo?from=${start}&to=${end}${net === "propria" ? "" : `&network=${net}`}`, { cache: "no-store", signal: controller.signal })
       .then(async (response) => {
         const body = (await response.json().catch(() => ({}))) as { data?: LiveSnapshot; error?: string };
         if (!response.ok || !body.data) throw new Error(body.error ?? "Não foi possível carregar as vendas do período.");
-        const orders = net === "ecommerce" ? withOnlineProductNames(body.data.orders) : body.data.orders;
-        setResult({ key, data: { ...body.data, orders } });
+        setResult({ key, data: reportData(net, body.data) });
       })
       .catch((cause) => {
         if (!controller.signal.aborted) setResult({ key, error: cause instanceof Error ? cause.message : "Sem conexão." });
-      });
-    return () => controller.abort();
-  }, [key]);
+      }), FETCH_DELAY_MS);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [key, missing]);
 
-  const current = key && result?.key === key ? result : null;
   const snapshot = current?.data ?? null;
   const loading = valid && !current;
 
@@ -129,7 +141,7 @@ export function ExportReportDialog({ initial, today, onClose }: { initial: Expor
   };
 
   return (
-    <EntityDialog titleId="exportar-vendas" title="Exportar relatório" description="Planilha com loja, vendedor, produto e quantidade vendida. Escolha o que deve entrar." onClose={onClose} size="panel">
+    <EntityDialog titleId="exportar-vendas" title="Exportar relatório" description="Planilha com loja, vendedor, produto e quantidade vendida. Escolha o que deve entrar." onClose={onClose} size="panel" plainOverlay>
       <div className="custom-scrollbar min-h-0 flex-1 space-y-4 overflow-y-auto pr-1">
         <div>
           <span className={labelClass}>Rede</span>
@@ -183,4 +195,4 @@ export function ExportReportDialog({ initial, today, onClose }: { initial: Expor
       </footer>
     </EntityDialog>
   );
-}
+});

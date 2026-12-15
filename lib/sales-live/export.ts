@@ -28,10 +28,10 @@ export function sellerOptions(orders: LiveOrder[]): FilterOption[] {
     entry.amount = Math.round((entry.amount + order.amount) * 100) / 100;
     byName.set(value, entry);
   }
-  return [...byName.values()].sort((a, b) => b.amount - a.amount || a.value.localeCompare(b.value, "pt-BR"));
+  return [...byName.values()].sort((a, b) => b.amount - a.amount || collator.compare(a.value, b.value));
 }
 
-/** Uma linha por loja + vendedor + produto, com as unidades somadas. */
+/** Uma linha por loja + vendedor + produto, com as unidades somadas (sem ordenar: roda a cada filtro mexido no modal). */
 export function salesReportRows(orders: LiveOrder[], stores: { store: string; state?: string }[], filter: ReportFilter): ReportRow[] {
   const scoped = ordersInStores(orders, scopeStores(filter.stores, filter.place, stores));
   const rows = new Map<string, ReportRow>();
@@ -44,14 +44,20 @@ export function salesReportRows(orders: LiveOrder[], stores: { store: string; st
       rows.set(key, row);
     }
   }
-  return [...rows.values()].sort((a, b) =>
-    a.store.localeCompare(b.store, "pt-BR", { numeric: true }) || a.seller.localeCompare(b.seller, "pt-BR") || b.quantity - a.quantity || a.product.localeCompare(b.product, "pt-BR"));
+  return [...rows.values()];
 }
+
+// Um comparador só: localeCompare com idioma recria as regras a cada comparação e passa de 1 s com milhares de linhas.
+const collator = new Intl.Collator("pt-BR", { numeric: true });
+
+/** Ordem da planilha: loja, vendedor, mais vendidos primeiro. */
+export const sortReportRows = (rows: ReportRow[]) =>
+  [...rows].sort((a, b) => collator.compare(a.store, b.store) || collator.compare(a.seller, b.seller) || b.quantity - a.quantity || collator.compare(a.product, b.product));
 
 /** Arquivo .xlsx do relatório (a biblioteca só é carregada na hora de exportar). */
 export async function salesReportFile(rows: ReportRow[]): Promise<ArrayBuffer> {
   const XLSX = await import("xlsx");
-  const sheet = XLSX.utils.aoa_to_sheet([["Loja", "Vendedor", "Produto", "Quantidade"], ...rows.map((row) => [row.store, row.seller, row.product, row.quantity])]);
+  const sheet = XLSX.utils.aoa_to_sheet([["Loja", "Vendedor", "Produto", "Quantidade"], ...sortReportRows(rows).map((row) => [row.store, row.seller, row.product, row.quantity])]);
   sheet["!cols"] = [{ wch: 34 }, { wch: 26 }, { wch: 54 }, { wch: 12 }];
   sheet["!autofilter"] = { ref: `A1:D${rows.length + 1}` };
   const book = XLSX.utils.book_new();

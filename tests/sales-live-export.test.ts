@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import * as XLSX from "xlsx";
 import { buildOrders, type SaleItem } from "@/lib/sales-live/feed";
 import { EMPTY_ITEM_FILTER } from "@/lib/sales-live/item-filter";
-import { NO_SELLER, salesReportFile, salesReportRows, sellerOptions, withOnlineProductNames, type ReportFilter } from "@/lib/sales-live/export";
+import { NO_SELLER, salesReportFile, salesReportRows, sellerOptions, sortReportRows, withOnlineProductNames, type ReportFilter } from "@/lib/sales-live/export";
 
 const DAY = "2026-12-10";
 const sale = (id: string, store: string, order: string, seller: string | null, brand: string, description: string | null, quantity: number): SaleItem => ({
@@ -16,7 +16,7 @@ const orders = buildOrders([
   sale("5", "10", "201", null, "OAKLEY", null, 1),
 ], DAY, { storeLabel: (store) => `Loja ${store}` });
 const stores = [{ store: "4", state: "GO" }, { store: "10", state: "PA" }];
-const rows = (patch: Partial<ReportFilter> = {}) => salesReportRows(orders, stores, { stores: [], place: "", sellers: [], items: EMPTY_ITEM_FILTER, ...patch });
+const rows = (patch: Partial<ReportFilter> = {}) => sortReportRows(salesReportRows(orders, stores, { stores: [], place: "", sellers: [], items: EMPTY_ITEM_FILTER, ...patch }));
 
 describe("relatório .xlsx do /vendas/ao-vivo", () => {
   it("soma as unidades por loja, vendedor e produto", () => {

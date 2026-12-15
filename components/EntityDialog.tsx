@@ -19,14 +19,16 @@ interface EntityDialogProps {
   fixedHeight?: boolean;
   /** Cabeçalho próprio no lugar de título + descrição (o título continua para leitores de tela). */
   header?: React.ReactNode;
+  /** Fundo só escurecido, sem desfoque: sobre tela com animação contínua o desfoque é refeito a cada quadro e trava. */
+  plainOverlay?: boolean;
 }
 
-export function EntityDialog({ titleId, title, description, onClose, children, size = "md", fixedHeight = false, header }: EntityDialogProps) {
+export function EntityDialog({ titleId, title, description, onClose, children, size = "md", fixedHeight = false, header, plainOverlay = false }: EntityDialogProps) {
   const mounted = useSyncExternalStore(subscribeToMount, clientSnapshot, serverSnapshot);
 
   const dialog = (
     <div
-      className={`fixed inset-0 z-[100] flex bg-[#051647]/55 backdrop-blur-sm ${size === "drawer" ? "justify-end p-0" : size === "sheet" ? "justify-center items-end p-0 sm:items-center sm:p-4" : "justify-center items-center p-2 sm:p-4"}`}
+      className={`fixed inset-0 z-[100] flex ${plainOverlay ? "bg-[#051647]/70" : "bg-[#051647]/55 backdrop-blur-sm"} ${size === "drawer" ? "justify-end p-0" : size === "sheet" ? "justify-center items-end p-0 sm:items-center sm:p-4" : "justify-center items-center p-2 sm:p-4"}`}
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}

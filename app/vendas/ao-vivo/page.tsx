@@ -15,7 +15,7 @@ import { ChartTooltip, FadeGradient, FilterSelect, SegmentedControl, cardClass, 
 import { useCrmTheme } from "@/hooks/useCrmTheme";
 import { StoreMultiSelect } from "@/components/sales-live/StoreMultiSelect";
 import { ItemMultiSelect } from "@/components/sales-live/ItemMultiSelect";
-import { ExportReportDialog } from "@/components/sales-live/ExportReportDialog";
+import { ExportReportDialog, type ExportInitial } from "@/components/sales-live/ExportReportDialog";
 import { EMPTY_ITEM_FILTER, filterOrdersByItems, filterReturnsByItems, hasItemFilter, itemFilterOptions, itemTotals, type ItemFilter } from "@/lib/sales-live/item-filter";
 import { ordersInStores, placeLabel, placeOptions, scopeStores, searchOrders, storeInPlace, storeSelectionLabel } from "@/lib/sales-live/filters";
 import { LeaderboardCard } from "@/components/sales-live/LeaderboardCard";
@@ -498,7 +498,9 @@ export default function LiveSalesPage() {
   const [period, setPeriod] = useState<PeriodPreset>("today");
   const [network, setNetwork] = useState<Network>("propria");
   const [filtersOpen, setFiltersOpen] = useState(false);
-  const [exportOpen, setExportOpen] = useState(false);
+  // Filtros e vendas da tela no instante em que o modal de exportação abriu (null = fechado).
+  const [exportInitial, setExportInitial] = useState<ExportInitial | null>(null);
+  const closeExport = useCallback(() => setExportInitial(null), []);
   // Franquias e Ecommerce não têm canal ao vivo nem Meta Geral: "Hoje" sai pela consulta a cada 15 s.
   const franchise = network !== "propria";
   const [customFrom, setCustomFrom] = useState("");
@@ -935,6 +937,16 @@ export default function LiveSalesPage() {
         toast.error("Meta não salva", cause instanceof Error ? cause.message : "Tente de novo.");
       });
   };
+  const openExport = () => {
+    const loaded = rangeValid && !loadingPeriod && (status === "live" || status === "polling" || status === "period");
+    setExportInitial({
+      network, period, from: range.from, to: range.to, place, items: itemFilter,
+      // Vendedor do ranking é "loja|nome": o relatório abre na loja dele.
+      stores: seller ? [seller.slice(0, seller.indexOf("|"))] : selectedStores,
+      sellers: seller ? [seller.slice(seller.indexOf("|") + 1)] : [],
+      data: loaded ? { orders, stores } : null,
+    });
+  };
   const mobileOnly = (value: MobileTab) => (tab === value ? "" : "max-md:hidden");
   const iconButton = "grid h-10 w-10 shrink-0 cursor-pointer place-items-center rounded-xl border transition-colors";
   const pill = (active: boolean) => `inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full px-3 text-xs font-semibold transition-colors ${active ? "bg-[#051647] text-white shadow-sm dark:bg-[#C4D600] dark:text-[#051647]" : "border border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:text-slate-900 dark:border-white/10 dark:bg-white/[0.04] dark:text-slate-300 dark:hover:text-white"}`;
@@ -950,7 +962,7 @@ export default function LiveSalesPage() {
           </div>
           <div className="flex items-center gap-1.5">
             <span className="max-sm:hidden"><StatusPill status={status} updatedAt={updatedAt} now={now} /></span>
-            <button type="button" onClick={() => setExportOpen(true)} aria-label="Exportar relatório" title="Exportar relatório em planilha (.xlsx)" className="inline-flex h-10 shrink-0 cursor-pointer items-center gap-1.5 rounded-xl border border-slate-200 px-2.5 text-sm font-semibold text-slate-600 transition-colors hover:text-slate-900 dark:border-white/10 dark:text-slate-300 dark:hover:text-white">
+            <button type="button" onClick={openExport} aria-label="Exportar relatório" title="Exportar relatório em planilha (.xlsx)" className="inline-flex h-10 shrink-0 cursor-pointer items-center gap-1.5 rounded-xl border border-slate-200 px-2.5 text-sm font-semibold text-slate-600 transition-colors hover:text-slate-900 dark:border-white/10 dark:text-slate-300 dark:hover:text-white">
               <FileSpreadsheet className="h-5 w-5" /><span className="max-sm:hidden">Exportar relatório</span>
             </button>
             <button type="button" onClick={toggleSound} aria-pressed={sound} title={sound ? "Desligar alerta de nova venda" : "Ligar alerta (som e vibração) a cada nova venda"} className={`${iconButton} ${sound ? "border-[#C4D600] bg-[#C4D600]/20 text-[#051647] dark:text-[#C4D600]" : "border-slate-200 text-slate-500 hover:text-slate-800 dark:border-white/10 dark:text-slate-400"}`}>
@@ -1252,18 +1264,7 @@ export default function LiveSalesPage() {
       </div>
 
       {selectedOrder && <OrderDrawer order={selectedOrder} now={now} today={today} onClose={() => setSelected(null)} />}
-      {exportOpen && (
-        <ExportReportDialog
-          today={today}
-          onClose={() => setExportOpen(false)}
-          initial={{
-            network, period, from: range.from, to: range.to, place, items: itemFilter,
-            // Vendedor do ranking é "loja|nome": o relatório abre na loja dele.
-            stores: seller ? [seller.slice(0, seller.indexOf("|"))] : selectedStores,
-            sellers: seller ? [seller.slice(seller.indexOf("|") + 1)] : [],
-          }}
-        />
-      )}
+      {exportInitial && <ExportReportDialog today={today} onClose={closeExport} initial={exportInitial} />}
     </main>
   );
 }
