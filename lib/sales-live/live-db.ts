@@ -296,6 +296,14 @@ export async function periodSnapshot(from: string, to: string, network: SalesNet
   return cached(`vendas:periodo:${network}:${from}:${to}`, to >= brDay() ? 20 : 300, () => loadPeriodSnapshot(from, to, network));
 }
 
+/** Pedidos, devoluções e lojas do período sem o cruzamento com CRM e campanhas (visão "Este ano": só os totais). */
+export async function periodOrders(from: string, to: string, network: SalesNetwork): Promise<Pick<LiveSnapshot, "orders" | "returns" | "stores">> {
+  const body = await fetchPeriod(from, to, network);
+  const rows = network === "franchise" ? [] : await storeRows();
+  const orders = buildOrders(body.items, from, { storeLabel: network === "franchise" ? franchiseLabeler(body.names) : labelerFor(rows) });
+  return { orders, returns: parseReturns(body.returns, from), stores: storesOf(orders, rows) };
+}
+
 async function loadPeriodSnapshot(from: string, to: string, network: SalesNetwork): Promise<LiveSnapshot> {
   const body = await fetchPeriod(from, to, network);
   const items = body.items;

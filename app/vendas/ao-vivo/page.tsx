@@ -16,6 +16,8 @@ import { useCrmTheme } from "@/hooks/useCrmTheme";
 import { StoreMultiSelect } from "@/components/sales-live/StoreMultiSelect";
 import { ItemMultiSelect } from "@/components/sales-live/ItemMultiSelect";
 import { ExportReportDialog, type ExportInitial } from "@/components/sales-live/ExportReportDialog";
+import { YearView, useYearSales } from "@/components/sales-live/YearView";
+import { yearStores } from "@/lib/sales-live/year";
 import { EMPTY_ITEM_FILTER, filterOrdersByItems, filterReturnsByItems, hasItemFilter, itemFilterOptions, itemTotals, type ItemFilter } from "@/lib/sales-live/item-filter";
 import { ordersInStores, placeLabel, placeOptions, scopeStores, searchOrders, storeInPlace, storeSelectionLabel } from "@/lib/sales-live/filters";
 import { LeaderboardCard } from "@/components/sales-live/LeaderboardCard";
@@ -50,10 +52,11 @@ type ChartPoint = HourPoint & { day?: string; lastYear?: number; lastYearLabel?:
 const LIME = "#C4D600";
 const PAGE_SIZE = 30;
 const PERIOD_REFRESH_MS = 60_000;
-const PERIOD_OPTIONS: { value: PeriodPreset; label: string; title: string }[] = [
+const PERIOD_OPTIONS: { value: PeriodPreset | "year"; label: string; title: string }[] = [
   { value: "today", label: "Hoje (ao vivo)", title: "Vendas de hoje em tempo real" },
   { value: "week", label: "Esta semana", title: "De segunda-feira até hoje" },
   { value: "month", label: "Este mês", title: "Do dia 1º até hoje" },
+  { value: "year", label: "Este ano", title: "De 1º de janeiro até hoje, mês a mês, com o ano passado" },
   { value: "custom", label: "Personalizado", title: "Escolha início e fim (até 93 dias)" },
 ];
 /** "do dia", "da semana", "do mês", "do período" (títulos dos cards). */
@@ -497,6 +500,9 @@ export default function LiveSalesPage() {
   const [fullscreen, setFullscreen] = useState(false);
   const [period, setPeriod] = useState<PeriodPreset>("today");
   const [network, setNetwork] = useState<Network>("propria");
+  // "Este ano" é uma visão à parte (meses já somados no servidor); o período anterior continua carregado por trás.
+  const [yearView, setYearView] = useState(false);
+  const yearState = useYearSales(yearView ? NETWORK_PARAM[network].slice(1) : null);
   const [filtersOpen, setFiltersOpen] = useState(false);
   // Filtros e vendas da tela no instante em que o modal de exportação abriu (null = fechado).
   const [exportInitial, setExportInitial] = useState<ExportInitial | null>(null);
@@ -747,6 +753,11 @@ export default function LiveSalesPage() {
     setPeriod(next);
   };
 
+  const chooseView = (next: PeriodPreset | "year") => {
+    setYearView(next === "year");
+    if (next !== "year") choosePeriod(next);
+  };
+
   // Troca de aba (Rede própria ↔ Franquias): mesmo período, lojas e vendedor zerados (são outras lojas).
   const chooseNetwork = (next: Network) => {
     if (next === network) return;
@@ -771,7 +782,7 @@ export default function LiveSalesPage() {
   const itemFiltered = hasItemFilter(itemFilter);
   // Período ou lojas mudaram: a meta do card é a desse recorte (Meta Geral da rede ou soma das lojas filtradas).
   // Lojas conhecidas (deste período e do ano passado, com a UF) e o recorte final: lojas escolhidas dentro do Estado/Região.
-  const storeUniverse = useMemo(() => [...new Map([...(lastYearData?.stores ?? []), ...stores].map((item) => [item.store, item])).values()], [stores, lastYearData]);
+  const storeUniverse = useMemo(() => [...new Map([...(yearState.snapshot?.stores ?? []), ...(lastYearData?.stores ?? []), ...stores].map((item) => [item.store, item])).values()], [stores, lastYearData, yearState.snapshot]);
   const scopeCodes = useMemo(() => scopeStores(selectedStores, place, storeUniverse), [selectedStores, place, storeUniverse]);
   const goalQueryKey = rangeValid ? `${period}|${range.from}|${range.to}|${scopeCodes.join(",")}` : "";
   useEffect(() => {
@@ -808,6 +819,7 @@ export default function LiveSalesPage() {
     }
     return stores.filter((item) => storeInPlace(item.state, place)).map((item) => ({ ...item, ...(byStore.get(item.store) ?? { amount: 0, orders: 0 }) })).sort((a, b) => b.amount - a.amount || b.orders - a.orders);
   }, [itemOrders, itemReturns, stores, place]);
+  const yearStoreList = useMemo(() => (yearState.snapshot ? yearStores(yearState.snapshot).filter((item) => storeInPlace(item.state, place)) : []), [yearState.snapshot, place]);
   const places = useMemo(() => placeOptions(storeUniverse), [storeUniverse]);
   const crm = useMemo(() => crmShare(scoped), [scoped]);
   // Período que termina hoje: o último dia do ano passado só conta até a mesma hora de agora.
@@ -875,13 +887,13 @@ export default function LiveSalesPage() {
   const rangeLabel = range.from === range.to ? shortDate(range.from) : `${shortDate(range.from)} a ${shortDate(range.to)}`;
   const rangeDays = rangeValid ? Math.round((new Date(`${range.to}T12:00:00Z`).getTime() - new Date(`${range.from}T12:00:00Z`).getTime()) / 86_400_000) + 1 : 0;
   const selectedOrder = selected ? orders.find((order) => order.key === selected) ?? null : null;
-  const storeLabel = !store ? "" : selectedStores.length ? storeSelectionLabel(stores, selectedStores) : placeLabel(place);
+  const storeLabel = !store ? "" : selectedStores.length ? storeSelectionLabel(storeUniverse, selectedStores) : placeLabel(place);
   const newCount = scoped.filter((order) => isNewSale(order, now, arrived[order.key])).length;
 
-  const pickStores = (next: string[]) => {
+  const pickStores = useCallback((next: string[]) => {
     setSelectedStores(next);
     setPage(1);
-  };
+  }, []);
   const pickItems = (key: keyof ItemFilter, next: string[]) => {
     setItemFilter((current) => ({ ...current, [key]: next }));
     setPage(1);
@@ -900,10 +912,11 @@ export default function LiveSalesPage() {
   };
   const activeChips: { key: string; label: string; remove: () => void }[] = [
     ...(place ? [{ key: "place", label: placeLabel(place), remove: () => pickPlace("") }] : []),
-    ...selectedStores.map((code) => ({ key: `s-${code}`, label: stores.find((item) => item.store === code)?.storeLabel ?? `Loja ${code}`, remove: () => pickStores(selectedStores.filter((item) => item !== code)) })),
-    ...(["categories", "brands", "products"] as const).flatMap((key) => itemFilter[key].map((value) => ({ key: `${key}-${value}`, label: value, remove: () => pickItems(key, itemFilter[key].filter((item) => item !== value)) }))),
+    ...selectedStores.map((code) => ({ key: `s-${code}`, label: storeUniverse.find((item) => item.store === code)?.storeLabel ?? `Loja ${code}`, remove: () => pickStores(selectedStores.filter((item) => item !== code)) })),
+    // O ano é somado por loja: categoria, marca e produto não se aplicam nele.
+    ...(yearView ? [] : (["categories", "brands", "products"] as const)).flatMap((key) => itemFilter[key].map((value) => ({ key: `${key}-${value}`, label: value, remove: () => pickItems(key, itemFilter[key].filter((item) => item !== value)) }))),
   ];
-  const extraFilterCount = (place ? 1 : 0) + itemFilter.categories.length + itemFilter.brands.length + itemFilter.products.length;
+  const extraFilterCount = (place ? 1 : 0) + (yearView ? 0 : itemFilter.categories.length + itemFilter.brands.length + itemFilter.products.length);
   const pickSeller = (next: string | null) => {
     setSeller(next);
     setPage(1);
@@ -937,7 +950,14 @@ export default function LiveSalesPage() {
         toast.error("Meta não salva", cause instanceof Error ? cause.message : "Tente de novo.");
       });
   };
+  const pillStatus: Status = !yearView ? status : yearState.error ? "offline" : yearState.snapshot ? "period" : "connecting";
+  const pillUpdatedAt = yearView ? yearState.snapshot?.updatedAt ?? null : updatedAt;
   const openExport = () => {
+    if (yearView) {
+      // A planilha é por produto e vai até 93 dias: a partir do ano, abre no mês atual.
+      setExportInitial({ network, period: "month", ...periodRange("month", today), place, items: EMPTY_ITEM_FILTER, stores: selectedStores, sellers: [], data: null });
+      return;
+    }
     const loaded = rangeValid && !loadingPeriod && (status === "live" || status === "polling" || status === "period");
     setExportInitial({
       network, period, from: range.from, to: range.to, place, items: itemFilter,
@@ -961,7 +981,7 @@ export default function LiveSalesPage() {
             <h1 className="flex items-center gap-2 text-xl font-bold tracking-tight text-[#051647] dark:text-white md:text-2xl">Vendas ao vivo</h1>
           </div>
           <div className="flex items-center gap-1.5">
-            <span className="max-sm:hidden"><StatusPill status={status} updatedAt={updatedAt} now={now} /></span>
+            <span className="max-sm:hidden"><StatusPill status={pillStatus} updatedAt={pillUpdatedAt} now={now} /></span>
             <button type="button" onClick={openExport} aria-label="Exportar relatório" title="Exportar relatório em planilha (.xlsx)" className="inline-flex h-10 shrink-0 cursor-pointer items-center gap-1.5 rounded-xl border border-slate-200 px-2.5 text-sm font-semibold text-slate-600 transition-colors hover:text-slate-900 dark:border-white/10 dark:text-slate-300 dark:hover:text-white">
               <FileSpreadsheet className="h-5 w-5" /><span className="max-sm:hidden">Exportar relatório</span>
             </button>
@@ -991,16 +1011,16 @@ export default function LiveSalesPage() {
             );
           })}
         </div>
-        <div className="sm:hidden"><StatusPill status={status} updatedAt={updatedAt} now={now} /></div>
+        <div className="sm:hidden"><StatusPill status={pillStatus} updatedAt={pillUpdatedAt} now={now} /></div>
         <div className="flex min-w-0 flex-col gap-2 lg:flex-row lg:items-center">
           <div className="-mx-3 overflow-x-auto px-3 [scrollbar-width:none] md:mx-0 md:px-0">
-            <SegmentedControl<PeriodPreset> label="Período" value={period} onChange={choosePeriod} options={PERIOD_OPTIONS} />
+            <SegmentedControl<PeriodPreset | "year"> label="Período" value={yearView ? "year" : period} onChange={chooseView} options={PERIOD_OPTIONS} />
           </div>
           <div className="grid min-w-0 grid-cols-2 gap-2 lg:flex lg:flex-1 lg:items-center">
             <div className="min-w-0 lg:w-72 lg:shrink-0">
-              <StoreMultiSelect options={allStores} selected={selectedStores} onChange={pickStores} />
+              <StoreMultiSelect options={yearView ? yearStoreList : allStores} selected={selectedStores} onChange={pickStores} />
             </div>
-            <label className="relative min-w-0 lg:flex-1">
+            <label className={`relative min-w-0 lg:flex-1 ${yearView ? "hidden" : ""}`}>
               <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
               <input
                 type="search"
@@ -1032,9 +1052,13 @@ export default function LiveSalesPage() {
               <FilterSelect icon={MapPin} label="Estado ou região" allLabel="Todos os estados" value={place} options={places} onChange={pickPlace} />
             </div>
           )}
-          <ItemMultiSelect icon={Tags} noun="categoria" plural="categorias" options={itemOptions.categories} selected={itemFilter.categories} onChange={(next) => pickItems("categories", next)} />
-          <ItemMultiSelect icon={BadgeCheck} noun="marca" plural="marcas" options={itemOptions.brands} selected={itemFilter.brands} onChange={(next) => pickItems("brands", next)} />
-          <ItemMultiSelect icon={Package} noun="produto, modelo ou referência" plural="produtos" allLabel="Todos os produtos" options={itemOptions.products} selected={itemFilter.products} onChange={(next) => pickItems("products", next)} />
+          {!yearView && (
+            <>
+              <ItemMultiSelect icon={Tags} noun="categoria" plural="categorias" options={itemOptions.categories} selected={itemFilter.categories} onChange={(next) => pickItems("categories", next)} />
+              <ItemMultiSelect icon={BadgeCheck} noun="marca" plural="marcas" options={itemOptions.brands} selected={itemFilter.brands} onChange={(next) => pickItems("brands", next)} />
+              <ItemMultiSelect icon={Package} noun="produto, modelo ou referência" plural="produtos" allLabel="Todos os produtos" options={itemOptions.products} selected={itemFilter.products} onChange={(next) => pickItems("products", next)} />
+            </>
+          )}
         </div>
         {activeChips.length > 0 && (
           <div className="flex min-w-0 flex-wrap items-center gap-1.5">
@@ -1047,7 +1071,7 @@ export default function LiveSalesPage() {
             <button type="button" onClick={clearFilters} className="cursor-pointer rounded-lg px-2 py-1 text-xs font-semibold text-slate-500 hover:bg-slate-100 hover:text-slate-800 dark:text-slate-400 dark:hover:bg-white/10 dark:hover:text-white">Limpar filtros</button>
           </div>
         )}
-        <div className={`flex min-w-0 flex-col gap-2 lg:flex-row lg:items-center ${period === "custom" || (!isLive && rangeValid) ? "" : "hidden"}`}>
+        <div className={`flex min-w-0 flex-col gap-2 lg:flex-row lg:items-center ${!yearView && (period === "custom" || (!isLive && rangeValid)) ? "" : "hidden"}`}>
           {period === "custom" && (
             <div className="flex min-w-0 flex-wrap items-center gap-2 text-xs">
               <label className="flex items-center gap-1.5 font-semibold text-slate-500 dark:text-slate-400">
@@ -1074,6 +1098,12 @@ export default function LiveSalesPage() {
         </div>
       </header>
 
+      {yearView && (
+        <YearView state={yearState} stores={yearStoreList} codes={scopeCodes} selectedStores={selectedStores} onPickStores={pickStores}
+          scopeLabel={`${NETWORK_PREFIX[network]}${store ? `${storeLabel} · ` : ""}`} isDark={isDark} />
+      )}
+
+      {!yearView && <>
       {error && status === "offline" && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-500/20 dark:bg-red-500/10 dark:text-red-300">{error}</p>}
 
       <div className="grid min-w-0 gap-4 lg:grid-cols-12">
@@ -1262,8 +1292,9 @@ export default function LiveSalesPage() {
           </section>
         </aside>
       </div>
+      </>}
 
-      {selectedOrder && <OrderDrawer order={selectedOrder} now={now} today={today} onClose={() => setSelected(null)} />}
+      {selectedOrder &&<OrderDrawer order={selectedOrder} now={now} today={today} onClose={() => setSelected(null)} />}
       {exportInitial && <ExportReportDialog today={today} onClose={closeExport} initial={exportInitial} />}
     </main>
   );
