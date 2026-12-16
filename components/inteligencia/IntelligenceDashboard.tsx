@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { motion } from "motion/react";
-import { ArrowLeftRight, CalendarRange, ChartNoAxesCombined, Clock3, Database, LayoutDashboard, MapPinned, MessageCircle, Radar, RefreshCw, ScanEye, Warehouse, type LucideIcon } from "lucide-react";
+import { ArrowLeftRight, CalendarRange, ChartNoAxesCombined, Clock3, Database, LayoutDashboard, MapPinned, MessageCircle, Radar, RefreshCw, Rocket, ScanEye, Warehouse, type LucideIcon } from "lucide-react";
 import { addDays, COMPARISONS, comparisonRange, presetRange, PRESETS, todayBR, type Comparison, type Preset } from "@/lib/inteligencia/periods";
 import type { Region } from "@/lib/inteligencia/types";
 import { useToast } from "@/components/ToastProvider";
@@ -12,10 +12,11 @@ import { RevenueTab } from "@/components/inteligencia/RevenueTab";
 import { FactorsTab } from "@/components/inteligencia/FactorsTab";
 import { ReplenishTab } from "@/components/inteligencia/ReplenishTab";
 import { StockTab } from "@/components/inteligencia/StockTab";
+import { CrmPotentialTab } from "@/components/inteligencia/CrmPotentialTab";
 import { SummaryDialog } from "@/components/inteligencia/SummaryDialog";
 
 export type Filters = { from: string; to: string; cmpFrom: string; cmpTo: string; comparison: Comparison; region: Region | "Todas"; query: string };
-export type Tab = "visao" | "faturamento" | "motivos" | "reposicao" | "estoque";
+export type Tab = "visao" | "faturamento" | "motivos" | "reposicao" | "estoque" | "crm";
 
 const TABS: { value: Tab; label: string; short: string; icon: LucideIcon }[] = [
   { value: "visao", label: "Visão geral", short: "Geral", icon: LayoutDashboard },
@@ -23,6 +24,7 @@ const TABS: { value: Tab; label: string; short: string; icon: LucideIcon }[] = [
   { value: "motivos", label: "Por que aconteceu", short: "Motivos", icon: ScanEye },
   { value: "reposicao", label: "Comprar e remanejar", short: "Reposição", icon: ArrowLeftRight },
   { value: "estoque", label: "Estoque das lojas", short: "Estoque", icon: Warehouse },
+  { value: "crm", label: "Potencial do CRM", short: "CRM", icon: Rocket },
 ];
 
 type Status = { salesFrom: string | null; salesTo: string | null; pendingDays: number; stockAt: string | null; lastSalesSync: string | null };
@@ -161,6 +163,7 @@ function Panel() {
           {tab === "motivos" && <FactorsTab filters={filters} store={focusStore} onStore={setFocusStore} />}
           {tab === "reposicao" && <ReplenishTab filters={filters} />}
           {tab === "estoque" && <StockTab filters={filters} />}
+          {tab === "crm" && <CrmPotentialTab reload={reload} />}
       </motion.div>
 
       <SummaryDialog open={summaryOpen} onClose={() => setSummaryOpen(false)} />
