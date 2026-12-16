@@ -3,12 +3,14 @@
  * itens), então cada mês chega somado por loja e vendedor. Mesma regra do resto da tela: vendas − devoluções.
  */
 import type { LeaderItem } from "@/lib/sales-live/leaderboard";
-import { shiftDay, type LiveOrder, type LiveSnapshot, type StoreReturn } from "@/lib/sales-live/feed";
+import { shiftDay, type LiveOrder, type LiveSnapshot, type SaleSource, type StoreReturn } from "@/lib/sales-live/feed";
 import { formatPct, fullMonthLastYear, shiftYear, yoyChange } from "@/lib/sales-live/yoy";
 
 export type StoreInfo = LiveSnapshot["stores"][number];
-type StoreCell = { store: string; sales: number; returns: number; orders: number };
-type SellerCell = { store: string; seller: string; amount: number; orders: number };
+/** Parte da célula que veio do WhatsApp / CRM e, dentro dela, das campanhas. */
+type SourceTotals = Record<SaleSource, { amount: number; orders: number }>;
+type StoreCell = { store: string; sales: number; returns: number; orders: number; sources: SourceTotals };
+type SellerCell = { store: string; seller: string; amount: number; orders: number; sources: SourceTotals };
 export type MonthSales = { stores: StoreInfo[]; cells: StoreCell[]; sellers: SellerCell[] };
 /** last: os mesmos dias do ano passado (no mês atual, até a mesma data e hora); lastFull: o mês cheio. */
 export type YearMonth = { month: number; current: StoreCell[]; last: StoreCell[]; lastFull: StoreCell[] };
@@ -19,24 +21,50 @@ export type YearResponse = { ready: number; total: number; snapshot: YearSnapsho
 const money2 = (value: number) => Math.round(value * 100) / 100;
 const MONTH_LABELS = ["Jan", "Fev", "Mar", "Abr", "Mai", "Jun", "Jul", "Ago", "Set", "Out", "Nov", "Dez"];
 
+const noSources = (): SourceTotals => ({ crm: { amount: 0, orders: 0 }, campaign: { amount: 0, orders: 0 } });
+const addSources = (target: SourceTotals, from: SourceTotals) => {
+  for (const source of ["crm", "campaign"] as const) {
+    target[source].amount = money2(target[source].amount + from[source].amount);
+    target[source].orders += from[source].orders;
+  }
+};
+const orderSources = (order: LiveOrder): SourceTotals => {
+  const part = (match: boolean) => ({ amount: match ? order.amount : 0, orders: match ? 1 : 0 });
+  return { crm: part(order.fromCrm), campaign: part(!!order.campaign) };
+};
+
+/** Retrato só com as vendas da origem escolhida (sem devoluções, que não trazem a origem). */
+function sourceYear(snapshot: YearSnapshot, source: SaleSource | null): YearSnapshot {
+  if (!source) return snapshot;
+  const pick = (cells: StoreCell[]) => cells.map((cell) => ({ ...cell, sales: cell.sources[source].amount, orders: cell.sources[source].orders, returns: 0 }));
+  return {
+    ...snapshot,
+    months: snapshot.months.map((month) => ({ month: month.month, current: pick(month.current), last: pick(month.last), lastFull: pick(month.lastFull) })),
+    sellers: snapshot.sellers.map((cell) => ({ ...cell, ...cell.sources[source] })),
+  };
+}
+
 /** Pedidos e devoluções de um mês somados por loja e por vendedor. */
 export function aggregateMonth(input: { orders: LiveOrder[]; returns: StoreReturn[]; stores: StoreInfo[] }): MonthSales {
   const cells = new Map<string, StoreCell>();
   const sellers = new Map<string, SellerCell>();
   const cellOf = (store: string) => {
     let cell = cells.get(store);
-    if (!cell) cells.set(store, (cell = { store, sales: 0, returns: 0, orders: 0 }));
+    if (!cell) cells.set(store, (cell = { store, sales: 0, returns: 0, orders: 0, sources: noSources() }));
     return cell;
   };
   for (const order of input.orders) {
     const cell = cellOf(order.store);
     cell.sales = money2(cell.sales + order.amount);
     cell.orders += 1;
+    const sources = orderSources(order);
+    addSources(cell.sources, sources);
     if (!order.seller) continue;
     const key = `${order.store}|${order.seller}`;
-    const seller = sellers.get(key) ?? { store: order.store, seller: order.seller, amount: 0, orders: 0 };
+    const seller = sellers.get(key) ?? { store: order.store, seller: order.seller, amount: 0, orders: 0, sources: noSources() };
     seller.amount = money2(seller.amount + order.amount);
     seller.orders += 1;
+    addSources(seller.sources, sources);
     sellers.set(key, seller);
   }
   for (const item of input.returns) {
@@ -68,9 +96,10 @@ export function buildYear(input: { today: string; cutoff: string; updatedAt: str
   const sellers = new Map<string, SellerCell>();
   for (const cell of thisYear.flatMap((month) => month.sellers)) {
     const key = `${cell.store}|${cell.seller}`;
-    const entry = sellers.get(key) ?? { ...cell, amount: 0, orders: 0 };
+    const entry = sellers.get(key) ?? { ...cell, amount: 0, orders: 0, sources: noSources() };
     entry.amount = money2(entry.amount + cell.amount);
     entry.orders += cell.orders;
+    addSources(entry.sources, cell.sources);
     sellers.set(key, entry);
   }
   return {
@@ -96,8 +125,9 @@ const total = (cells: StoreCell[], codes: Set<string> | null) => {
 
 export type YearPoint = { month: number; label: string; status: "closed" | "current" | "future"; revenue: number; orders: number; lastYear: number; lastFull: number };
 
-/** Números da tela no recorte de lojas (nenhuma = todas): total, mês a mês, lojas e vendedores. */
-export function summarizeYear(snapshot: YearSnapshot, stores: string[]) {
+/** Números da tela no recorte de lojas (nenhuma = todas) e origem (null = todas): total, mês a mês, lojas e vendedores. */
+export function summarizeYear(full: YearSnapshot, stores: string[], source: SaleSource | null = null) {
+  const snapshot = sourceYear(full, source);
   const codes = stores.length ? new Set(stores) : null;
   const currentMonth = Number(snapshot.today.slice(5, 7));
   const current = total(snapshot.months.flatMap((month) => month.current), codes);
@@ -121,7 +151,8 @@ export function summarizeYear(snapshot: YearSnapshot, stores: string[]) {
 }
 
 /** Lojas do ano com faturamento líquido, pedidos e o mesmo período do ano passado. */
-export function yearStores(snapshot: YearSnapshot) {
+export function yearStores(full: YearSnapshot, source: SaleSource | null = null) {
+  const snapshot = sourceYear(full, source);
   const sum = (pick: (month: YearMonth) => StoreCell[]) => {
     const byStore = new Map<string, { amount: number; orders: number }>();
     for (const cell of snapshot.months.flatMap(pick)) {

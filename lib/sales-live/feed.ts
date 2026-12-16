@@ -56,7 +56,7 @@ export type LiveOrder = {
   summary: string;
   seller: string | null;
   payment: string | null;
-  /** Cliente atendido pelo CRM / WhatsApp nos últimos 30 dias (match por telefone ou CPF). */
+  /** Cliente atendido pelo CRM / WhatsApp nos 30 dias até a venda (match por telefone ou CPF). */
   fromCrm: boolean;
   /** Assinatura do conteúdo: muda quando entra item novo no mesmo pedido (atualiza o card, não duplica). */
   version: string;
@@ -482,9 +482,14 @@ export function mixByPayment(orders: LiveOrder[]): MixSlice[] {
 export const isCrmOrder = (key: string, conversations: { has: (key: string) => boolean }, campaigns: { has: (key: string) => boolean }) =>
   conversations.has(key) || campaigns.has(key);
 
-/** Pedidos e faturamento de clientes atendidos pelo CRM / WhatsApp. */
-export function crmShare(orders: LiveOrder[]) {
-  const crm = orders.filter((order) => order.fromCrm);
+/** Origem da venda: WhatsApp / CRM (inclui campanhas) ou só campanhas do CRM. */
+export type SaleSource = "crm" | "campaign";
+export const ordersOfSource = (orders: LiveOrder[], source: SaleSource | null) =>
+  source ? orders.filter((order) => (source === "crm" ? order.fromCrm : !!order.campaign)) : orders;
+
+/** Pedidos e faturamento de clientes atendidos pelo CRM / WhatsApp (ou só os de campanha). */
+export function crmShare(orders: LiveOrder[], source: SaleSource = "crm") {
+  const crm = ordersOfSource(orders, source);
   const revenue = money2(crm.reduce((sum, order) => sum + order.amount, 0));
   const total = orders.reduce((sum, order) => sum + order.amount, 0);
   return { orders: crm.length, revenue, ordersPct: orders.length ? (crm.length / orders.length) * 100 : 0, revenuePct: total ? (revenue / total) * 100 : 0 };

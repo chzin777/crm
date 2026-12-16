@@ -17,19 +17,22 @@ import { StoreMultiSelect } from "@/components/sales-live/StoreMultiSelect";
 import { ItemMultiSelect } from "@/components/sales-live/ItemMultiSelect";
 import { ExportReportDialog, type ExportInitial } from "@/components/sales-live/ExportReportDialog";
 import { YearView, useYearSales } from "@/components/sales-live/YearView";
+import { SourceCards } from "@/components/sales-live/SourceCards";
 import { yearStores } from "@/lib/sales-live/year";
 import { EMPTY_ITEM_FILTER, filterOrdersByItems, filterReturnsByItems, hasItemFilter, itemFilterOptions, itemTotals, type ItemFilter } from "@/lib/sales-live/item-filter";
 import { ordersInStores, placeLabel, placeOptions, scopeStores, searchOrders, storeInPlace, storeSelectionLabel } from "@/lib/sales-live/filters";
 import { LeaderboardCard } from "@/components/sales-live/LeaderboardCard";
 import { sellerKey, sellerLeaders, storeLeaders } from "@/lib/sales-live/leaderboard";
 import {
-  KIND_LABEL, MAX_PERIOD_DAYS, crmShare, dailySeries, dayKpis, dayOfInstant, formatMoney, hourlySeries, isNewSale, mergeOrders, mixByKind, mixByPayment, paginate, periodRange, returnsByStore, saleWhen, validPeriod,
-  type CategoryKind, type HourPoint, type LiveEvent, type LiveOrder, type LiveSnapshot, type PeriodPreset, type SalesGoal, type StoreReturn,
+  KIND_LABEL, MAX_PERIOD_DAYS, crmShare, dailySeries, dayKpis, dayOfInstant, formatMoney, hourlySeries, isNewSale, mergeOrders, mixByKind, mixByPayment, ordersOfSource, paginate, periodRange, returnsByStore, saleWhen, validPeriod,
+  type CategoryKind, type HourPoint, type LiveEvent, type LiveOrder, type LiveSnapshot, type PeriodPreset, type SaleSource, type SalesGoal, type StoreReturn,
 } from "@/lib/sales-live/feed";
 
 type Status = "connecting" | "live" | "polling" | "offline" | "period";
 type MobileTab = "feed" | "rank" | "chart";
-type Origin = "all" | "crm" | "top";
+/** WhatsApp e Campanhas filtram a tela inteira; Top lojas, só o feed. */
+type Origin = "all" | SaleSource | "top";
+const SOURCE_LABEL: Record<SaleSource, string> = { crm: "WhatsApp", campaign: "Campanhas" };
 /** Rede própria (banco do VMSet, canal ao vivo), Franquias (banco das franquias) ou Ecommerce; as duas últimas por consulta a cada 15 s em "Hoje". */
 type Network = "propria" | "franquias" | "ecommerce";
 const NETWORK_TABS: { value: Network; label: string; icon: React.ElementType }[] = [
@@ -391,7 +394,7 @@ function OrderDrawer({ order, now, today, onClose }: { order: LiveOrder; now: Da
               <MessageCircle className="h-4 w-4" />Abrir conversa do cliente no chat
             </Link>
           ) : (
-            <p className="flex items-center gap-2 rounded-xl bg-[#C4D600]/15 p-3 text-xs font-semibold text-[#051647] dark:text-[#C4D600]"><MessageCircle className="h-4 w-4 shrink-0" /><span className="min-w-0 break-words">{order.campaign ? `Cliente recebeu a campanha ${order.campaign} pelo WhatsApp do CRM.` : "Cliente atendido pelo CRM / WhatsApp nos últimos 30 dias."}</span></p>
+            <p className="flex items-center gap-2 rounded-xl bg-[#C4D600]/15 p-3 text-xs font-semibold text-[#051647] dark:text-[#C4D600]"><MessageCircle className="h-4 w-4 shrink-0" /><span className="min-w-0 break-words">{order.campaign ? `Cliente recebeu a campanha ${order.campaign} pelo WhatsApp do CRM.` : "Cliente atendido pelo CRM / WhatsApp nos 30 dias até a compra."}</span></p>
           )
         ) : null}
       </div>
@@ -794,8 +797,12 @@ export default function LiveSalesPage() {
     goalQueryRef.current = { preset: preset as PeriodPreset, from, to, stores };
     void loadGoalRef.current();
   }, [goalQueryKey]);
-  const itemOrders = useMemo(() => filterOrdersByItems(orders, itemFilter), [orders, itemFilter]);
-  const itemReturns = useMemo(() => filterReturnsByItems(returns, itemFilter), [returns, itemFilter]);
+  // WhatsApp ou Campanhas: vale para faturamento, gráfico, rankings, feed e ano passado. As devoluções do VMSet não
+  // trazem a origem da venda, então ficam fora (mesmo valor bruto dos cards WhatsApp e Campanhas).
+  const source: SaleSource | null = origin === "crm" || origin === "campaign" ? origin : null;
+  const allItemOrders = useMemo(() => filterOrdersByItems(orders, itemFilter), [orders, itemFilter]);
+  const itemOrders = useMemo(() => ordersOfSource(allItemOrders, source), [allItemOrders, source]);
+  const itemReturns = useMemo(() => (source ? [] : filterReturnsByItems(returns, itemFilter)), [returns, itemFilter, source]);
   const storeOrders = useMemo(() => ordersInStores(orders, scopeCodes), [orders, scopeCodes]);
   const scoped = useMemo(() => ordersInStores(itemOrders, scopeCodes), [itemOrders, scopeCodes]);
   const store = scopeCodes.length > 0;
@@ -819,19 +826,23 @@ export default function LiveSalesPage() {
     }
     return stores.filter((item) => storeInPlace(item.state, place)).map((item) => ({ ...item, ...(byStore.get(item.store) ?? { amount: 0, orders: 0 }) })).sort((a, b) => b.amount - a.amount || b.orders - a.orders);
   }, [itemOrders, itemReturns, stores, place]);
-  const yearStoreList = useMemo(() => (yearState.snapshot ? yearStores(yearState.snapshot).filter((item) => storeInPlace(item.state, place)) : []), [yearState.snapshot, place]);
+  const yearStoreList = useMemo(() => (yearState.snapshot ? yearStores(yearState.snapshot, source).filter((item) => storeInPlace(item.state, place)) : []), [yearState.snapshot, place, source]);
   const places = useMemo(() => placeOptions(storeUniverse), [storeUniverse]);
-  const crm = useMemo(() => crmShare(scoped), [scoped]);
+  // Participação sempre sobre todas as vendas do recorte, mesmo com o filtro de origem ligado.
+  const shares = useMemo(() => {
+    const all = ordersInStores(allItemOrders, scopeCodes);
+    return { crm: crmShare(all), campaign: crmShare(all, "campaign") };
+  }, [allItemOrders, scopeCodes]);
   // Período que termina hoje: o último dia do ano passado só conta até a mesma hora de agora.
   const yoyCutoff = rangeValid && range.to === today ? clockOf(now.toISOString()) : null;
   // Só os dias pareados entram (ex.: semana que cruza o mês busca 24/11 a 02/12, mas usa só os dias de cada par).
   const lastYearScoped = useMemo(() => {
     if (!lastYear || !lastYearData || lastYearData.key !== lastYearKey) return null;
     const days = new Set(lastYear.days);
-    const orders = ordersInStores(filterOrdersByItems(lastYearData.orders, itemFilter), scopeCodes).filter((order) => days.has(order.day ?? dayOfInstant(order.at)));
-    const returns = filterReturnsByItems(lastYearData.returns, itemFilter).filter((item) => (!scopeCodes.length || scopeCodes.includes(item.store)) && days.has(item.day));
+    const orders = ordersInStores(filterOrdersByItems(ordersOfSource(lastYearData.orders, source), itemFilter), scopeCodes).filter((order) => days.has(order.day ?? dayOfInstant(order.at)));
+    const returns = source ? [] : filterReturnsByItems(lastYearData.returns, itemFilter).filter((item) => (!scopeCodes.length || scopeCodes.includes(item.store)) && days.has(item.day));
     return { orders, returns };
-  }, [lastYear, lastYearData, lastYearKey, itemFilter, scopeCodes]);
+  }, [lastYear, lastYearData, lastYearKey, itemFilter, scopeCodes, source]);
   const lastYearKpis = useMemo(() => {
     if (!lastYear || !lastYearScoped) return null;
     const kpisUntil = dayKpis(ordersUntil(lastYearScoped.orders, lastYear.lastOfTo, yoyCutoff), lastYearScoped.returns);
@@ -843,10 +854,10 @@ export default function LiveSalesPage() {
   const lastYearMonthRevenue = useMemo(() => {
     if (!lastYearMonth || !lastYearData || lastYearData.key !== lastYearKey) return null;
     const inMonth = (day: string) => day >= lastYearMonth.from && day <= lastYearMonth.to;
-    const orders = ordersInStores(filterOrdersByItems(lastYearData.orders, itemFilter), scopeCodes).filter((order) => inMonth(order.day ?? dayOfInstant(order.at)));
-    const returns = filterReturnsByItems(lastYearData.returns, itemFilter).filter((item) => (!scopeCodes.length || scopeCodes.includes(item.store)) && inMonth(item.day));
+    const orders = ordersInStores(filterOrdersByItems(ordersOfSource(lastYearData.orders, source), itemFilter), scopeCodes).filter((order) => inMonth(order.day ?? dayOfInstant(order.at)));
+    const returns = source ? [] : filterReturnsByItems(lastYearData.returns, itemFilter).filter((item) => (!scopeCodes.length || scopeCodes.includes(item.store)) && inMonth(item.day));
     return dayKpis(orders, returns).revenue;
-  }, [lastYearMonth, lastYearData, lastYearKey, itemFilter, scopeCodes]);
+  }, [lastYearMonth, lastYearData, lastYearKey, itemFilter, scopeCodes, source]);
   // Hoje: hora a hora; períodos: dia a dia (destaque no dia de hoje, se estiver no intervalo).
   // Série "Ano passado": cada barra recebe o dia pareado (mesmo pareamento do card; nunca mistura outro mês).
   const hourly = useMemo<ChartPoint[]>(() => {
@@ -867,13 +878,12 @@ export default function LiveSalesPage() {
   const highlight = isLive ? currentHour : (hourly as (HourPoint & { day?: string })[]).find((point) => point.day === today)?.hour ?? -1;
   const storeRanking = useMemo(() => storeLeaders(allStores), [allStores]);
   const sellerRanking = useMemo(() => sellerLeaders(scoped), [scoped]);
-  const sellerName = seller ? sellerRanking.find((item) => item.key === seller)?.name ?? null : null;
+  const sellerName = seller ? seller.slice(seller.indexOf("|") + 1) : null;
   const kindMix = useMemo(() => mixByKind(scoped), [scoped]);
   const paymentMix = useMemo(() => mixByPayment(scoped), [scoped]);
   const topStoreKeys = useMemo(() => new Set(allStores.slice(0, 3).map((item) => item.store)), [allStores]);
   const feed = useMemo(() => searchOrders(scoped, query).filter((order) => {
     if (seller && sellerKey(order) !== seller) return false;
-    if (origin === "crm" && !order.fromCrm) return false;
     if (origin === "top" && !topStoreKeys.has(order.store)) return false;
     return true;
   }), [scoped, origin, query, topStoreKeys, seller]);
@@ -884,6 +894,7 @@ export default function LiveSalesPage() {
   const nowPoint = hourly.find((point) => point.hour === highlight);
   const prevPoint = highlight > 0 ? hourly.find((point) => point.hour === highlight - 1) : undefined;
   const suffix = PERIOD_SUFFIX[period];
+  const sourcePrefix = source ? `${SOURCE_LABEL[source]} · ` : "";
   const rangeLabel = range.from === range.to ? shortDate(range.from) : `${shortDate(range.from)} a ${shortDate(range.to)}`;
   const rangeDays = rangeValid ? Math.round((new Date(`${range.to}T12:00:00Z`).getTime() - new Date(`${range.from}T12:00:00Z`).getTime()) / 86_400_000) + 1 : 0;
   const selectedOrder = selected ? orders.find((order) => order.key === selected) ?? null : null;
@@ -908,9 +919,15 @@ export default function LiveSalesPage() {
     setSelectedStores([]);
     setPlace("");
     setItemFilter(EMPTY_ITEM_FILTER);
+    if (source) setOrigin("all");
     setPage(1);
   };
+  const toggleSource = useCallback((value: SaleSource) => {
+    setOrigin((current) => (current === value ? "all" : value));
+    setPage(1);
+  }, []);
   const activeChips: { key: string; label: string; remove: () => void }[] = [
+    ...(source ? [{ key: "source", label: `Só ${SOURCE_LABEL[source]}`, remove: () => toggleSource(source) }] : []),
     ...(place ? [{ key: "place", label: placeLabel(place), remove: () => pickPlace("") }] : []),
     ...selectedStores.map((code) => ({ key: `s-${code}`, label: storeUniverse.find((item) => item.store === code)?.storeLabel ?? `Loja ${code}`, remove: () => pickStores(selectedStores.filter((item) => item !== code)) })),
     // O ano é somado por loja: categoria, marca e produto não se aplicam nele.
@@ -1100,7 +1117,7 @@ export default function LiveSalesPage() {
 
       {yearView && (
         <YearView state={yearState} stores={yearStoreList} codes={scopeCodes} selectedStores={selectedStores} onPickStores={pickStores}
-          scopeLabel={`${NETWORK_PREFIX[network]}${store ? `${storeLabel} · ` : ""}`} isDark={isDark} />
+          scopeLabel={`${NETWORK_PREFIX[network]}${sourcePrefix}${store ? `${storeLabel} · ` : ""}`} source={source} onToggleSource={toggleSource} isDark={isDark} />
       )}
 
       {!yearView && <>
@@ -1112,7 +1129,7 @@ export default function LiveSalesPage() {
           <div className="pointer-events-none absolute -bottom-24 -left-10 h-56 w-56 rounded-full bg-[radial-gradient(circle,rgba(0,33,135,0.55),transparent_70%)]" aria-hidden />
           <div className="@container relative min-w-0">
             <div className="flex items-center justify-between gap-2">
-              <p className="flex min-w-0 items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-white/70"><BadgeDollarSign className="h-4 w-4 shrink-0 text-[#C4D600]" /><span className="truncate">Faturamento {NETWORK_PREFIX[network]}{store ? `${storeLabel} · ` : ""}{suffix}</span></p>
+              <p className="flex min-w-0 items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-white/70"><BadgeDollarSign className="h-4 w-4 shrink-0 text-[#C4D600]" /><span className="truncate">Faturamento {NETWORK_PREFIX[network]}{sourcePrefix}{store ? `${storeLabel} · ` : ""}{suffix}</span></p>
               {newCount > 0 && <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#C4D600] px-2 py-0.5 text-[10px] font-extrabold uppercase text-[#051647]"><Zap className="h-3 w-3" />{newCount} {newCount === 1 ? "nova" : "novas"}</span>}
             </div>
             {/* Fonte pela largura do card (cqw): "R$ 1.500.000,00" cabe numa linha do celular de 360px ao desktop. */}
@@ -1140,7 +1157,7 @@ export default function LiveSalesPage() {
                 <p className="mt-1 text-[10px] text-white/55">Devolução de pedido de outro dia (inclusive troca ou refaturamento) abate no dia em que foi devolvida, como no relatório do VMSET.</p>
               </details>
             )}
-            {store && allKpis.revenue > 0 && <p className="mt-1.5 text-xs text-white/70"><span className="font-bold text-[#C4D600]">{percent((kpis.revenue / allKpis.revenue) * 100)}</span> do faturamento total ({formatMoney(allKpis.revenue)})</p>}
+            {store && allKpis.revenue > 0 && <p className="mt-1.5 text-xs text-white/70"><span className="font-bold text-[#C4D600]">{percent((kpis.revenue / allKpis.revenue) * 100)}</span> do faturamento total{source ? ` de ${SOURCE_LABEL[source]}` : ""} ({formatMoney(allKpis.revenue)})</p>}
             {itemFiltered && (
               <div className="mt-2 grid grid-cols-2 gap-2" title="Só os itens do filtro (produto, marca, categoria), sem o resto do pedido, já descontadas as devoluções desses itens.">
                 <div className="min-w-0 rounded-xl bg-[#C4D600]/15 px-2.5 py-1.5 ring-1 ring-[#C4D600]/30">
@@ -1156,15 +1173,14 @@ export default function LiveSalesPage() {
               </div>
             )}
             {/* A Meta Geral é da rede própria: não aparece na aba Franquias. */}
-            {!franchise && !itemFiltered && rangeValid && (goal !== null || (!store && goalInfo.canEdit)) && (
+            {!franchise && !itemFiltered && !source && rangeValid && (goal !== null || (!store && goalInfo.canEdit)) && (
               <GoalBar revenue={kpis.revenue} goal={goal} canEdit={goalInfo.canEdit && !store} updatedBy={goalInfo.updatedBy} onChange={saveGoal}
                 title={goalTitle(period, goalInfo.source)} note={goalInfo.label} />
             )}
             {!isLive && rangeValid && <p className="mt-1.5 text-xs tabular-nums text-white/70">{rangeLabel}{loadingPeriod && <Loader2 className="ml-1.5 inline h-3.5 w-3.5 animate-spin" />}</p>}
             <div className="mt-3"><HeroSpark data={hourly} /></div>
-            {/* Pela largura do próprio card (@container), não da tela: estreito (celular 360–390px ou coluna 5/12 do
-                desktop) = 2 + 1 (Pedidos e Ticket lado a lado, WhatsApp na linha inteira); 3 colunas só com ≥ 28rem. */}
-            <div className="mt-3 grid grid-cols-2 gap-2 @md:grid-cols-3">
+            {/* 2 x 2 em qualquer largura: Pedidos e Ticket em cima, WhatsApp e Campanhas (filtros) embaixo. */}
+            <div className="mt-3 grid grid-cols-2 gap-2">
               <div className="min-w-0 overflow-hidden rounded-2xl bg-white/[0.07] p-2.5 ring-1 ring-white/10 @xl:p-3">
                 <p className="flex min-w-0 items-center gap-1 text-[10px] font-medium uppercase tracking-wide text-white/60"><ShoppingBag className="h-3.5 w-3.5 shrink-0" /><span className="truncate">Pedidos</span></p>
                 <p className="mt-0.5 truncate whitespace-nowrap text-base font-bold tabular-nums @xl:text-xl @3xl:text-2xl">{kpis.orders}</p>
@@ -1173,13 +1189,7 @@ export default function LiveSalesPage() {
                 <p className="flex min-w-0 items-center gap-1 text-[10px] font-medium uppercase tracking-wide text-white/60"><Receipt className="h-3.5 w-3.5 shrink-0" /><span className="truncate">Ticket médio</span></p>
                 <p className="mt-0.5 truncate whitespace-nowrap text-base font-bold tabular-nums @xl:text-xl @3xl:text-2xl" title={kpis.orders ? formatMoney(kpis.ticket) : undefined}>{kpis.orders ? compactMoney(kpis.ticket) : "—"}</p>
               </div>
-              <div className="col-span-2 flex min-w-0 items-center justify-between gap-2 overflow-hidden rounded-2xl bg-[#C4D600]/15 p-2.5 ring-1 ring-[#C4D600]/30 @md:col-span-1 @md:block @xl:p-3">
-                <div className="min-w-0">
-                  <p className="flex min-w-0 items-center gap-1 text-[10px] font-medium uppercase tracking-wide text-[#C4D600]"><MessageCircle className="h-3.5 w-3.5 shrink-0" /><span className="truncate">WhatsApp</span></p>
-                  <p className="mt-0.5 truncate whitespace-nowrap text-base font-bold tabular-nums @xl:text-xl @3xl:text-2xl">{percent(crm.revenuePct)}</p>
-                </div>
-                <p className="min-w-0 truncate text-[10px] tabular-nums text-white/60">{compactMoney(crm.revenue)} · {crm.orders} ped.</p>
-              </div>
+              <SourceCards shares={shares} active={source} onToggle={toggleSource} />
             </div>
             {lastYear && <YoyCompare current={kpis.revenue} previous={lastYearKpis?.revenue ?? null} fullDay={yoyCutoff && lastYearKpis ? lastYearKpis.fullRevenue : null} period={period} label={yoyLabel(period, { from: lastYear.pairs[0].last, to: lastYear.lastOfTo }, yoyCutoff)} pairs={yoyPairsDetail(lastYear.pairs)} error={lastYearError} />}
             {lastYearMonth && <LastYearMonthBar revenue={kpis.revenue} fullMonth={lastYearMonthRevenue} month={lastYearMonth} error={lastYearError} />}
@@ -1215,6 +1225,7 @@ export default function LiveSalesPage() {
             <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 [scrollbar-width:none]">
               <button type="button" onClick={() => pickOrigin("all")} className={pill(origin === "all")}>Todas</button>
               <button type="button" onClick={() => pickOrigin("crm")} className={pill(origin === "crm")}><MessageCircle className="h-3.5 w-3.5" />Via WhatsApp/CRM</button>
+              <button type="button" onClick={() => pickOrigin("campaign")} className={pill(origin === "campaign")}><Megaphone className="h-3.5 w-3.5" />Campanhas</button>
               <button type="button" onClick={() => pickOrigin("top")} className={pill(origin === "top")}><Trophy className="h-3.5 w-3.5" />Top lojas</button>
             </div>
             {sellerName && (
@@ -1231,7 +1242,7 @@ export default function LiveSalesPage() {
           {(status === "connecting" || loadingPeriod) && orders.length === 0 ? (
             <ul className="space-y-2.5">{[0, 1, 2, 3].map((index) => <li key={index} className="h-[104px] animate-pulse rounded-2xl bg-slate-100 dark:bg-white/[0.04]" />)}</ul>
           ) : feed.length === 0 ? (
-            <p className="rounded-2xl border border-dashed border-slate-200 p-8 text-center text-sm text-slate-400 dark:border-white/10">{scoped.length ? "Nenhuma venda com esse filtro." : isLive ? `Nenhuma venda faturada hoje${store ? " nesta loja" : ""} ainda.` : `Nenhuma venda faturada no período${store ? " nesta loja" : ""}.`}</p>
+            <p className="rounded-2xl border border-dashed border-slate-200 p-8 text-center text-sm text-slate-400 dark:border-white/10">{scoped.length || source ? "Nenhuma venda com esse filtro." : isLive ? `Nenhuma venda faturada hoje${store ? " nesta loja" : ""} ainda.` : `Nenhuma venda faturada no período${store ? " nesta loja" : ""}.`}</p>
           ) : (
             <>
               <ul className="custom-scrollbar space-y-2.5 lg:max-h-[760px] lg:overflow-y-auto lg:pr-1">

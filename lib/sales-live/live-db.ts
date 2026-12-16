@@ -5,6 +5,7 @@ import { addDays, brDay } from "@/lib/br-time";
 import { storeErpCode, storeFriendlyLabel, titlePlace } from "@/lib/stores";
 import { getMetaPricing } from "@/lib/meta-pricing";
 import { CLOSED_TAG, buildOrders, changedOrders, isCrmOrder, dayKpis, parseReturns, phoneKey, type LiveEvent, type LiveOrder, type LiveSnapshot, type SaleItem } from "@/lib/sales-live/feed";
+import { CRM_WINDOW_DAYS, crmContactOrders, type CrmContact } from "@/lib/sales-live/crm-contact";
 import { orderCampaign, type CampaignTouch } from "@/lib/sales-live/campaign";
 
 /**
@@ -17,7 +18,6 @@ const API_URL = () => (process.env.VMSET_STOCK_URL?.trim() || "http://host.docke
 const API_TOKEN = () => process.env.VMSET_STOCK_TOKEN?.trim() ?? "";
 export const POLL_MS = 12_000;
 const IDLE_MS = 60_000;
-const CRM_WINDOW_DAYS = 30;
 
 export type { LiveEvent };
 
@@ -103,19 +103,19 @@ const storeSearchText = (rows: StoreRow[], store: string) => {
 };
 
 /**
- * Pedidos de clientes atendidos pelo CRM / WhatsApp nos últimos 30 dias (telefone DDD+8 dígitos ou CPF) e pedidos
+ * Pedidos de clientes atendidos pelo CRM / WhatsApp nos 30 dias até a venda (telefone DDD+8 dígitos ou CPF) e pedidos
  * atribuídos a campanha de WhatsApp (contam como WhatsApp / CRM ao montar os pedidos).
  */
 async function resolveCrmOrders(items: SaleItem[], drafts: LiveOrder[]) {
-  const pending = new Set(drafts.map((order) => order.key).filter((key) => !state.resolved.has(key)));
-  if (!pending.size) return;
-  const [matched, campaigns] = await Promise.all([matchCrmOrders(items, pending), matchCampaignOrders(items, drafts.filter((order) => pending.has(order.key)))]);
+  const pending = drafts.filter((order) => !state.resolved.has(order.key));
+  if (!pending.length) return;
+  const [matched, campaigns] = await Promise.all([matchCrmOrders(items, pending), matchCampaignOrders(items, pending)]);
   for (const [key, conversation] of matched) {
     state.crmKeys.add(key);
     if (conversation) state.crmConversations.set(key, conversation);
   }
   for (const [key, name] of campaigns) state.campaigns.set(key, name);
-  for (const key of pending) state.resolved.add(key);
+  for (const order of pending) state.resolved.add(order.key);
 }
 
 /** Telefones (DDD+8 dígitos) e CPFs do cliente de cada pedido pendente. */
@@ -194,34 +194,35 @@ async function matchCampaignOrders(items: SaleItem[], drafts: LiveOrder[]) {
 }
 
 /** Pedido (loja-número) → conversa do cliente no CRM (null = cliente do CRM sem conversa localizada). */
-async function matchCrmOrders(items: SaleItem[], pending: Set<string>) {
-  const result = new Map<string, string | null>();
-  const byOrder = orderIdentities(items, pending);
+async function matchCrmOrders(items: SaleItem[], drafts: LiveOrder[]) {
+  if (!drafts.length) return new Map<string, string | null>();
+  const byOrder = orderIdentities(items, new Set(drafts.map((order) => order.key)));
   const phones = [...new Set([...byOrder.values()].flatMap((entry) => [...entry.phones]))];
   const cpfs = [...new Set([...byOrder.values()].flatMap((entry) => [...entry.cpfs]))];
-  if (phones.length || cpfs.length) {
-    const rows = await prisma.$queryRaw<{ pkey: string | null; cpf: string | null; conv: string | null }[]>`
-      WITH c AS (
-        SELECT regexp_replace(COALESCE(ct.phone, ''), '\D', '', 'g') AS d, regexp_replace(COALESCE(ct.cpf, ''), '\D', '', 'g') AS cpf,
-          (SELECT cv.id FROM "ChatConversation" cv WHERE cv."contactId" = ct.id ORDER BY cv."lastInboundAt" DESC NULLS LAST LIMIT 1) AS conv
-        FROM "Contact" ct
-        WHERE EXISTS (SELECT 1 FROM "ChatConversation" cv WHERE cv."contactId" = ct.id AND cv."lastInboundAt" >= now() - make_interval(days => ${CRM_WINDOW_DAYS}))
-      ), n AS (
-        SELECT CASE WHEN length(d) >= 12 AND d LIKE '55%' THEN substr(d, 3) ELSE d END AS d, cpf, conv FROM c
-      )
-      SELECT CASE WHEN length(d) >= 10 THEN substr(d, 1, 2) || right(d, 8) END AS pkey, cpf, conv FROM n
-      WHERE (length(d) >= 10 AND substr(d, 1, 2) || right(d, 8) = ANY(${phones.length ? phones : [""]}::text[]))
-         OR (cpf <> '' AND cpf = ANY(${cpfs.length ? cpfs : [""]}::text[]))`;
-    const matchedPhones = new Map(rows.filter((row) => row.pkey).map((row) => [row.pkey as string, row.conv]));
-    const matchedCpfs = new Map(rows.filter((row) => row.cpf).map((row) => [row.cpf as string, row.conv]));
-    for (const [key, entry] of byOrder) {
-      const phone = [...entry.phones].find((item) => matchedPhones.has(item));
-      const cpf = [...entry.cpfs].find((item) => matchedCpfs.has(item));
-      if (!phone && !cpf) continue;
-      result.set(key, (phone ? matchedPhones.get(phone) : null) ?? (cpf ? matchedCpfs.get(cpf) : null) ?? null);
-    }
-  }
-  return result;
+  if (!phones.length && !cpfs.length) return new Map<string, string | null>();
+  const days = drafts.map((order) => order.day ?? brDay()).sort();
+  const since = new Date(`${addDays(days[0], -CRM_WINDOW_DAYS)}T00:00:00-03:00`);
+  const until = new Date(`${addDays(days[days.length - 1], 1)}T00:00:00-03:00`);
+  const contacts = await prisma.$queryRaw<CrmContact[]>`
+    WITH inbound AS MATERIALIZED (
+      SELECT cv."contactId", array_agg(DISTINCT to_char(m."createdAt" - interval '3 hours', 'YYYY-MM-DD')) AS days
+      FROM "ChatConversation" cv JOIN "ChatMessage" m ON m."conversationId" = cv.id
+      WHERE cv."lastInboundAt" >= ${since} AND m.author::text = 'customer' AND m."createdAt" >= ${since} AND m."createdAt" < ${until}
+      GROUP BY cv."contactId"
+    ), c AS (
+      SELECT regexp_replace(COALESCE(ct.phone, ''), '[^0-9]', '', 'g') AS d, regexp_replace(COALESCE(ct.cpf, ''), '[^0-9]', '', 'g') AS cpf, i.days,
+        (SELECT cv.id FROM "ChatConversation" cv WHERE cv."contactId" = ct.id ORDER BY cv."lastInboundAt" DESC NULLS LAST LIMIT 1) AS conv
+      FROM inbound i JOIN "Contact" ct ON ct.id = i."contactId"
+    ), n AS (
+      SELECT CASE WHEN length(d) >= 12 AND d LIKE '55%' THEN substr(d, 3) ELSE d END AS d, cpf, conv, days FROM c
+    )
+    SELECT CASE WHEN length(d) >= 10 THEN substr(d, 1, 2) || right(d, 8) END AS pkey, NULLIF(cpf, '') AS cpf, conv, days FROM n
+    WHERE (length(d) >= 10 AND substr(d, 1, 2) || right(d, 8) = ANY(${phones.length ? phones : [""]}::text[]))
+       OR (cpf <> '' AND cpf = ANY(${cpfs.length ? cpfs : [""]}::text[]))`;
+  return crmContactOrders(drafts.map((order) => {
+    const entry = byOrder.get(order.key);
+    return { key: order.key, saleDay: order.day ?? brDay(), phones: [...(entry?.phones ?? [])], cpfs: [...(entry?.cpfs ?? [])] };
+  }), contacts);
 }
 
 /** UF do cadastro da loja (código do VMSet com ou sem zeros à esquerda); sem cadastro, sem UF. */
@@ -296,11 +297,17 @@ export async function periodSnapshot(from: string, to: string, network: SalesNet
   return cached(`vendas:periodo:${network}:${from}:${to}`, to >= brDay() ? 20 : 300, () => loadPeriodSnapshot(from, to, network));
 }
 
-/** Pedidos, devoluções e lojas do período sem o cruzamento com CRM e campanhas (visão "Este ano": só os totais). */
+/**
+ * Pedidos, devoluções e lojas do período para a visão "Este ano". O mês somado fica guardado por dias: se o cruzamento
+ * com CRM ou campanhas falhar, a consulta falha (e é refeita) em vez de guardar WhatsApp zerado.
+ */
 export async function periodOrders(from: string, to: string, network: SalesNetwork): Promise<Pick<LiveSnapshot, "orders" | "returns" | "stores">> {
   const body = await fetchPeriod(from, to, network);
   const rows = network === "franchise" ? [] : await storeRows();
-  const orders = buildOrders(body.items, from, { storeLabel: network === "franchise" ? franchiseLabeler(body.names) : labelerFor(rows) });
+  const storeLabel = network === "franchise" ? franchiseLabeler(body.names) : labelerFor(rows);
+  const draft = buildOrders(body.items, from, { storeLabel });
+  const [matched, campaigns] = await Promise.all([matchCrmOrders(body.items, draft), matchCampaignOrders(body.items, draft)]);
+  const orders = buildOrders(body.items, from, { storeLabel, fromCrm: (key) => isCrmOrder(key, matched, campaigns), campaignOf: (key) => campaigns.get(key) ?? null });
   return { orders, returns: parseReturns(body.returns, from), stores: storesOf(orders, rows) };
 }
 
@@ -313,7 +320,7 @@ async function loadPeriodSnapshot(from: string, to: string, network: SalesNetwor
   const storeLabel = network === "franchise" ? franchiseLabeler(body.names) : labelerFor(rows);
   const draft = buildOrders(items, from, { storeLabel });
   const [matched, campaigns] = await Promise.all([
-    matchCrmOrders(items, new Set(draft.map((order) => order.key))).catch((error) => {
+    matchCrmOrders(items, draft).catch((error) => {
       console.error("[vendas-periodo] cruzamento CRM:", error);
       return new Map<string, string | null>();
     }),

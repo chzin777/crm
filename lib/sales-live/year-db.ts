@@ -26,7 +26,7 @@ type Job = { running: Promise<void> | null; failedAt: number };
 const globalYear = globalThis as unknown as { __salesYear?: { months: Map<string, { at: number; data: MonthSales }>; jobs: Map<YearNetwork, Job> } };
 const memory = (globalYear.__salesYear ??= { months: new Map(), jobs: new Map() });
 
-const keyOf = (network: YearNetwork, range: MonthRange) => `${network}:${range.from}:${range.to}`;
+const keyOf = (network: YearNetwork, range: MonthRange) => `v2:${network}:${range.from}:${range.to}`;
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 async function loadMonth(network: YearNetwork, range: MonthRange, cutoff: string | null = null): Promise<MonthSales> {
@@ -69,7 +69,7 @@ export async function yearSales(network: YearNetwork): Promise<YearResponse> {
   if (job && months().some((month) => !month)) await Promise.race([job, sleep(WAIT_MS)]);
   const loaded = months().filter((month): month is MonthSales => !!month);
   if (loaded.length < ranges.length) return { ready: loaded.length, total: ranges.length, snapshot: null };
-  const snapshot = await cached(`vendas:ano:retrato:${network}:${today}`, 60, async () => {
+  const snapshot = await cached(`vendas:ano:retrato:v2:${network}:${today}`, 60, async () => {
     const now = new Date().toISOString();
     const cutoff = clockOf(now);
     const current = await loadMonth(network, plan.current);

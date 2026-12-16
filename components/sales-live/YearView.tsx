@@ -5,7 +5,8 @@ import { Activity, ArrowDownRight, ArrowUpRight, BadgeDollarSign, CalendarDays, 
 import { Bar, CartesianGrid, ComposedChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { ChartTooltip, cardClass, chartTheme } from "@/components/dashboard/DashboardKit";
 import { LeaderboardCard } from "@/components/sales-live/LeaderboardCard";
-import { formatMoney } from "@/lib/sales-live/feed";
+import { SourceCards } from "@/components/sales-live/SourceCards";
+import { formatMoney, type SaleSource } from "@/lib/sales-live/feed";
 import { changeLabel, summarizeYear, yearSellerLeaders, yearStoreLeaders, type YearPoint, type YearResponse, type YearSnapshot, type yearStores } from "@/lib/sales-live/year";
 import { formatPct, monthReachPct, yoyChange } from "@/lib/sales-live/yoy";
 
@@ -86,8 +87,11 @@ const MonthsChart = memo(function MonthsChart({ points, year, isDark }: { points
 });
 
 /** "Este ano" do /vendas/ao-vivo: faturamento do ano até agora, comparativo com o ano passado, mês a mês, lojas e vendedores. */
-export const YearView = memo(function YearView({ state, stores, codes, selectedStores, onPickStores, scopeLabel, isDark }: {
+export const YearView = memo(function YearView({ state, stores, codes, selectedStores, onPickStores, scopeLabel, source, onToggleSource, isDark }: {
   state: YearState;
+  /** Só WhatsApp ou só campanhas (null = todas as vendas). */
+  source: SaleSource | null;
+  onToggleSource: (source: SaleSource) => void;
   /** Lojas do recorte de Estado/Região, com os totais do ano. */
   stores: ReturnType<typeof yearStores>;
   /** Lojas que contam (nenhuma = todas). */
@@ -98,11 +102,20 @@ export const YearView = memo(function YearView({ state, stores, codes, selectedS
   isDark: boolean;
 }) {
   const { snapshot, error, ready, total } = state;
-  const summary = useMemo(() => (snapshot ? summarizeYear(snapshot, codes) : null), [snapshot, codes]);
+  const summary = useMemo(() => (snapshot ? summarizeYear(snapshot, codes, source) : null), [snapshot, codes, source]);
+  const shares = useMemo(() => {
+    if (!snapshot) return null;
+    const { sales } = summarizeYear(snapshot, codes);
+    const share = (value: SaleSource) => {
+      const part = summarizeYear(snapshot, codes, value);
+      return { revenue: part.sales, orders: part.orders, revenuePct: sales ? (part.sales / sales) * 100 : 0 };
+    };
+    return { crm: share("crm"), campaign: share("campaign") };
+  }, [snapshot, codes]);
   const storeRanking = useMemo(() => (snapshot ? yearStoreLeaders(stores, snapshot.year) : []), [snapshot, stores]);
   const sellerRanking = useMemo(() => (snapshot && summary ? yearSellerLeaders(summary.sellers, snapshot.stores) : []), [snapshot, summary]);
 
-  if (!snapshot || !summary) {
+  if (!snapshot || !summary || !shares) {
     return (
       <section className={`${cardClass} grid min-h-[280px] place-items-center p-6 text-center`} aria-live="polite">
         <div className="w-full max-w-sm space-y-3">
@@ -161,6 +174,7 @@ export const YearView = memo(function YearView({ state, stores, codes, selectedS
                   <span className="text-[11px]"><ChangeBadge current={now} previous={last} dark /></span>
                 </div>
               ))}
+              <SourceCards shares={shares} active={source} onToggle={onToggleSource} />
             </div>
 
             {reach !== null && (
