@@ -9,7 +9,7 @@ import { useToast } from "@/components/ToastProvider";
 import { EmailBuilder } from "@/components/email-marketing/EmailBuilder";
 import { EmailSendDialog } from "@/components/email-marketing/EmailSendDialog";
 import { EmailUsageCard, StatusBadge, dateTime, int, pct, type EmailStats } from "@/components/email-marketing/shared";
-import { EMAIL_VARIABLES, ensureUnsubscribe, parseDesign, personalize, renderEmailHtml, type EmailDesign } from "@/lib/email-marketing/blocks";
+import { EMAIL_VARIABLES, SAMPLE_RECIPIENT, ensureUnsubscribe, parseDesign, personalize, renderEmailHtml, type EmailDesign } from "@/lib/email-marketing/blocks";
 import type { EmailUsage } from "@/lib/email-marketing/limits";
 
 type Campaign = {
@@ -19,8 +19,6 @@ type Campaign = {
 type Detail = { campaign: Campaign; stats: EmailStats; usage: EmailUsage; sender: { address: string; name: string }; webhookConfigured: boolean };
 type Draft = { name: string; subject: string; preheader: string; fromName: string; replyTo: string; mode: "blocks" | "html"; design: EmailDesign; html: string };
 type View = "blocks" | "html" | "preview" | "results";
-
-const SAMPLE = { nome: "Maria Souza", email: "maria@exemplo.com", cidade: "Palmas", unsubscribeUrl: "#" };
 
 const inputClass = "h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-sm text-slate-900 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-900 dark:text-white";
 
@@ -101,7 +99,7 @@ export function EmailCampaignEditor({ campaignId: id }: { campaignId: string }) 
   const finalHtml = useMemo(() => {
     if (!draft) return "";
     const html = draft.mode === "html" ? draft.html : renderEmailHtml(draft.design, { preheader: draft.preheader, title: draft.subject });
-    return personalize(ensureUnsubscribe(html), SAMPLE, true);
+    return personalize(ensureUnsubscribe(html), SAMPLE_RECIPIENT, true);
   }, [draft]);
 
   if (error) return <p role="alert" className="p-6 text-sm text-[#9a3d12]">{error} <Link href="/campanhas/email" className="cursor-pointer underline">Voltar</Link></p>;
@@ -225,7 +223,7 @@ export function EmailCampaignEditor({ campaignId: id }: { campaignId: string }) 
           <PreviewFrame html={finalHtml} />
         </div>
       )}
-      {view === "preview" && <PreviewFrame html={finalHtml} subject={personalize(draft.subject, SAMPLE, false)} preheader={draft.preheader} fromName={draft.fromName || detail.sender.name} />}
+      {view === "preview" && <PreviewFrame html={finalHtml} subject={personalize(draft.subject, SAMPLE_RECIPIENT, false)} preheader={personalize(draft.preheader, SAMPLE_RECIPIENT, false)} fromName={draft.fromName || detail.sender.name} />}
       {view === "results" && <Results campaignId={id} detail={detail} />}
 
       {sendOpen && <EmailSendDialog campaignId={id} usage={detail.usage} onClose={() => setSendOpen(false)} onStarted={() => { setSendOpen(false); toast.success("Campanha disparada", "Acompanhe o envio em Resultados."); void load(); setView("results"); }} />}
@@ -254,8 +252,9 @@ function PreviewFrame({ html, subject, preheader, fromName }: { html: string; su
           ))}
         </div>
       </div>
-      <div className="flex flex-1 justify-center overflow-auto bg-slate-100 p-3 dark:bg-slate-900">
-        <iframe title="Prévia do e-mail" sandbox="" srcDoc={html} className="h-full min-h-[520px] rounded-lg border border-slate-200 bg-white shadow-sm transition-[width]" style={{ width: device === "desktop" ? "100%" : 375, maxWidth: device === "desktop" ? 720 : 375 }} />
+      <div className="flex flex-1 overflow-auto bg-slate-100 p-3 dark:bg-slate-900">
+        {/* Largura fixa: em painel estreito rola para o lado, sem virar a versão de celular por engano. */}
+        <iframe title="Prévia do e-mail" sandbox="" srcDoc={html} className="mx-auto min-h-[520px] shrink-0 self-stretch rounded-lg border border-slate-200 bg-white shadow-sm transition-[width]" style={{ width: device === "desktop" ? 720 : 377 }} />
       </div>
     </div>
   );

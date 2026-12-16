@@ -5,7 +5,8 @@ import {
   AlignCenter, AlignLeft, AlignRight, ArrowDown, ArrowUp, Code2, Columns2, Copy, GripVertical, Heading1, Image as ImageIcon, Loader2, Minus, MousePointerClick,
   Palette, PanelBottom, Plus, Share2, Sparkles, Trash2, Type, Upload, X, type LucideIcon,
 } from "lucide-react";
-import { BLOCK_LABELS, EMAIL_VARIABLES, FONT_OPTIONS, createBlock, renderBlock, type Align, type ColumnItem, type EmailBlock, type EmailBlockType, type EmailDesign, type EmailTheme } from "@/lib/email-marketing/blocks";
+import { EmailSurface } from "@/components/email-marketing/EmailSurface";
+import { BLOCK_LABELS, EMAIL_MOBILE_CSS, EMAIL_VARIABLES, FONT_OPTIONS, SAMPLE_RECIPIENT, createBlock, emailBaseCss, personalize, renderBlock, unsubscribeFooter, type Align, type ColumnItem, type EmailBlock, type EmailBlockType, type EmailDesign, type EmailTheme } from "@/lib/email-marketing/blocks";
 
 const PALETTE: { type: EmailBlockType; icon: LucideIcon }[] = [
   { type: "logo", icon: Sparkles },
@@ -82,7 +83,11 @@ export function EmailBuilder({ design, onChange, readOnly = false }: Props) {
     if (Number.isInteger(from) && event.dataTransfer.getData(DRAG_MOVE) !== "") move(from, index);
   };
 
-  const width = device === "desktop" ? 600 : 375;
+  // Celular de 375 px menos a margem de 8 px de cada lado que o e-mail tem; o cartão perde os cantos, como no envio.
+  const mobile = device === "mobile";
+  const width = mobile ? 359 : 600;
+  const css = `${emailBaseCss(design.theme)}${mobile ? EMAIL_MOBILE_CSS : ""}`;
+  const table = (rows: string) => `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">${rows}</table>`;
 
   return (
     <div className="grid min-h-0 flex-1 gap-3 lg:grid-cols-[200px_minmax(0,1fr)_300px]">
@@ -126,8 +131,8 @@ export function EmailBuilder({ design, onChange, readOnly = false }: Props) {
         </div>
         <div className="flex-1 overflow-auto p-4" style={{ background: design.theme.background }} onClick={() => setSelectedId(null)}>
           <div
-            className="mx-auto overflow-hidden shadow-sm transition-[width]"
-            style={{ width, maxWidth: "100%", background: design.theme.contentBackground, borderRadius: design.theme.radius }}
+            className="mx-auto overflow-hidden transition-[width]"
+            style={{ width, background: design.theme.contentBackground, borderRadius: mobile ? 0 : design.theme.radius }}
             onDragOver={(event) => { if (!readOnly) { event.preventDefault(); if (design.blocks.length === 0) setDropIndex(0); } }}
             onDrop={onDrop}
             onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node)) setDropIndex(null); }}
@@ -146,12 +151,9 @@ export function EmailBuilder({ design, onChange, readOnly = false }: Props) {
                   onDragEnd={() => setDropIndex(null)}
                   onDragOver={(event) => onDragOverBlock(event, index)}
                   onClick={(event) => { event.stopPropagation(); setSelectedId(block.id); }}
-                  onClickCapture={(event) => { if ((event.target as HTMLElement).closest("a")) event.preventDefault(); }}
-                  className={`group relative cursor-pointer outline-2 -outline-offset-2 ${selectedId === block.id ? "outline outline-[#002187]" : "hover:outline hover:outline-[#002187]/40"}`}
+                  className={`group relative cursor-pointer -outline-offset-2 ${selectedId === block.id ? "outline-2 outline-[#002187]" : "hover:outline-2 hover:outline-[#002187]/40"}`}
                 >
-                  <table role="presentation" width="100%" cellPadding={0} cellSpacing={0} style={{ borderCollapse: "collapse", width: "100%" }}>
-                    <tbody dangerouslySetInnerHTML={{ __html: renderBlock(block, design.theme) || `<tr><td style="padding:12px;text-align:center;color:#94a3b8;font-size:12px">${BLOCK_LABELS[block.type]} vazio</td></tr>` }} />
-                  </table>
+                  <EmailSurface css={css} html={table(personalize(renderBlock(block, design.theme), SAMPLE_RECIPIENT, true) || `<tr><td style="padding:12px;text-align:center;color:#94a3b8;font-family:Arial,sans-serif;font-size:12px">${BLOCK_LABELS[block.type]} vazio (não aparece no e-mail)</td></tr>`)} />
                   {!readOnly && (
                     <div className={`absolute right-1 top-1 z-10 items-center gap-0.5 rounded-lg bg-[#051647] p-0.5 text-white shadow-lg ${selectedId === block.id ? "flex" : "hidden group-hover:flex"}`} onClick={(event) => event.stopPropagation()}>
                       <span className="cursor-grab px-1" title="Arraste para mover"><GripVertical className="h-3.5 w-3.5" /></span>
@@ -167,7 +169,10 @@ export function EmailBuilder({ design, onChange, readOnly = false }: Props) {
               </div>
             ))}
           </div>
-          <p className="mx-auto mt-3 max-w-[600px] text-center text-[11px] text-slate-500">O rodapé com o link &quot;Descadastrar&quot; é colocado automaticamente em todo e-mail (LGPD).</p>
+          {/* Rodapé que entra sozinho em todo e-mail (LGPD), como o cliente vê. */}
+          <div className="mx-auto" style={{ width }}>
+            <EmailSurface css={css} html={unsubscribeFooter(design.theme.fontFamily)} />
+          </div>
         </div>
       </section>
 
@@ -281,12 +286,20 @@ function AlignInput({ value, onChange, disabled }: { value: Align; onChange: (va
   );
 }
 
+const IMAGE_TYPES = ["image/png", "image/jpeg", "image/gif", "image/webp"];
+const MAX_IMAGE_SIZE = 5 * 1024 * 1024;
+
+/** Imagem anexada do computador (clique ou arraste) ou por link. Fora de <label>: nele, o clique no botão iria para o campo do link. */
 function ImageInput({ label, value, onChange, disabled }: { label: string; value: string; onChange: (value: string) => void; disabled?: boolean }) {
   const [uploading, setUploading] = useState(false);
+  const [dragging, setDragging] = useState(false);
   const [error, setError] = useState("");
+  const fileInput = useRef<HTMLInputElement>(null);
   const upload = async (file: File) => {
-    setUploading(true);
     setError("");
+    if (!IMAGE_TYPES.includes(file.type)) return setError("Use uma imagem PNG, JPG, GIF ou WEBP.");
+    if (file.size > MAX_IMAGE_SIZE) return setError("Imagem acima de 5 MB. Reduza antes de enviar.");
+    setUploading(true);
     try {
       const form = new FormData();
       form.append("file", file);
@@ -301,17 +314,28 @@ function ImageInput({ label, value, onChange, disabled }: { label: string; value
     }
   };
   return (
-    <Field label={label} hint={error || "Envie do computador ou cole o link (https://...). Até 5 MB; prefira JPG/PNG leves."}>
-      <span className="mt-1 flex gap-1.5">
-        <input value={value} disabled={disabled} placeholder="https://..." onChange={(event) => onChange(event.target.value)} className="h-9 min-w-0 flex-1 rounded-lg border border-slate-200 px-2.5 text-xs dark:border-slate-700 dark:bg-slate-900" />
-        <span className={`inline-flex h-9 shrink-0 items-center gap-1 rounded-lg bg-[#051647] px-2.5 text-xs font-semibold text-white ${disabled ? "opacity-50" : "cursor-pointer hover:bg-[#002187]"}`}>
-          <input type="file" accept="image/png,image/jpeg,image/gif,image/webp" disabled={disabled || uploading} className="sr-only" onChange={(event) => { const file = event.target.files?.[0]; if (file) void upload(file); event.target.value = ""; }} />
-          {uploading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Upload className="h-3.5 w-3.5" />}Enviar
-        </span>
-      </span>
-      {/* eslint-disable-next-line @next/next/no-img-element -- miniatura de URL externa qualquer */}
-      {value && <img src={value} alt="" className="mt-2 max-h-24 rounded border border-slate-200 object-contain" />}
-    </Field>
+    <div role="group" aria-label={label}>
+      <span className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">{label}</span>
+      <div
+        className={`mt-1 rounded-lg border border-dashed p-2 text-center ${dragging ? "border-[#002187] bg-[#002187]/5 dark:border-[#C4D600]" : "border-slate-300 dark:border-slate-600"}`}
+        onDragOver={(event) => { if (!disabled && event.dataTransfer.types.includes("Files")) { event.preventDefault(); setDragging(true); } }}
+        onDragLeave={() => setDragging(false)}
+        onDrop={(event) => { event.preventDefault(); setDragging(false); const file = event.dataTransfer.files[0]; if (file && !disabled && !uploading) void upload(file); }}
+      >
+        {/* eslint-disable-next-line @next/next/no-img-element -- miniatura de URL externa qualquer */}
+        {value && <img src={value} alt="" className="mx-auto mb-2 max-h-28 rounded object-contain" />}
+        <input ref={fileInput} type="file" accept={IMAGE_TYPES.join(",")} aria-label={`Arquivo: ${label}`} className="hidden" onChange={(event) => { const file = event.target.files?.[0]; event.target.value = ""; if (file) void upload(file); }} />
+        <div className="flex justify-center gap-1.5">
+          <button type="button" disabled={disabled || uploading} onClick={() => fileInput.current?.click()} className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg bg-[#051647] px-3 text-xs font-semibold text-white hover:bg-[#002187] disabled:cursor-not-allowed disabled:opacity-50 dark:bg-[#C4D600] dark:text-[#051647]">
+            {uploading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Upload className="h-3.5 w-3.5" />}{uploading ? "Enviando..." : value ? "Trocar imagem" : "Anexar imagem"}
+          </button>
+          {value && !disabled && <button type="button" disabled={uploading} onClick={() => onChange("")} aria-label="Remover imagem" title="Remover imagem" className="grid h-9 w-9 cursor-pointer place-items-center rounded-lg border border-slate-200 text-slate-500 hover:text-red-600 dark:border-slate-700"><Trash2 className="h-3.5 w-3.5" /></button>}
+        </div>
+        <p className="mt-1 text-[10px] text-slate-400">PNG ou JPG do computador, até 5 MB. Também dá para arrastar aqui.</p>
+      </div>
+      {error && <p role="alert" className="mt-1 text-[11px] font-semibold text-red-600 dark:text-red-300">{error}</p>}
+      <input value={value} disabled={disabled} aria-label={`${label}: link`} placeholder="ou cole o link: https://..." onChange={(event) => onChange(event.target.value)} className="mt-1.5 h-8 w-full rounded-lg border border-slate-200 px-2.5 text-xs dark:border-slate-700 dark:bg-slate-900" />
+    </div>
   );
 }
 

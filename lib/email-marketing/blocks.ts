@@ -236,6 +236,13 @@ export function unsubscribeFooter(font = DEFAULT_THEME.fontFamily) {
   return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td align="center" style="padding:16px 24px;font-family:${font};font-size:12px;line-height:1.6;color:#94a3b8">Não quer mais receber nossos e-mails? <a href="${UNSUBSCRIBE_PLACEHOLDER}" target="_blank" style="color:#64748b;text-decoration:underline">Descadastrar</a></td></tr></table>`;
 }
 
+/** CSS do <head> do e-mail; a tela de edição usa o mesmo, para desenhar igual ao que é enviado. */
+export const emailBaseCss = (theme: EmailTheme) => `img{border:0;outline:none;text-decoration:none}a{color:${color(theme.linkColor, DEFAULT_THEME.linkColor)}}`;
+export const EMAIL_MOBILE_CSS = ".container{width:100%!important;border-radius:0!important}.col{width:100%!important;display:block!important}";
+
+/** Destinatário de exemplo das prévias. */
+export const SAMPLE_RECIPIENT: Personalization = { nome: "Maria Souza", email: "maria@exemplo.com", cidade: "Palmas", unsubscribeUrl: "#" };
+
 /** Documento completo do e-mail a partir do design (prévia e envio). */
 export function renderEmailHtml(design: EmailDesign, options: { preheader?: string; title?: string } = {}) {
   const theme = { ...DEFAULT_THEME, ...design.theme };
@@ -256,9 +263,8 @@ export function renderEmailHtml(design: EmailDesign, options: { preheader?: stri
 <title>${escapeHtml(options.title ?? "")}</title>
 <style>
   body{margin:0;padding:0;width:100%!important;-webkit-text-size-adjust:100%}
-  img{border:0;outline:none;text-decoration:none}
-  a{color:${color(theme.linkColor, DEFAULT_THEME.linkColor)}}
-  @media (max-width:620px){.container{width:100%!important;border-radius:0!important}.col{width:100%!important;display:block!important}}
+  ${emailBaseCss(theme)}
+  @media (max-width:620px){${EMAIL_MOBILE_CSS}}
 </style>
 </head>
 <body style="margin:0;padding:0;background:${background}">

@@ -1,5 +1,6 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { createBlock, ensureUnsubscribe, formatInline, htmlToText, isValidEmail, parseDesign, personalize, renderEmailHtml, safeUrl, UNSUBSCRIBE_PLACEHOLDER } from "@/lib/email-marketing/blocks";
+import { DEFAULT_THEME, EMAIL_MOBILE_CSS, UNSUBSCRIBE_PLACEHOLDER, createBlock, emailBaseCss, ensureUnsubscribe, formatInline, htmlToText, isValidEmail, parseDesign, personalize, renderBlock, renderEmailHtml, safeUrl, unsubscribeFooter } from "@/lib/email-marketing/blocks";
 import { computeUsage, estimateDays } from "@/lib/email-marketing/limits";
 import { EMAIL_STARTERS } from "@/lib/email-marketing/starters";
 
@@ -65,5 +66,23 @@ describe("e-mail marketing: cota", () => {
     const usage = computeUsage(0, 0, new Date("2026-12-01T12:00:00Z"));
     expect(estimateDays(50, usage, new Date("2026-12-01T12:00:00Z"))).toBe(1);
     expect(estimateDays(250, usage, new Date("2026-12-01T12:00:00Z"))).toBe(3);
+  });
+});
+
+describe("e-mail marketing: prévia igual ao envio", () => {
+  it("a tela de edição usa o mesmo CSS e o mesmo HTML de bloco que vão no e-mail", () => {
+    const design = { theme: DEFAULT_THEME, blocks: [createBlock("heading"), createBlock("columns"), createBlock("image")] };
+    const html = renderEmailHtml(design);
+    expect(html).toContain(emailBaseCss(DEFAULT_THEME));
+    expect(html).toContain(`@media (max-width:620px){${EMAIL_MOBILE_CSS}}`);
+    for (const block of design.blocks) expect(html).toContain(renderBlock(block, DEFAULT_THEME));
+    expect(html).toContain(unsubscribeFooter(DEFAULT_THEME.fontFamily));
+  });
+
+  it("o botão de anexar abre o seletor de arquivo (dentro de um label, o clique ia para o campo do link)", () => {
+    const source = readFileSync("components/email-marketing/EmailBuilder.tsx", "utf8");
+    const field = source.slice(source.indexOf("function ImageInput"), source.indexOf("function Toggle"));
+    expect(field).toContain("fileInput.current?.click()");
+    expect(field).not.toContain("<Field");
   });
 });
