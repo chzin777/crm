@@ -4,6 +4,7 @@ import { startOfBrazilDay } from "@/lib/chat/format";
 import { forbidUnless } from "@/lib/api-auth";
 import { NPS_SCALE, NPS_SURVEY_TYPES } from "@/lib/nps-scale";
 import { customerScores, funnelOf, npsFromValues, npsFunnel, rankBy, scoreOf, type ScoreView } from "@/lib/nps-funnel";
+import { firstContactAfter, isNegative, latestWithNegatives } from "@/lib/nps-recovery";
 import { NPS_SEGMENTS, customerKind, isNpsSegment, rankAnswers, segmentOf, segmentWhere, type NpsSegmentId } from "@/lib/nps-segments";
 
 const DAY_MS = 86_400_000;
@@ -100,6 +101,29 @@ export async function GET(request: Request) {
   const values = inView.map((customer) => scoreOf(customer, view)!);
   const metrics = segment ? npsFromValues(answers.map((row) => row.score)) : npsFromValues(values);
   const personOf = (row: (typeof answers)[number]) => (row.responderType === "ai" ? "Assistente IA" : row.attendant?.name ?? row.seller);
+
+  // Lista: as mais recentes e todas as negativas, com o primeiro contato da equipe depois da nota.
+  const listed = latestWithNegatives(answers, LATEST_LIMIT);
+  const negatives = listed.filter(isNegative);
+  const [teamMessages, openConversations] = negatives.length
+    ? await Promise.all([
+        prisma.chatMessage.findMany({
+          where: {
+            author: "agent", internal: false, deletedAt: null, authorUserId: { not: null },
+            OR: [{ delivery: null }, { delivery: { not: "failed" } }],
+            createdAt: { gt: new Date(Math.min(...negatives.map((row) => row.answeredAt.getTime()))) },
+            conversation: { contactId: { in: [...new Set(negatives.map((row) => row.contactId))] } },
+          },
+          orderBy: { createdAt: "asc" },
+          select: { createdAt: true, authorName: true, conversation: { select: { contactId: true } } },
+        }),
+        // A conversa da pesquisa pode já estar encerrada: se houver uma aberta com o cliente, é nela que se fala.
+        prisma.chatConversation.findMany({ where: { openKey: { in: negatives.map((row) => row.contactId) } }, select: { id: true, contactId: true } }),
+      ])
+    : [[], []];
+  const contacts = teamMessages.map((message) => ({ contactId: message.conversation.contactId, createdAt: message.createdAt, authorName: message.authorName }));
+  const contactOf = new Map(negatives.map((row) => [row.id, firstContactAfter(row, contacts)]));
+  const openOf = new Map(openConversations.map((row) => [row.contactId, row.id]));
   const countOf = (score: number) => answers.filter((row) => row.score === score).length;
 
   return Response.json({
@@ -126,7 +150,7 @@ export async function GET(request: Request) {
     bySegment,
     storeOptions: stores,
     distribution: SCORES.map((score) => ({ score, count: countOf(score) })),
-    latest: answers.slice(0, LATEST_LIMIT).map((row) => ({
+    latest: listed.map((row) => ({
       id: row.id,
       contactId: row.contactId,
       score: row.score,
@@ -143,7 +167,9 @@ export async function GET(request: Request) {
       // Contexto da resposta: recorte, cliente ou lead, conversa e telefone.
       segment: segmentOf(row),
       customerKind: customerKind(row.contact),
-      conversationId: row.conversationId,
+      conversationId: (isNegative(row) ? openOf.get(row.contactId) : null) ?? row.conversationId,
+      contactedAt: contactOf.get(row.id)?.at ?? null,
+      contactedBy: contactOf.get(row.id)?.by ?? null,
       phone: row.contact.phone,
     })),
     stores: segment ? rankAnswers(answers, (row) => row.store) : rankBy(inView, view, (customer) => customer.store),

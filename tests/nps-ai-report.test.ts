@@ -16,6 +16,8 @@ vi.mock("@/lib/prisma", () => ({
       groupBy: async () => [{ surveyType: "ATENDIMENTO", source: "chat", _count: { _all: rows.length } }],
     },
     npsDispatch: { findMany: async () => [] },
+    chatMessage: { findMany: async () => [{ createdAt: new Date(Date.now() + 60_000), authorName: "Ana", conversation: { contactId: "c2" } }] },
+    chatConversation: { findMany: async () => [{ id: "aberta", contactId: "c2" }] },
     user: { findMany: async () => [{ id: "u1", name: "Humano" }] },
   },
 }));
@@ -44,6 +46,8 @@ describe("relatório NPS da IA", () => {
       const report = await (await GET(new Request(`http://localhost/api/nps/whatsapp?attendantId=${filter}`))).json();
       expect(report.summary).toMatchObject({ answered: 1, nps: -100 });
       expect(report.latest[0].attendant.name).toBe("Humano");
+      // Negativa: mostra quem já falou com o cliente e aponta para a conversa aberta.
+      expect(report.latest[0]).toMatchObject({ contactedBy: "Ana", conversationId: "aberta" });
     }
   });
 });

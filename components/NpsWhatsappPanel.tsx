@@ -2,11 +2,12 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { AlertTriangle, ArrowUpRight, Award, Bot, CheckCheck, Clock, Eye, Globe, Headphones, LayoutGrid, MessageCircleHeart, MessageSquareText, PhoneOff, Search, Send, ShoppingBag, Star, Store, UserRound, Users, type LucideIcon } from "lucide-react";
+import { AlertTriangle, Award, Bot, CheckCheck, Clock, Eye, Globe, Headphones, LayoutGrid, MessageCircle, MessageCircleHeart, MessageSquareText, PhoneOff, Search, Send, ShoppingBag, Star, Store, UserRound, Users, type LucideIcon } from "lucide-react";
 import { LoadingSpinner } from "@/components/LoadingSpinner";
 import { NPS_BANDS, NPS_BAND_BADGE, npsBand, type NpsBand, type NpsMetrics } from "@/lib/nps-scale";
 import { type FailureReason, type FunnelCounts, type ScoreView } from "@/lib/nps-funnel";
 import { NpsFailuresDialog } from "@/components/nps/NpsFailuresDialog";
+import { isNegative, needsContact, sortForRecovery } from "@/lib/nps-recovery";
 import { NPS_SEGMENTS, type NpsSegmentId } from "@/lib/nps-segments";
 import { usePhoneDisplay } from "@/hooks/usePhoneDisplay";
 
@@ -18,6 +19,8 @@ type Answer = {
   id: string; score: number; comment: string | null; answeredAt: string; surveyType: string; source: string; orderKey: string | null; store: string | null; seller: string | null;
   contact: { name: string }; attendant: { name: string; isAi: boolean } | null; queue: { name: string } | null;
   segment: NpsSegmentId | null; customerKind: "cliente" | "lead"; conversationId: string | null; phone: string | null;
+  /** Primeira mensagem da equipe depois da nota (só avaliações negativas). */
+  contactedAt: string | null; contactedBy: string | null;
 };
 
 type Report = {
@@ -147,15 +150,47 @@ function AnswerContext({ item, showSegment }: { item: Answer; showSegment: boole
       {(item.store || person) && (
         <span className="inline-flex min-w-0 items-center gap-1 break-words text-slate-500 dark:text-slate-400">{item.attendant?.isAi && <Bot aria-label="Inteligência artificial" className="h-3 w-3 shrink-0" />}{[item.store, person].filter(Boolean).join(" · ")}</span>
       )}
-      {item.conversationId && (
-        <Link href={`/chat?c=${item.conversationId}`} className="inline-flex min-h-8 cursor-pointer items-center gap-0.5 font-semibold text-[#002187] hover:underline sm:min-h-0 dark:text-[#C4D600]">Ver conversa<ArrowUpRight className="h-3 w-3" /></Link>
-      )}
     </div>
   );
 }
 
-const BAND_FILTERS: { id: "" | NpsBand; label: string }[] = [
+/** Abre a conversa do cliente; nas negativas sem contato vira o botão principal da linha. */
+function ConversationButton({ item }: { item: Answer }) {
+  if (!item.conversationId) return <span className="text-[11px] text-slate-400">Sem conversa</span>;
+  const urgent = needsContact(item);
+  return (
+    <Link
+      href={`/chat?c=${item.conversationId}`}
+      aria-label={`Ver conversa com ${item.contact.name}`}
+      className={`inline-flex h-9 shrink-0 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-3 text-xs font-semibold transition-colors ${urgent ? "bg-red-600 text-white shadow-sm hover:bg-red-700" : "border border-slate-200 bg-white text-[#002187] hover:border-[#002187] dark:border-slate-700 dark:bg-transparent dark:text-[#C4D600] dark:hover:border-[#C4D600]"}`}
+    >
+      <MessageCircle className="h-4 w-4" />Ver conversa
+    </Link>
+  );
+}
+
+/** Motivo da nota em destaque nas negativas; sem comentário, orienta a perguntar. */
+function AnswerReason({ item }: { item: Answer }) {
+  if (!isNegative(item)) return item.comment ? <p className="whitespace-pre-line break-words">{item.comment}</p> : <span className="text-slate-400">—</span>;
+  return item.comment
+    ? <p className="whitespace-pre-line break-words border-l-2 border-red-500 pl-2 font-semibold text-slate-900 dark:text-white">{item.comment}</p>
+    : <p className="text-slate-600 dark:text-slate-300">Não disse o motivo.{needsContact(item) ? " Abra a conversa e pergunte." : ""}</p>;
+}
+
+/** Situação da recuperação de uma avaliação negativa. */
+function RecoveryStatus({ item }: { item: Answer }) {
+  if (!isNegative(item)) return null;
+  return item.contactedAt
+    ? <p className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300"><CheckCheck className="h-3 w-3 shrink-0" />Contatado em {when(item.contactedAt)}{item.contactedBy ? ` por ${item.contactedBy}` : ""}</p>
+    : <p className="inline-flex items-center gap-1 text-[10px] font-semibold text-red-700 dark:text-red-300"><AlertTriangle className="h-3 w-3 shrink-0" />Aguardando contato</p>;
+}
+
+type AnswerFilter = "" | "pending" | NpsBand;
+const matchesFilter = (item: Answer, filter: AnswerFilter) => !filter || (filter === "pending" ? needsContact(item) : npsBand(item.score) === filter);
+
+const BAND_FILTERS: { id: AnswerFilter; label: string }[] = [
   { id: "", label: "Todas" },
+  { id: "pending", label: "Negativas sem contato" },
   { id: "promoter", label: "Promotores" },
   { id: "neutral", label: "Neutros" },
   { id: "detractor", label: "Detratores" },
@@ -164,18 +199,18 @@ const BAND_FILTERS: { id: "" | NpsBand; label: string }[] = [
 /** Respostas do recorte com filtro por faixa e busca; tabela no desktop e cartões no celular. */
 function AnswersList({ items, showSegment }: { items: Answer[]; showSegment: boolean }) {
   const phoneDisplay = usePhoneDisplay();
-  const [band, setBand] = useState<"" | NpsBand>("");
+  const [band, setBand] = useState<AnswerFilter>("");
   const [term, setTerm] = useState("");
   const filtered = useMemo(() => {
     const query = term.trim().toLowerCase();
     const digits = query.replace(/\D/g, "");
-    return items.filter((item) => (!band || npsBand(item.score) === band) && (!query
+    return sortForRecovery(items).filter((item) => matchesFilter(item, band) && (!query
       || item.contact.name.toLowerCase().includes(query)
       || (item.comment ?? "").toLowerCase().includes(query)
       || (item.orderKey ?? "").toLowerCase().includes(query)
       || (digits.length >= 3 && (item.phone ?? "").includes(digits))));
   }, [items, band, term]);
-  const counts = useMemo(() => Object.fromEntries(BAND_FILTERS.map((item) => [item.id, item.id ? items.filter((answer) => npsBand(answer.score) === item.id).length : items.length])), [items]);
+  const counts = useMemo(() => Object.fromEntries(BAND_FILTERS.map((item) => [item.id, items.filter((answer) => matchesFilter(answer, item.id)).length])), [items]);
 
   return (
     <article className="min-w-0 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs dark:border-slate-800 dark:bg-[#07194f]">
@@ -184,6 +219,12 @@ function AnswersList({ items, showSegment }: { items: Answer[]; showSegment: boo
           <h3 className="text-xs font-bold text-slate-900 dark:text-white">Últimas avaliações</h3>
           <span className="text-[10px] text-slate-400">{filtered.length} de {items.length}</span>
         </div>
+        {counts.pending > 0 && (
+          <p className="flex items-center gap-1.5 text-xs font-semibold text-red-700 dark:text-red-300">
+            <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+            {counts.pending === 1 ? "1 avaliação negativa espera contato da equipe." : `${counts.pending} avaliações negativas esperam contato da equipe.`}
+          </p>
+        )}
         <label className="relative block">
           <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
           <input type="search" value={term} onChange={(event) => setTerm(event.target.value)} placeholder="Buscar cliente, telefone, pedido ou comentário" aria-label="Buscar avaliações" className="h-9 w-full rounded-lg border border-slate-200 bg-white pl-8 pr-2.5 text-xs text-slate-900 outline-none focus:border-[#002187] dark:border-slate-700 dark:bg-slate-800 dark:text-white dark:focus:border-[#C4D600]" />
@@ -202,7 +243,7 @@ function AnswersList({ items, showSegment }: { items: Answer[]; showSegment: boo
         <>
           <ul className="max-h-[28rem] divide-y divide-slate-100 overflow-y-auto md:hidden dark:divide-slate-800">
             {filtered.map((item) => (
-              <li key={item.id} className="min-w-0 space-y-1.5 px-4 py-3">
+              <li key={item.id} className={`min-w-0 space-y-1.5 px-4 py-3 ${needsContact(item) ? "nps-alert-row shadow-[inset_4px_0_0_#dc2626]" : ""}`}>
                 <div className="flex min-w-0 items-start justify-between gap-2">
                   <div className="min-w-0">
                     <p className="break-words text-sm font-semibold text-slate-900 dark:text-white">{item.contact.name}</p>
@@ -210,24 +251,26 @@ function AnswersList({ items, showSegment }: { items: Answer[]; showSegment: boo
                   </div>
                   <NpsScoreBadge score={item.score} />
                 </div>
-                {item.comment && <p className="whitespace-pre-line break-words text-xs text-slate-600 dark:text-slate-300">{item.comment}</p>}
+                {(item.comment || isNegative(item)) && <div className="text-xs text-slate-600 dark:text-slate-300"><AnswerReason item={item} /></div>}
                 <AnswerContext item={item} showSegment={showSegment} />
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1"><RecoveryStatus item={item} /><ConversationButton item={item} /></div>
               </li>
             ))}
           </ul>
           <div className="hidden max-h-[28rem] overflow-auto md:block">
             <table className="w-full min-w-[760px] text-left text-xs">
               <thead className="sticky top-0 z-10 bg-white text-slate-500 dark:bg-[#07194f] dark:text-slate-400">
-                <tr>{["Data/Hora", "Cliente", "Nota", "Comentário", "Contexto"].map((title) => <th key={title} scope="col" className="px-4 py-2 font-semibold">{title}</th>)}</tr>
+                <tr>{["Data/Hora", "Cliente", "Nota", "Motivo", "Contexto", "Conversa"].map((title) => <th key={title} scope="col" className="px-4 py-2 font-semibold">{title}</th>)}</tr>
               </thead>
               <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
                 {filtered.map((item) => (
-                  <tr key={item.id} className="align-top text-slate-700 dark:text-slate-200">
-                    <td className="whitespace-nowrap px-4 py-2 tabular-nums">{when(item.answeredAt)}</td>
+                  <tr key={item.id} className={`align-top text-slate-700 dark:text-slate-200 ${needsContact(item) ? "nps-alert-row" : ""}`}>
+                    <td className={`whitespace-nowrap px-4 py-2 tabular-nums ${needsContact(item) ? "shadow-[inset_4px_0_0_#dc2626]" : ""}`}>{when(item.answeredAt)}</td>
                     <td className="px-4 py-2"><p className="font-medium">{item.contact.name}</p>{item.phone && <p className="text-[10px] tabular-nums text-slate-400">{phoneDisplay.show(item.phone)}</p>}</td>
                     <td className="px-4 py-2"><NpsScoreBadge score={item.score} /></td>
-                    <td className="max-w-xs whitespace-pre-line break-words px-4 py-2">{item.comment ?? "—"}</td>
+                    <td className="max-w-xs space-y-1 px-4 py-2"><AnswerReason item={item} /><RecoveryStatus item={item} /></td>
                     <td className="max-w-[18rem] px-4 py-2"><AnswerContext item={item} showSegment={showSegment} /></td>
+                    <td className="px-4 py-2"><ConversationButton item={item} /></td>
                   </tr>
                 ))}
               </tbody>

@@ -444,3 +444,28 @@ button, [role="button"], label, a {
 @media (prefers-reduced-motion: reduce) {
   .manual-player-flash { animation-duration: 0.01ms; }
 }
+
+/* /nps: avaliação negativa ainda sem contato da equipe. */
+@keyframes nps-alert-pulse {
+  0%,
+  100% {
+    background-color: rgb(239 68 68 / 0.06);
+  }
+  50% {
+    background-color: rgb(239 68 68 / 0.2);
+  }
+}
+.nps-alert-row {
+  background-color: rgb(239 68 68 / 0.12);
+  animation: nps-alert-pulse 2s ease-in-out infinite;
+}
+/* Parada enquanto a pessoa lê ou usa a linha. */
+.nps-alert-row:hover,
+.nps-alert-row:focus-within {
+  animation-play-state: paused;
+}
+@media (prefers-reduced-motion: reduce) {
+  .nps-alert-row {
+    animation: none;
+  }
+}
