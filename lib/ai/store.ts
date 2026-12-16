@@ -92,6 +92,7 @@ export const AI_FEATURE_LABELS: Record<string, string> = {
   knowledge_index: "Indexação da base de conhecimento",
   knowledge_search: "Busca na base de conhecimento",
   automation_builder: "Criação de automação com IA",
+  "market-price": "Preço na internet (painel da loja)",
 };
 
 type Totals = { calls: number; inputTokens: number; outputTokens: number; costUsd: number };

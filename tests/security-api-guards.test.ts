@@ -107,6 +107,7 @@ const PUBLIC_ROUTES: Record<string, RegExp> = {
   "integrations/ecommerce/events": /INTEGRATION_SHARED_SECRET/,
   "integrations/ecommerce/admin-auth": /INTEGRATION_SHARED_SECRET/,
   "integrations/ecommerce/customer-profile": /INTEGRATION_SHARED_SECRET/,
+  "integrations/ecommerce/market-price": /INTEGRATION_SHARED_SECRET/,
   "db/refresh-materialized-view": /process\.env\.SYNC_API_TOKEN;/,
   "sync/incremental": /status: 410/,
   "webhook/evolution": /status: 410/,
