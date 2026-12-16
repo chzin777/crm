@@ -1,7 +1,7 @@
 import "server-only";
 import { prisma } from "@/lib/prisma";
 import { recordAiUsage } from "@/lib/ai/store";
-import { createMarketService, searchMarket, type MarketResult } from "@/lib/ai/market-price";
+import { createMarketService, searchMarketWide, type MarketResult } from "@/lib/ai/market-price";
 
 const MARKET_MODEL = "gpt-5.4-mini";
 
@@ -13,7 +13,7 @@ const market = createMarketService({
   search: async (product) => {
     const apiKey = process.env.OPENAI_API_KEY?.trim();
     if (!apiKey) return null;
-    return searchMarket(product, {
+    return searchMarketWide(product, {
       apiKey,
       model: MARKET_MODEL,
       onUsage: (usage) => recordAiUsage({ feature: "market-price", model: MARKET_MODEL, inputTokens: usage.input, outputTokens: usage.output, ok: usage.ok, ...(usage.ok ? {} : { error: "Pesquisa de preço na internet falhou" }) }),
@@ -24,5 +24,5 @@ const market = createMarketService({
 /** Ofertas de outras lojas para um produto da loja online; o código do ERP traz a referência exata do modelo. */
 export async function loadMarketPrice(input: { code: string; name: string; brand: string }): Promise<MarketResult | null> {
   const product = await prisma.catalogProduct.findUnique({ where: { code: input.code }, select: { description: true, brand: true } });
-  return market(`market:${input.code}`, { name: input.name, description: product?.description ?? input.name, brand: product?.brand ?? (input.brand || null) });
+  return market(`market-v2:${input.code}`, { name: input.name, description: product?.description ?? input.name, brand: product?.brand ?? (input.brand || null) });
 }

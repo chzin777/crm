@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { createMarketService, MARKET_TTL_MS, marketPrompt, modelCode, parseOffers, searchMarket, type MarketProduct } from "@/lib/ai/market-price";
+import { createMarketService, MARKET_TTL_MS, marketPrompt, modelCode, parseOffers, searchMarket, searchMarketWide, withoutFakes, type MarketProduct } from "@/lib/ai/market-price";
 
 const carmim: MarketProduct = { name: "Óculos de Sol Carmim", description: "OCS CARMIM REF CRM42364 C1", brand: "CARMIM" };
 const sources = ["https://www.lojaa.com.br/x", "https://lojab.com.br/y", "https://oticasbrasil.com.br/z", "https://lojac.com.br/"];
@@ -37,6 +37,10 @@ describe("ofertas aceitas", () => {
     const result = parse(offer({ url: "https://lojab.com.br/1", igual: false, preco: 100 }), offer({ preco: 700 }), offer({ preco: 650 }));
     expect(result?.map((item) => [item.preco, item.igual])).toEqual([[650, true], [100, false]]);
   });
+  it("preço de réplica fica de fora", () => {
+    const prices = [104, 799, 846, 927].map((preco) => offer({ preco }));
+    expect(withoutFakes(prices).map((item) => item.preco)).toEqual([799, 846, 927]);
+  });
   it("resposta ilegível é falha, lista vazia não", () => {
     expect(parseOffers("não achei", sources, carmim)).toBeNull();
     expect(parse()).toEqual([]);
@@ -49,6 +53,16 @@ describe("pesquisa e cache", () => {
     const deps = { apiKey: "k", model: "m" };
     expect(await searchMarket(carmim, { ...deps, fetch: async () => ({ ok: true, status: 200, json: async () => body }) })).toHaveLength(1);
     expect(await searchMarket(carmim, { ...deps, fetch: async () => ({ ok: false, status: 429, json: async () => ({}) }) })).toBeNull();
+  });
+  it("junta as pesquisas; uma que falha não derruba as outras", async () => {
+    const answers = [offer({ preco: 700 }), null, offer({ url: "https://lojab.com.br/crm42364", preco: 650 })];
+    let call = 0;
+    const fetch = async () => {
+      const item = answers[call++];
+      return { ok: !!item, status: item ? 200 : 500, json: async () => ({ output: [{ action: { sources: sources.map((url) => ({ url })) } }, { content: [{ text: JSON.stringify({ ofertas: [item] }) }] }] }) };
+    };
+    const result = await searchMarketWide(carmim, { apiKey: "k", model: "m", fetch });
+    expect(result?.map((item) => item.preco)).toEqual([650, 700]);
   });
   it("uma pesquisa por dia; falha não fica guardada", async () => {
     let row: { details: string | null; updatedAt: Date } | null = null;
