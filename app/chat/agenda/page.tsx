@@ -63,6 +63,7 @@ export default function AgendaPage() {
   const [selectedDay, setSelectedDay] = useState(() => brDay());
   const [period, setPeriod] = useState<Period>("month");
   const [status, setStatus] = useState<AgendaStatus>("pending");
+  // Vazio = toda a equipe (quem só vê a própria agenda recebe só a sua, o servidor garante); "me" = só os meus.
   const [owner, setOwner] = useState("");
   const [search, setSearch] = useState("");
   const [data, setData] = useState<AgendaPayload | null>(null);
@@ -77,7 +78,7 @@ export default function AgendaPage() {
   const grid = useMemo(() => monthGrid(month), [month]);
   const query = useMemo(() => {
     const params = new URLSearchParams({ status });
-    if (owner) params.set("userId", owner);
+    if (owner !== "me") params.set("userId", owner || "all");
     const range =
       view === "calendar" ? { from: grid[0], to: grid[grid.length - 1] }
         : period === "today" ? { from: today, to: today }
@@ -188,7 +189,7 @@ export default function AgendaPage() {
             </div>
             <p className="text-xs text-slate-500 dark:text-slate-400">{phoneDisplay.show(item.phone)}</p>
             <p className="mt-1 whitespace-pre-wrap break-words text-xs text-slate-700 dark:text-slate-200">{item.note || "Sem motivo informado"}</p>
-            {owner && <p className="mt-1 inline-flex items-center gap-1 text-[11px] text-slate-400"><UserRound className="h-3 w-3" />{item.mine ? "Você" : item.userName}</p>}
+            {data?.canSeeTeam && owner !== "me" && <p className="mt-1 inline-flex items-center gap-1 text-[11px] text-slate-400"><UserRound className="h-3 w-3" />{item.mine ? "Você" : item.userName}</p>}
             {item.status === "COMPLETED" && item.completedAt && <p className="mt-1 text-[11px] text-slate-400">Concluído em {formatBr(item.completedAt)}</p>}
           </div>
         </div>
@@ -249,7 +250,7 @@ export default function AgendaPage() {
         </div>
         <FilterSelect icon={CalendarCheck} label="Status" allLabel="Pendentes" value={status === "pending" ? "" : status} options={STATUS_OPTIONS} onChange={(value) => setStatus((value || "pending") as AgendaStatus)} />
         {data?.canSeeTeam && (
-          <FilterSelect icon={UserRound} label="Atendente" allLabel="Minha agenda" value={owner} options={[{ value: "all", label: "Toda a equipe" }, ...data.members.map((member) => ({ value: member.id, label: member.name }))]} onChange={setOwner} />
+          <FilterSelect icon={UserRound} label="Atendente" allLabel="Toda a equipe" value={owner} options={[{ value: "me", label: "Minha agenda" }, ...data.members.map((member) => ({ value: member.id, label: member.name }))]} onChange={setOwner} />
         )}
         <label className="relative min-w-[200px] flex-1">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
