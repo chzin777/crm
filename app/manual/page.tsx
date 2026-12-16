@@ -1146,7 +1146,7 @@ export default function ManualPage() {
                 {[
                   { q: "Não consigo responder um cliente: aparece que só posso enviar modelo.", a: "A janela de 24 horas está fechada. Envie um modelo aprovado; quando o cliente responder, a janela reabre e o texto livre volta a ser permitido." },
                   { q: "Uma tela não aparece no meu menu.", a: "Seu cargo não tem acesso a ela. Peça ao administrador para liberar em Permissões." },
-                  { q: "Consigo ver a conversa, mas não escrever.", a: "Falta a ação “Assumir e responder” no seu cargo, ou a conversa está encerrada (use Reabrir atendimento)." },
+                  { q: "Consigo ver a conversa, mas não escrever.", a: "Falta a ação “Assumir e responder” no seu cargo, ou a conversa está encerrada e seu cargo não pode reabrir. Quem pode reabrir só precisa enviar a mensagem ou o modelo: a conversa reabre sozinha." },
                   { q: "Não consigo transferir para um colega.", a: "Ele pode estar pausado, com limite 0 ou já no limite de conversas. Transfira só para a fila ou ajuste o limite em Filas › Equipe." },
                   { q: "A campanha pulou alguns contatos.", a: "Eles receberam outra campanha nos últimos 7 dias, já tinham recebido esta, ou não têm telefone válido. Para ignorar o descanso, marque “Ignorar intervalo mínimo de envio”." },
                   { q: "Uma venda não entrou na campanha.", a: "Confira se a compra foi dentro da janela de conversão, se não aconteceu antes do envio no mesmo dia e se o cliente não recebeu outra campanha depois (último toque). Pedidos do ERP chegam em lotes; aguarde a próxima atualização." },

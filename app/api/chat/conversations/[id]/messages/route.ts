@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { chatError, conversationNotFound, findScopedConversation, requireChatActor, scopeWhere } from "@/lib/chat/access";
+import { reopenConversation } from "@/lib/chat/actions";
 import { ChatRuleError, sendAgentMessage } from "@/lib/chat/outbound";
 import { serializeMessage } from "@/lib/chat/serialize";
 import { latestMessagesPage } from "@/lib/chat/message-page";
@@ -38,11 +39,23 @@ export async function POST(request: Request, context: Context) {
   // O arquivo precisa ter sido enviado por esta pessoa em /api/chat/media.
   if (input.attachment && !input.attachment.key.startsWith(`chat/upload/${actor.id}/`)) return chatError("Anexo inválido.", 400);
 
+  // Conversa encerrada: responder já reabre (quem pode reabrir não precisa do passo separado).
+  let openConversationId: string | undefined;
+  const reopen = async () => {
+    const other = await prisma.chatConversation.findUnique({ where: { openKey: conversation.contactId }, select: { id: true } });
+    if (other) {
+      openConversationId = other.id;
+      throw new ChatRuleError("Este cliente já tem outra conversa aberta. Responda por ela.", 409, "other_open");
+    }
+    await reopenConversation(actor, conversation);
+    return prisma.chatConversation.findUniqueOrThrow({ where: { id: conversation.id } });
+  };
+
   try {
-    const message = await sendAgentMessage(actor, conversation, { ...input, text: input.text.trim() });
+    const message = await sendAgentMessage(actor, conversation, { ...input, text: input.text.trim(), ...(actor.capabilities["chat.reopen"] ? { reopen } : {}) });
     return NextResponse.json(serializeMessage(message), { status: 201 });
   } catch (error) {
-    if (error instanceof ChatRuleError) return chatError(error.message, error.status, { code: error.code });
+    if (error instanceof ChatRuleError) return chatError(error.message, error.status, { code: error.code, openConversationId });
     console.error("[chat] falha ao gravar mensagem:", error);
     return chatError("Não foi possível enviar a mensagem.", 500);
   }

@@ -34,6 +34,8 @@ type Props = {
   conversation: ConversationItem & Partial<ConversationDetail>;
   agentName: string;
   canWrite: boolean;
+  /** Conversa encerrada: com ele, o campo fica disponível e o envio reabre a conversa. */
+  canReopen: boolean;
   replyTo: ChatMessageItem | null;
   onCancelReply: () => void;
   onSend: (message: ComposerSend) => Promise<boolean>;
@@ -54,7 +56,7 @@ const WAVE_BARS = Array.from({ length: 18 }, (_, index) => index);
 
 const roundButton = "grid h-[42px] w-[42px] shrink-0 cursor-pointer place-items-center rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-50";
 
-export function Composer({ conversation, agentName, canWrite, replyTo, onCancelReply, onSend, onTemplate, onAttach, onError, uploadProgress, error, onScheduled, draft }: Props) {
+export function Composer({ conversation, agentName, canWrite, canReopen, replyTo, onCancelReply, onSend, onTemplate, onAttach, onError, uploadProgress, error, onScheduled, draft }: Props) {
   const [text, setText] = useState("");
   // "digitando..." no WhatsApp do cliente enquanto o atendente escreve: no máximo 1 chamada a cada 15 s.
   const lastTyping = useRef(0);
@@ -264,7 +266,8 @@ export function Composer({ conversation, agentName, canWrite, replyTo, onCancelR
   const footer = "shrink-0 border-t border-slate-200/80 bg-white p-3 dark:border-slate-800 dark:bg-[#07194f]";
 
   if (!canWrite) return <div className={`${footer} text-center text-xs text-slate-500 dark:text-slate-400`}>Seu perfil pode ver esta conversa, mas não responder.</div>;
-  if (conversation.closedAt) return <div className={`${footer} text-center text-xs text-slate-500 dark:text-slate-400`}>Conversa encerrada. Reabra para responder.</div>;
+  const closed = !!conversation.closedAt;
+  if (closed && !canReopen) return <div className={`${footer} text-center text-xs text-slate-500 dark:text-slate-400`}>Conversa encerrada. Seu perfil não pode reabrir conversas.</div>;
 
   const blocked = conversation.blocked && !internal;
   const windowClosed = !conversation.windowOpen && !internal;
@@ -291,6 +294,7 @@ export function Composer({ conversation, agentName, canWrite, replyTo, onCancelR
   return (
     <div className={footer}>
       {error && <p role="alert" className="mb-2 rounded-lg bg-red-50 px-3 py-2 text-xs font-medium text-red-700 dark:bg-red-500/15 dark:text-red-300">{error}</p>}
+      {closed && !internal && !blocked && <p className={`mb-2 text-xs text-slate-500 dark:text-slate-400 ${windowClosed ? "mx-auto w-full max-w-3xl" : ""}`}>Conversa encerrada. Ao enviar, ela reabre e fica com você.</p>}
       {(blocked || windowClosed) && <div className={`mb-2 ${windowClosed ? "mx-auto w-full max-w-3xl" : ""}`}>{modeSwitch}</div>}
       {replyTo && !internal && (
         <div className="mb-2 flex items-start gap-2 rounded-lg border-l-4 border-[#002187] bg-slate-100 px-3 py-2 dark:border-[#C4D600] dark:bg-slate-800">
@@ -457,7 +461,7 @@ export function Composer({ conversation, agentName, canWrite, replyTo, onCancelR
               </button>
             )}
             <div className="ml-auto flex shrink-0 items-center gap-1">
-              {text.trim() && !internal && onScheduled && (
+              {text.trim() && !internal && !closed && onScheduled && (
                 <button type="button" title="Agendar envio" aria-label="Agendar envio" onClick={() => setScheduling(text.trim())} disabled={sending} className={tool}>
                   <CalendarClock className="h-[18px] w-[18px]" />
                 </button>

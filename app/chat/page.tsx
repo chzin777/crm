@@ -355,7 +355,12 @@ function ChatWorkspace() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
       });
-      const data = (await response.json().catch(() => null)) as (ChatMessageItem & { error?: string }) | null;
+      const data = (await response.json().catch(() => null)) as (ChatMessageItem & { error?: string; openConversationId?: string }) | null;
+      // Encerrada, mas o cliente já voltou a falar em outra conversa: leva para ela.
+      if (!response.ok && data?.openConversationId && window.location.search.includes(`c=${target}`)) {
+        toast.error("Mensagem não enviada", data.error);
+        select(data.openConversationId);
+      }
       if (!response.ok) throw new Error(data?.error ?? "Não foi possível enviar a mensagem.");
       return data as ChatMessageItem;
     } finally {
@@ -805,6 +810,7 @@ function ChatWorkspace() {
                 conversation={open}
                 agentName={agentName}
                 canWrite={canWrite}
+                canReopen={capabilities["chat.reopen"] === true}
                 replyTo={replyTo}
                 onCancelReply={() => setReplyTo(null)}
                 onSend={handleSend}

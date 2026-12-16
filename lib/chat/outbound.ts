@@ -34,6 +34,8 @@ export type OutgoingMessage = {
   replyToId?: string;
   attachment?: ChatAttachment;
   template?: OutgoingTemplate;
+  /** Conversa encerrada: reabre e devolve a conversa atualizada. Sem ele (ex.: agendadas), o envio é recusado. */
+  reopen?: () => Promise<ChatConversation>;
 };
 
 const failureText = (error: unknown) => (error instanceof Error ? error.message : "Falha ao enviar.").replace(/^Meta WhatsApp API:\s*/, "").slice(0, 500);
@@ -217,12 +219,14 @@ export async function sendAgentMessage(actor: ChatActor, conversation: ChatConve
     return note;
   }
 
-  if (conversation.closedAt) throw new ChatRuleError("Conversa encerrada. Reabra para responder.", 409, "closed");
+  if (conversation.closedAt && !input.reopen) throw new ChatRuleError("Conversa encerrada. Reabra para responder.", 409, "closed");
   if (await isBlocked(conversation.phone)) throw new ChatRuleError("Este número está bloqueado e não recebe mensagens.", 422, "blocked");
   if (!input.template && !isWindowOpen(conversation.lastInboundAt)) {
     throw new ChatRuleError("Faz mais de 24h desde a última mensagem do cliente. Envie um modelo aprovado.", 422, "window_closed");
   }
 
+  // Só reabre depois das validações: envio recusado não deixa a conversa aberta à toa.
+  if (conversation.closedAt && input.reopen) conversation = await input.reopen();
   await assumeFor(actor, conversation);
 
   const now = new Date();
