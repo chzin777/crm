@@ -15,7 +15,7 @@ type LensRow = { dia: string | null; tipo: string | null };
 const STATUS_BY_TYPE: Record<string, string> = { Venda: "Venda", "Devolucao Cliente": "Devolução", Bonificacao: "Bonificação", ANTIGO: "Histórico" };
 
 /** Datas do cadastro vêm como texto do ERP (AAAA-MM-DD ou DD/MM/AAAA). */
-function parseDay(value: string | null) {
+export function parseDay(value: string | null) {
   if (!value) return null;
   const br = value.match(/^(\d{2})\/(\d{2})\/(\d{4})/);
   const iso = br ? `${br[3]}-${br[2]}-${br[1]}` : value.slice(0, 10);

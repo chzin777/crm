@@ -34,7 +34,7 @@ export function middleware(request: NextRequest) {
   }
 
   // Chamada servidor a servidor do e-commerce: a própria rota valida INTEGRATION_SHARED_SECRET.
-  if (request.method === "POST" && (pathname === "/api/integrations/ecommerce/events" || pathname === "/api/integrations/ecommerce/admin-auth")) {
+  if (request.method === "POST" && (pathname === "/api/integrations/ecommerce/events" || pathname === "/api/integrations/ecommerce/admin-auth" || pathname === "/api/integrations/ecommerce/customer-profile")) {
     return NextResponse.next();
   }
 
