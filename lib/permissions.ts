@@ -90,6 +90,8 @@ export const ECOMMERCE_PERMISSIONS = [
   { key: "loja.pedidos", ecommerce: "orders", label: "Pedidos e conferência", description: "Ver e atualizar pedidos, conferir, etiquetas e trocas" },
   { key: "loja.clientes", ecommerce: "customers", label: "Clientes da loja", description: "Contas, compras e bloqueios dos clientes do site" },
   { key: "loja.catalogo", ecommerce: "catalog", label: "Catálogo e marketing", description: "Produtos, vitrines, cupons, frete grátis, ofertas e kits" },
+  { key: "loja.integracao", ecommerce: "integration", label: "Ver integração VM7", description: "Conexão, pedidos enviados ao VM7, falhas e registros, sem alterar nada" },
+  { key: "loja.integracaoEnviar", ecommerce: "integration_send", label: "Enviar pedidos ao VM7", description: "Enviar ou reenviar ao VM7 um pedido pago da loja online" },
   { key: "loja.configuracoes", ecommerce: "settings", label: "Configurações da loja", description: "Pagamento, entrega, dados da loja e tema" },
   { key: "loja.equipe", ecommerce: "team", label: "Equipe do painel", description: "Usuários e cargos próprios do painel da loja" },
   { key: "loja.atividades", ecommerce: "audit", label: "Atividades do painel", description: "Histórico de ações feitas no painel da loja" },
@@ -165,6 +167,9 @@ const DEFAULTS: Partial<Record<PermissionKey, (raw: Raw) => boolean>> = {
   "indicacoes.resgates": (raw) => on(raw, "indicacoes", "campanhas", "pontuacao"),
   "presenca.configurar": (raw) => on(raw, "configuracoes"),
   "usuarios.vmset": (raw) => on(raw, "usuarios"),
+  // Integração VM7 da loja online: quem já cuidava dos pedidos da loja.
+  "loja.integracao": (raw) => on(raw, "loja.pedidos"),
+  "loja.integracaoEnviar": (raw) => on(raw, "loja.pedidos"),
   // Número completo do cliente: desligado para atendentes; supervisão (ver todas as conversas) segue vendo.
   "contatos.verTelefone": (raw) => on(raw, "chat.viewAll"),
 };
