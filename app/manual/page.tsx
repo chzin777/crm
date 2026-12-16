@@ -654,6 +654,7 @@ export default function ManualPage() {
                 "A mensagem agendada sai pelo sistema com as permissões de quem agendou, como se a pessoa tivesse clicado em Enviar, e precisa estar dentro da janela de 24 horas do cliente.",
                 "O atalho “Amanhã 9h” pula sábado e domingo.",
                 "O lembrete de retorno avisa uma vez quem agendou quando vence e aparece na aba Lembretes.",
+                "Em Atendimento → Agenda de retornos, veja todos os clientes agendados em calendário ou em lista e agende, reagende, conclua ou cancele por lá. Quem vê todas as conversas também consulta a agenda da equipe.",
                 "Tudo usa o horário de Brasília.",
               ]} />
             </Sub>

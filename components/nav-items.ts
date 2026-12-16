@@ -1,5 +1,5 @@
 import {
-  AlertTriangle, Award, Mail, BarChart3, Cake, CalendarClock, Contact, Headphones, ScrollText, Send, Coins, FileText, Gem, Gift, KeyRound, Kanban, Layers, LayoutDashboard, Megaphone,
+  AlertTriangle, Award, Mail, BarChart3, Cake, CalendarClock, CalendarDays, Contact, Headphones, ScrollText, Send, Coins, FileText, Gem, Gift, KeyRound, Kanban, Layers, LayoutDashboard, Megaphone,
   MessageSquare, MessageSquareText, PackageSearch, ListOrdered, Radar, Settings, ShieldCheck, Sparkles, Store, Target, TrendingUp, Trophy, UserCog, Users, Wallet, Workflow, Zap,
   type LucideIcon,
 } from "lucide-react";
@@ -16,6 +16,7 @@ export const MENU_ITEMS: NavItem[] = [
   { title: "Aniversariantes", href: "/aniversariantes", icon: Cake },
   { title: "Segmentos", href: "/segmentos", icon: Layers },
   { title: "Atendimento", href: "/chat", icon: MessageSquare, short: "Atendimento", label: "Conversas" },
+  { title: "Agenda de retornos", href: "/chat/agenda", icon: CalendarDays, short: "Agenda", label: "Agenda" },
   { title: "Catálogo de Produtos", href: "/produtos", icon: PackageSearch, label: "Catálogo" },
   { title: "Filas", href: "/filas", icon: ListOrdered, label: "Filas de atendimento" },
   { title: "Respostas Rápidas", href: "/respostas-rapidas", icon: MessageSquareText },
@@ -51,7 +52,7 @@ export type NavGroup = { id: string; label: string; icon: LucideIcon; hrefs: str
  * administração. Cada item do menu (fora o Painel, que fica solto no topo) pertence a exatamente um grupo.
  */
 export const NAV_GROUPS: NavGroup[] = [
-  { id: "atendimento", label: "Atendimento", icon: Headphones, hrefs: ["/chat", "/filas", "/respostas-rapidas", "/metricas-atendimento", "/atendentes"] },
+  { id: "atendimento", label: "Atendimento", icon: Headphones, hrefs: ["/chat", "/chat/agenda", "/filas", "/respostas-rapidas", "/metricas-atendimento", "/atendentes"] },
   { id: "vendas", label: "Vendas", icon: TrendingUp, hrefs: ["/", "/vendas/ao-vivo", "/produtos", "/vendas/metas", "/vendas/campanhas"] },
   { id: "clientes", label: "Clientes", icon: Contact, hrefs: ["/contatos", "/aniversariantes", "/segmentos", "/clientes-vip", "/indicacoes", "/brasil-points"] },
   { id: "marketing", label: "Marketing", icon: Megaphone, hrefs: ["/campanhas", "/campanhas/email", "/modelos", "/automacoes", "/nps"] },

@@ -1,5 +1,6 @@
 "use client";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
+import Link from "next/link";
 import { AlertTriangle, CalendarClock, Check, Database, Glasses, Megaphone, Plus, ShoppingBag, Sparkles, UserRound, X } from "lucide-react";
 import { LoadingSpinner } from "@/components/LoadingSpinner";
 import { useToast } from "@/components/ToastProvider";
@@ -185,6 +186,7 @@ export function CustomerPanel({ conversationId, canWrite, refreshKey, onNewFollo
               Último: {done[0].status === "COMPLETED" ? "concluído" : "cancelado"} em {dateTime(done[0].completedAt ?? done[0].dueAt)}
             </p>
           )}
+          <Link href="/chat/agenda" className="mt-2 inline-block cursor-pointer text-[11px] font-semibold text-[#002187] hover:underline dark:text-[#C4D600]">Ver agenda completa</Link>
         </Section>
 
         {historyError ? (

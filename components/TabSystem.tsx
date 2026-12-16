@@ -30,6 +30,7 @@ import {
   Coins,
   Radar,
   CalendarClock,
+  CalendarDays,
   Cake,
 } from "lucide-react";
 
@@ -57,6 +58,8 @@ const TABS: TabDef[] = [
   { id: "usuarios", label: "Usuários", href: "/usuarios", icon: UserCog },
   { id: "permissoes", label: "Permissões", href: "/permissoes", icon: KeyRound },
   { id: "logs", label: "Logs do sistema", href: "/logs", icon: ScrollText },
+  // Antes de /chat: a aba é achada pelo primeiro prefixo que casa com a rota.
+  { id: "agenda", label: "Agenda", href: "/chat/agenda", icon: CalendarDays },
   { id: "chat", label: "Atendimento", href: "/chat", icon: MessageSquare },
   { id: "produtos", label: "Produtos", href: "/produtos", icon: PackageSearch },
   { id: "filas", label: "Filas", href: "/filas", icon: ListOrdered },

@@ -44,8 +44,8 @@ function WhenFields({ date, time, onChange, presets }: { date: string; time: str
 /** "2026-11-13" + "09:00" de Brasília → ISO UTC (12:00Z); antes usava o fuso do navegador. */
 const toIso = (date: string, time: string) => brWallTime(date, time)?.toISOString() ?? null;
 
-async function post(url: string, body: unknown) {
-  const response = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).catch(() => null);
+async function post(url: string, body: unknown, method: "POST" | "PATCH" = "POST") {
+  const response = await fetch(url, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).catch(() => null);
   if (response?.ok) return null;
   const data = (await response?.json().catch(() => null)) as { error?: string } | null;
   return data?.error ?? "Não foi possível salvar.";
@@ -64,11 +64,33 @@ const FOLLOW_UP_PRESETS: Preset[] = [
 
 const NOTE_IDEAS = ["Retorno do orçamento de lentes", "Avisar que os óculos estão prontos", "Renovação da receita"];
 
-export function FollowUpDialog({ conversationId, customerName, onClose, onSaved }: { conversationId: string; customerName: string; onClose: () => void; onSaved: () => void }) {
-  const initial = nextBusinessDay(1, 9);
+/** Horário sugerido: o atual do retorno (se ainda não venceu), o dia escolhido na agenda ou o próximo dia útil às 9h. */
+function initialFollowUpTime(dueAt: string | undefined, day: string | undefined) {
+  const now = Date.now();
+  if (dueAt && new Date(dueAt).getTime() > now) return new Date(dueAt);
+  const morning = day ? brWallTime(day, "09:00") : null;
+  if (morning && morning.getTime() > now) return morning;
+  // Hoje depois das 9h: daqui a 1 hora.
+  if (day && day === brDay() && brDay(new Date(now + 60 * 60 * 1000)) === day) return new Date(now + 60 * 60 * 1000);
+  return nextBusinessDay(1, 9);
+}
+
+type FollowUpDialogProps = {
+  conversationId: string;
+  customerName: string;
+  onClose: () => void;
+  onSaved: () => void;
+  /** Dia (AAAA-MM-DD) já escolhido na agenda. */
+  initialDay?: string;
+  /** Com ele, o diálogo reagenda o retorno existente em vez de criar outro. */
+  followUp?: { id: string; dueAt: string; note: string };
+};
+
+export function FollowUpDialog({ conversationId, customerName, onClose, onSaved, initialDay, followUp }: FollowUpDialogProps) {
+  const [initial] = useState(() => initialFollowUpTime(followUp?.dueAt, initialDay));
   const [date, setDate] = useState(dateValue(initial));
   const [time, setTime] = useState(timeValue(initial));
-  const [note, setNote] = useState("");
+  const [note, setNote] = useState(followUp?.note ?? "");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
 
@@ -77,14 +99,16 @@ export function FollowUpDialog({ conversationId, customerName, onClose, onSaved 
     if (!dueAt) return setError("Escolha data e hora.");
     setSaving(true);
     setError("");
-    const failure = await post(`/api/chat/conversations/${conversationId}/follow-ups`, { dueAt, note });
+    const failure = followUp
+      ? await post(`/api/chat/follow-ups/${followUp.id}`, { dueAt, note }, "PATCH")
+      : await post(`/api/chat/conversations/${conversationId}/follow-ups`, { dueAt, note });
     setSaving(false);
     if (failure) setError(failure);
     else onSaved();
   };
 
   return (
-    <EntityDialog titleId="followup-title" title="Agendar retorno" description={`Você recebe um aviso na hora marcada para falar de novo com ${customerName}.`} onClose={onClose} size="sm">
+    <EntityDialog titleId="followup-title" title={followUp ? "Reagendar retorno" : "Agendar retorno"} description={followUp ? `Escolha a nova data para falar com ${customerName}.` : `Você recebe um aviso na hora marcada para falar de novo com ${customerName}.`} onClose={onClose} size="sm">
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-1">
         <ErrorLine text={error} />
         <WhenFields date={date} time={time} onChange={(nextDate, nextTime) => { setDate(nextDate); setTime(nextTime); }} presets={FOLLOW_UP_PRESETS} />
@@ -97,7 +121,7 @@ export function FollowUpDialog({ conversationId, customerName, onClose, onSaved 
         </div>
         <div className="mt-auto flex justify-end gap-2">
           <button type="button" onClick={onClose} className={CANCEL}>Cancelar</button>
-          <button type="button" onClick={() => void save()} disabled={saving} className={PRIMARY}>{saving ? "Salvando..." : "Agendar retorno"}</button>
+          <button type="button" onClick={() => void save()} disabled={saving} className={PRIMARY}>{saving ? "Salvando..." : followUp ? "Salvar" : "Agendar retorno"}</button>
         </div>
       </div>
     </EntityDialog>
