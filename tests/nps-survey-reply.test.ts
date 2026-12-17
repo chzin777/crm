@@ -35,8 +35,9 @@ function matches(row: Row, where: Row = {}): boolean {
 vi.mock("@/lib/prisma", async () => {
   const { Prisma } = await import("@/generated/prisma/client");
   const latest = (rows: Row[]) => [...rows].sort((a, b) => Number(b.seq) - Number(a.seq))[0] ?? null;
-  return {
-    prisma: {
+  const client: Record<string, unknown> = {
+      $queryRaw: async () => [],
+      $transaction: async (run: (tx: unknown) => unknown) => run(client),
       npsFeedback: {
         findFirst: async ({ where }: { where: Row }) => latest(db.feedbacks.filter((row) => matches(row, where))),
         create: async ({ data }: { data: Row }) => {
@@ -69,8 +70,8 @@ vi.mock("@/lib/prisma", async () => {
           db.messages.find((row) => row.conversationId === where.conversationId && ["customer", "agent"].includes(String(row.author)) && (row.createdAt as Date) > where.createdAt.gt) ?? null,
       },
       contact: { findUnique: async () => ({ name: "MARIA DAS GRAÇAS SILVA" }) },
-    },
   };
+  return { prisma: client };
 });
 
 const sent = vi.hoisted(() => [] as string[]);
@@ -103,7 +104,7 @@ vi.mock("@/lib/chat/post-close", async () => {
 });
 
 import { recordSurveyReply, releaseAutomationSurvey, reserveAutomationSurvey, sendSatisfactionSurvey } from "@/lib/chat/nps";
-import { NPS_LIST_BUTTON, NPS_TEMPLATES, npsDeliveryMode } from "@/lib/nps-scale";
+import { NPS_LIST_BUTTON, NPS_TEMPLATES, npsDeliveryMode, parseSpokenNps } from "@/lib/nps-scale";
 import type { ChatConversation } from "@/generated/prisma/client";
 import { DEFAULT_CHAT_SETTINGS } from "@/lib/chat/settings";
 
@@ -283,11 +284,48 @@ describe("pesquisa NPS no WhatsApp (0 a 10)", () => {
   });
 });
 
+describe("nota em áudio", () => {
+  const voice = { attachment: { kind: "audio", key: "chat/a.ogg" }, metaMedia: { id: "m1", kind: "audio" } };
+
+  it("grava a nota falada com o áudio e a transcrição, usa a explicação como comentário e agradece", async () => {
+    const survey = await reserveAutomationSurvey({ contactId: "c1", phone: PHONE, surveyType: "PRODUTO_ADAPTACAO", orderKey: "19-10" });
+    db.feedbacks.find((row) => row.id === survey!.id)!.conversationId = "conv";
+    const text = "Bom dia, Óticas Brasil. Com certeza é 10. Por isso eu não abro mão de vocês, aí é só 10.";
+    expect(await recordSurveyReply({ ...reply(text), voice })).toBe(true);
+    expect(db.feedbacks[0]).toMatchObject({ status: "ANSWERED", score: 10, comment: text });
+    expect(db.messages[0]).toMatchObject({ text: "", transcription: text, transcriptionStatus: "done", attachment: voice.attachment });
+    expect(sent).toEqual([DEFAULT_CHAT_SETTINGS.npsThanksText]);
+  });
+
+  it("áudio sem nota segue para o atendimento", async () => {
+    await reserveAutomationSurvey({ contactId: "c1", phone: PHONE, surveyType: "ATENDIMENTO", orderKey: "19-11" });
+    expect(await recordSurveyReply({ ...reply("Queria saber se meus 2 óculos ficaram prontos"), voice })).toBe(false);
+    expect(db.messages).toHaveLength(0);
+  });
+
+  it("entende a nota falada e recusa o que é ambíguo", () => {
+    const valid: [string, number][] = [["Dez.", 10], ["Boa tarde, dez.", 10], ["Minha nota é nove, gostei muito", 9], ["Eu dou nota 8 de 10", 8], ["De zero a dez, eu dou sete", 7], ["Dou um oito pra vocês", 8], ["Dez, o atendimento foi maravilhoso", 10], ["Minha nota é um", 1], ["Nota zero, a lente machuca", 0]];
+    for (const [text, score] of valid) expect(parseSpokenNps(text), text).toBe(score);
+    for (const text of ["Vou aí às 10 horas", "Comprei dois óculos", "Dou um parabéns pra vocês", "Não dou 10", "Não é 10", "Dou 10 pra vendedora e 5 pra loja", "Nota nove e meio", "Nota 9,5", "Nota 100", "Já faz dez dias que espero", "Tudo bem, obrigada"]) expect(parseSpokenNps(text), text).toBeNull();
+  });
+});
+
 describe("idempotência por pedido e tipo de pesquisa", () => {
   it("a mesma pesquisa nunca é reservada duas vezes para o mesmo pedido; o outro tipo pode", async () => {
     expect(await reserveAutomationSurvey({ contactId: "c1", phone: PHONE, surveyType: "ATENDIMENTO", orderKey: "Centro-500" })).not.toBeNull();
     expect(await reserveAutomationSurvey({ contactId: "c1", phone: PHONE, surveyType: "ATENDIMENTO", orderKey: "Centro-500" })).toBeNull();
     expect(await reserveAutomationSurvey({ contactId: "c1", phone: PHONE, surveyType: "PRODUTO_ADAPTACAO", orderKey: "Centro-500" })).not.toBeNull();
+  });
+
+  it("compra dividida em três pedidos manda uma pesquisa só; passado o intervalo, outra compra volta a receber", async () => {
+    const reserve = (orderKey: string) => reserveAutomationSurvey({ contactId: "c1", phone: PHONE, surveyType: "PRODUTO_ADAPTACAO", orderKey });
+    expect(await reserve("19-1")).not.toBeNull();
+    expect(await reserve("19-2")).toBeNull();
+    expect(await reserve("19-3")).toBeNull();
+    expect(db.feedbacks).toHaveLength(1);
+    expect(db.feedbacks[0].status).toBe("PENDING");
+    db.feedbacks[0].createdAt = new Date(Date.now() - 40 * 86_400_000);
+    expect(await reserve("19-4")).not.toBeNull();
   });
 
   it("envio que falhou libera a reserva para nova tentativa", async () => {

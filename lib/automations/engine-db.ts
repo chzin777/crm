@@ -193,9 +193,9 @@ export function databasePorts(flowId: string): EnginePorts {
       const contact = await prisma.contact.findUnique({ where: { id: state.contactId }, select: { phone: true } });
       const phone = chatPhone(contact?.phone ?? "");
       if (phone.length < 12) throw new Error("Contato sem WhatsApp válido.");
-      // Reserva antes do envio: nunca a mesma pesquisa duas vezes no mesmo pedido (nem entre blue/green).
+      // Reserva antes do envio: nunca a mesma pesquisa duas vezes no mesmo pedido nem ao mesmo cliente em poucos dias (nem entre blue/green).
       const survey = await reserveAutomationSurvey({ contactId: state.contactId, phone, surveyType: input.surveyType, orderKey: input.orderKey, store: input.store, seller: input.seller, flowId: state.flowId });
-      if (!survey) return `Pesquisa de ${NPS_SURVEY_LABELS[input.surveyType].toLowerCase()} já enviada para o pedido ${input.orderKey}: nada enviado`;
+      if (!survey) return `Pesquisa de ${NPS_SURVEY_LABELS[input.surveyType].toLowerCase()} já enviada há pouco para este cliente${input.orderKey ? ` (pedido ${input.orderKey})` : ""}: nada enviado`;
       const label = `Pesquisa NPS (${NPS_SURVEY_LABELS[input.surveyType].toLowerCase()}) enviada${input.orderKey ? ` para o pedido ${input.orderKey}` : ""}`;
       try {
         // Envio híbrido: janela de 24 h aberta = lista interativa ("Avaliar agora"); fechada = modelo oficial aprovado.

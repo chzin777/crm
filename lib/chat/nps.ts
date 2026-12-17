@@ -6,7 +6,7 @@ import { firstDispatch, isWindowOpen, readChatSettings } from "@/lib/chat/conver
 import { resendAutomatic, sendAutomaticMessage } from "@/lib/chat/outbound";
 import { phoneVariants } from "@/lib/chat/phone";
 import { NPS_LEGACY_SCALES, NPS_SCALE_TEXT, NPS_SCORE_EMOJIS, NPS_SCORE_LABELS as SCORE_LABELS, npsCommentPrompt, npsPrompt, npsScoreTitle, type ChatMenuSettings } from "@/lib/chat/settings";
-import { NPS_LIST_FOOTER, NPS_SCALE, buildNpsList, isBareScore, npsListText, parseNps10, parseNpsInSentence, type NpsSurveyType } from "@/lib/nps-scale";
+import { NPS_LIST_FOOTER, NPS_SCALE, buildNpsList, isBareScore, npsListText, parseNps10, parseNpsInSentence, parseSpokenNps, type NpsSurveyType } from "@/lib/nps-scale";
 import { isPostCloseCourtesy } from "@/lib/chat/post-close";
 import type { ChatInteractiveList } from "@/lib/chat/types";
 import { npsAttribution } from "@/lib/chat/nps-attribution";
@@ -190,18 +190,28 @@ export type AutomationSurveyInput = {
 };
 
 /**
- * Reserva a pesquisa antes do envio do modelo: uma de cada tipo por pedido (índice único orderKey + surveyType),
- * inclusive entre os containers blue/green. null = este pedido já recebeu esta pesquisa.
+ * Reserva a pesquisa antes do envio do modelo: uma de cada tipo por pedido (índice único orderKey + surveyType) e
+ * uma de cada tipo por CLIENTE no intervalo entre pesquisas (npsCooldownDays, mínimo 1 dia): a mesma compra costuma
+ * virar vários pedidos no VMSet. A trava por telefone vale entre os containers blue/green. null = não enviar.
  */
 export async function reserveAutomationSurvey(input: AutomationSurveyInput) {
   if (input.orderKey && await prisma.npsFeedback.findFirst({ where: { orderKey: input.orderKey, surveyType: input.surveyType }, select: { id: true } })) return null;
-  await expirePending(input.phone);
+  const { npsCooldownDays } = await readChatSettings();
+  const since = new Date(Date.now() - Math.max(1, npsCooldownDays) * DAY_MS);
+  const phones = phoneVariants(input.phone);
   try {
-    return await prisma.npsFeedback.create({
-      data: {
-        contactId: input.contactId, phone: input.phone, scale: NPS_SCALE, surveyType: input.surveyType, source: "automacao",
-        orderKey: input.orderKey, store: input.store?.slice(0, 120) || null, seller: input.seller?.slice(0, 120) || null, flowId: input.flowId ?? null,
-      },
+    return await prisma.$transaction(async (tx) => {
+      // Dois pedidos do mesmo cliente ao mesmo tempo: o segundo espera e já enxerga a reserva do primeiro.
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtext(${`nps:${input.surveyType}:${input.phone.replace(/\D/g, "").slice(-8)}`}))::text AS locked`;
+      const recent = await tx.npsFeedback.findFirst({ where: { phone: { in: phones }, surveyType: input.surveyType, source: "automacao", createdAt: { gte: since } }, select: { id: true } });
+      if (recent) return null;
+      await tx.npsFeedback.updateMany({ where: { phone: { in: phones }, status: "PENDING" }, data: { status: "EXPIRED" } });
+      return tx.npsFeedback.create({
+        data: {
+          contactId: input.contactId, phone: input.phone, scale: NPS_SCALE, surveyType: input.surveyType, source: "automacao",
+          orderKey: input.orderKey, store: input.store?.slice(0, 120) || null, seller: input.seller?.slice(0, 120) || null, flowId: input.flowId ?? null,
+        },
+      });
     });
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") return null;
@@ -242,11 +252,33 @@ async function thank(feedback: Pick<NpsFeedback, "conversationId" | "phone">, se
   if (thanks) await say(feedback, thanks);
 }
 
+/** Resposta em áudio: o arquivo já guardado; `text` da resposta é a transcrição. */
+export type SurveyVoice = { attachment: Prisma.InputJsonValue; metaMedia: Prisma.InputJsonValue };
+type StoredReply = { externalId: string; text: string; receivedAt: Date; voice?: SurveyVoice };
+
+/** O número tem pesquisa aguardando nota (ou comentário recém-pedido)? Só então o áudio é transcrito antes de abrir atendimento. */
+export async function awaitsSurveyVoice(phone: string, receivedAt: Date) {
+  const found = await prisma.npsFeedback.findFirst({
+    where: {
+      phone: { in: phoneVariants(phone) },
+      OR: [
+        { status: "PENDING", createdAt: { gte: new Date(receivedAt.getTime() - AUTOMATION_SURVEY_HOURS * 3_600_000) } },
+        { status: "ANSWERED", comment: null, answeredAt: { gte: new Date(receivedAt.getTime() - COMMENT_WINDOW_MS) } },
+      ],
+    },
+    select: { id: true },
+  });
+  return !!found;
+}
+
 /** Grava a mensagem do cliente na conversa da pesquisa; false = já gravada (reentrega do webhook). */
-async function storeCustomerMessage(conversationId: string | null, reply: { externalId: string; text: string; receivedAt: Date }) {
+async function storeCustomerMessage(conversationId: string | null, reply: StoredReply) {
   if (!conversationId) return true;
   try {
-    await prisma.chatMessage.create({ data: { conversationId, author: "customer", text: reply.text, externalId: reply.externalId, createdAt: reply.receivedAt } });
+    await prisma.chatMessage.create({ data: {
+      conversationId, author: "customer", externalId: reply.externalId, createdAt: reply.receivedAt,
+      ...(reply.voice ? { text: "", attachment: reply.voice.attachment, metaMedia: reply.voice.metaMedia, transcription: reply.text, transcriptionStatus: "done" } : { text: reply.text }),
+    } });
     return true;
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") return false;
@@ -264,7 +296,7 @@ async function surveyHasTheFloor(conversationId: string, since: Date) {
  * Comentário opcional: o primeiro texto até 10 minutos depois de qualquer nota (inclusive 9 e 10), quando o convite
  * ao comentário está configurado. Não há flag gravada; passado o prazo, a mensagem segue o fluxo normal.
  */
-async function recordComment(reply: { externalId: string; text: string; receivedAt: Date }, phones: string[]) {
+async function recordComment(reply: StoredReply, phones: string[]) {
   const comment = reply.text.trim().slice(0, COMMENT_MAX);
   if (!comment) return false;
   const settings = await readChatSettings();
@@ -287,7 +319,7 @@ async function recordComment(reply: { externalId: string; text: string; received
  * Nota repetida logo depois de respondida (digitou "10" e depois tocou "Nota 10" na lista): fica na conversa da
  * pesquisa e atualiza a nota, sem abrir outro atendimento. Com atendimento aberto, segue para o atendente.
  */
-async function recordRepeatedScore(reply: { externalId: string; text: string; choiceId?: string | null; receivedAt: Date }, phones: string[]) {
+async function recordRepeatedScore(reply: StoredReply & { choiceId?: string | null }, phones: string[]) {
   const tapped = !!reply.choiceId && /^nps_\d{1,2}$/.test(reply.choiceId);
   if (!tapped && !isBareScore(reply.text)) return false;
   const last = await prisma.npsFeedback.findFirst({ where: { phone: { in: phones }, status: "ANSWERED" }, orderBy: { answeredAt: "desc" } });
@@ -306,7 +338,7 @@ async function recordRepeatedScore(reply: { externalId: string; text: string; ch
  * Devolve true quando a mensagem é a nota: ela fica na conversa da pesquisa e não abre atendimento.
  * Qualquer outra resposta encerra a pesquisa e segue o fluxo normal, para nada se perder.
  */
-export async function recordSurveyReply(reply: { externalId: string; phone: string; text: string; choiceId?: string | null; isText: boolean; receivedAt: Date }) {
+export async function recordSurveyReply(reply: { externalId: string; phone: string; text: string; choiceId?: string | null; isText: boolean; receivedAt: Date; voice?: SurveyVoice }) {
   const phones = phoneVariants(reply.phone);
   const pending = await prisma.npsFeedback.findFirst({ where: { phone: { in: phones }, status: "PENDING" }, orderBy: { createdAt: "desc" } });
   if (!pending) {
@@ -321,9 +353,9 @@ export async function recordSurveyReply(reply: { externalId: string; phone: stri
   const legacy = pending.scale !== NPS_SCALE;
   const tapped = !!reply.choiceId && /^nps_\d{1,2}$/.test(reply.choiceId);
   const surveyTurn = !open || tapped || (open.id === pending.conversationId && (await surveyHasTheFloor(open.id, pending.createdAt)));
-  const parsed = fresh && surveyTurn ? (legacy ? parseNpsScore(reply.text, reply.choiceId) : parseNps10(reply.text, reply.choiceId)) : null;
+  const parsed = fresh && surveyTurn ? (reply.voice ? (legacy ? null : parseSpokenNps(reply.text)) : legacy ? parseNpsScore(reply.text, reply.choiceId) : parseNps10(reply.text, reply.choiceId)) : null;
   // Sem atendimento aberto, a nota também vale dentro da frase ("minha nota só pode ser 10").
-  const score = parsed ?? (fresh && !open && !legacy && reply.isText ? parseNpsInSentence(reply.text) : null);
+  const score = parsed ?? (fresh && !open && !legacy && reply.isText && !reply.voice ? parseNpsInSentence(reply.text) : null);
   if (score === null) {
     // "Tchau, bom dia e bom trabalho" / "obrigada 👍" logo depois do encerramento: fica na conversa encerrada,
     // a pesquisa continua aguardando a nota e não abre atendimento, IA nem fila.
@@ -337,10 +369,12 @@ export async function recordSurveyReply(reply: { externalId: string; phone: stri
   }
 
   if (!(await storeCustomerMessage(pending.conversationId, reply))) return true;
-  await prisma.npsFeedback.update({ where: { id: pending.id }, data: { status: "ANSWERED", score, answeredAt: reply.receivedAt } });
+  // Áudio que já explica a nota vale como comentário: agradece sem pedir de novo.
+  const spokenComment = reply.voice && reply.text.trim().split(/\s+/).length > 4 ? reply.text.trim().slice(0, COMMENT_MAX) : null;
+  await prisma.npsFeedback.update({ where: { id: pending.id }, data: { status: "ANSWERED", score, answeredAt: reply.receivedAt, ...(spokenComment ? { comment: spokenComment } : {}) } });
   const settings = await readChatSettings();
   // Qualquer nota recebe o convite ao comentário opcional; o agradecimento sai depois do comentário.
-  const askComment = npsCommentPrompt(settings);
+  const askComment = spokenComment ? null : npsCommentPrompt(settings);
   if (askComment) await say(pending, askComment);
   else await thank(pending, settings);
   return true;

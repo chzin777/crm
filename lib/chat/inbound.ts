@@ -6,11 +6,11 @@ import { ensureBucket, uploadFile } from "@/lib/minio";
 import { attributeCampaignReply } from "@/lib/chat/campaign-origin";
 import { AUTO_REPLY_AUTHOR, detectAutoReply, type AutoReplyVerdict } from "@/lib/chat/auto-reply";
 import { openConversationFor } from "@/lib/chat/conversation";
-import { recordSurveyReply } from "@/lib/chat/nps";
+import { awaitsSurveyVoice, recordSurveyReply } from "@/lib/chat/nps";
 import { absorbPostCloseCourtesy } from "@/lib/chat/post-close";
 import { extensionFor, MAX_MEDIA_BYTES, safeFileName, type AttachmentKind, type ChatAttachment } from "@/lib/chat/media-rules";
 import { formatPhone, phoneVariants } from "@/lib/chat/phone";
-import { transcribeMessageAudio } from "@/lib/chat/transcription";
+import { transcribeMessageAudio, transcribeStoredAudio } from "@/lib/chat/transcription";
 import { classifyNoise } from "@/lib/chat/noise";
 import { absorbNoise, campaignReplyContext, classifyCampaignReply, openEngagement, triageImage } from "@/lib/chat/noise-db";
 
@@ -171,19 +171,33 @@ export async function recordInbound(message: MetaInboundMessage, profileName: st
   const content = readContent(message);
   // "valeu"/"👍" logo depois do encerramento: fica na conversa encerrada, sem abrir outro atendimento.
   if (await absorbPostCloseCourtesy({ externalId: message.id, phone: message.from, text: content.media ? "" : content.text, isText: message.type === "text", receivedAt })) return null;
+  let mediaError: string | undefined;
+  let mediaBuffer: Buffer | null = null;
+  const store = (media: MetaMedia & { kind: AttachmentKind }) => storeMedia(media, (reason) => { mediaError = reason; }, (buffer) => { mediaBuffer = buffer; });
+
+  // Nota da NPS em áudio: só com pesquisa aguardando resposta, guarda e transcreve antes de decidir se abre atendimento.
+  const voiceMedia = content.media?.kind === "audio" && (await awaitsSurveyVoice(message.from, receivedAt)) ? content.media : null;
+  const voiceFile = voiceMedia ? await store(voiceMedia) : null;
+  const spoken = voiceFile && mediaBuffer ? await transcribeStoredAudio(voiceFile, mediaBuffer) : null;
+  const voice = voiceMedia && voiceFile && spoken
+    ? { attachment: voiceFile as unknown as Prisma.InputJsonValue, metaMedia: { id: voiceMedia.id, mime_type: voiceMedia.mime_type, filename: voiceMedia.filename, kind: voiceMedia.kind } as Prisma.InputJsonValue }
+    : undefined;
+
   const answeredSurvey = await recordSurveyReply({
     externalId: message.id,
     phone: message.from,
-    text: content.media ? "" : content.text,
+    text: voice && spoken ? spoken : content.media ? "" : content.text,
+    voice,
     choiceId: message.interactive?.list_reply?.id ?? message.interactive?.button_reply?.id ?? null,
-    isText: message.type === "text",
+    isText: message.type === "text" || !!voice,
     receivedAt,
   });
-  if (answeredSurvey) return null;
+  if (answeredSurvey) {
+    if (voice) notifyChatChange();
+    return null;
+  }
 
-  let mediaError: string | undefined;
-  let mediaBuffer: Buffer | null = null;
-  const attachment = content.media ? await storeMedia(content.media, (reason) => { mediaError = reason; }, (buffer) => { mediaBuffer = buffer; }) : null;
+  const attachment = voiceFile ?? (content.media ? await store(content.media) : null);
 
   // Triagem de ruído (antes de abrir atendimento, fila, IA e timer): figurinha solta, só pontuação/emoji,
   // risada, link aleatório e imagem sem legenda que não é receita/óculos/comprovante. Em atendimento engajado segue normal.
@@ -257,6 +271,7 @@ export async function recordInbound(message: MetaInboundMessage, profileName: st
         externalId: message.id,
         createdAt: receivedAt,
         ...(attachment ? { attachment: attachment as unknown as Prisma.InputJsonValue } : {}),
+        ...(spoken ? { transcription: spoken, transcriptionStatus: "done" } : {}),
         ...(metaMedia ? { metaMedia: metaMedia as Prisma.InputJsonValue } : {}),
         ...(replyTo ? { replyTo: replyTo as Prisma.InputJsonValue } : {}),
         ...(keepRaw(message) ? { metaRaw: rawOf(message) } : {}),

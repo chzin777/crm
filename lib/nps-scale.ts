@@ -77,6 +77,55 @@ export function parseNpsInSentence(text: string): number | null {
   return isNpsScore(score) ? score : null;
 }
 
+const SPOKEN_ANCHORS = new Set(["nota", "dou", "daria", "eh", "merece", "merecem", "avalio", "pontuacao"]);
+const SPOKEN_FILLERS = new Set("e a o os as de eu so pode ser que minha para pra voces vou dar um uma com certeza sempre atendimento loja oculos lente lentes mim".split(" "));
+const SPOKEN_GREETINGS = new Set("oi ola bom boa dia tarde noite tudo bem obrigado obrigada muito tchau pessoal otica oticas brasil".split(" "));
+/** Número seguido disto é quantidade, prazo ou hora, não nota. */
+const SPOKEN_UNITS = new Set("dia dias semana semanas mes meses ano anos hora horas minuto minutos vez vezes oculos par pares armacao armacoes lente lentes grau graus parcela parcelas real reais pessoa pessoas filho filhos da".split(" "));
+const SPOKEN_TIME_BEFORE = new Set(["as", "ate", "dia", "ha", "faz", "tem", "comprei", "quero"]);
+const SPOKEN_TENS = new Set(["vinte", "trinta", "quarenta", "cinquenta", "sessenta", "setenta", "oitenta", "noventa"]);
+
+/**
+ * Nota falada em áudio (texto da transcrição): "com certeza é 10", "minha nota é nove", "boa tarde, dez".
+ * Conservador: dois números diferentes, nota quebrada, negação ou número que é prazo/quantidade não viram nota.
+ */
+export function parseSpokenNps(text: string): number | null {
+  const clean = plain(text.toLowerCase().replace(EMOJI, " ").replace(/(^|[\s,.;!?])é(?=[\s,.;!?]|$)/g, "$1eh"))
+    .replace(/\b(?:de\s+)?(?:0|zero)\s+a\s+(?:10|dez)\b/g, " ")
+    .replace(/\b(\d{1,2}|[a-z]+)\s*(?:\/\s*10|(?:de|em)\s+(?:10|dez))\b/g, (whole, first: string) => (/^\d/.test(first) || first in WORDS ? first : whole));
+  if (/\d[.,]\d|\be mei[oa]\b/.test(clean)) return null;
+  const tokens = clean.replace(/[^a-z0-9\s]/g, " ").split(/\s+/).filter(Boolean);
+  // "um" é quase sempre artigo: só vale como nota no fim de "minha nota é um".
+  if (/^(?:.*\bnota (?:eh )?)?um$/.test(tokens.join(" ")) && !tokens.some((token) => /^\d+$/.test(token))) return 1;
+  const values = new Set<number>();
+  let anchored = false;
+  let onlyScore = true;
+  for (const [index, token] of tokens.entries()) {
+    const value = /^\d{1,2}$/.test(token) ? Number(token) : token !== "um" && token !== "uma" ? WORDS[token] : undefined;
+    if (value === undefined) {
+      if (!SPOKEN_ANCHORS.has(token) && !SPOKEN_FILLERS.has(token) && !SPOKEN_GREETINGS.has(token)) onlyScore = false;
+      continue;
+    }
+    const before = tokens[index - 1] ?? "";
+    if (SPOKEN_UNITS.has(tokens[index + 1] ?? "") || SPOKEN_TIME_BEFORE.has(before) || (before === "e" && SPOKEN_TENS.has(tokens[index - 2] ?? ""))) {
+      onlyScore = false;
+      continue;
+    }
+    if (!isNpsScore(value)) return null;
+    values.add(value);
+    let back = index - 1;
+    while (back >= 0 && SPOKEN_FILLERS.has(tokens[back])) back -= 1;
+    if (back >= 0 && SPOKEN_ANCHORS.has(tokens[back])) {
+      while (back > 0 && (SPOKEN_ANCHORS.has(tokens[back - 1]) || SPOKEN_FILLERS.has(tokens[back - 1]))) back -= 1;
+      if (tokens[back - 1] === "nao") return null;
+      anchored = true;
+    } else if (tokens[back] === "nao") return null;
+  }
+  if (values.size !== 1) return null;
+  const [score] = values;
+  return anchored || onlyScore || parseNps10(text) === score ? score : null;
+}
+
 /** Só a nota, sem mais nada ("10", "Nota 10", título da linha da lista): repetição da nota, não comentário. */
 export const isBareScore = (text: string) => /^\s*(?:nota\s*)?\d{1,2}\s*[!.]*\s*$/i.test(text.replace(EMOJI, ""));
 

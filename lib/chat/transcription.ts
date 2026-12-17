@@ -59,6 +59,18 @@ async function run(messageId: string): Promise<TranscriptionResult> {
   return result;
 }
 
+/** Resposta da NPS em áudio: transcreve antes de a mensagem existir. Falha ou demora (15 s) = null e o áudio segue o fluxo normal. */
+export async function transcribeStoredAudio(attachment: ChatAttachment, data: Uint8Array): Promise<string | null> {
+  if (!aiConfigured() || attachment.size > AI_ATTACHMENT_MAX_BYTES) return null;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), 15_000); });
+  const heard = transcribeAudio({ name: attachment.name, mime: attachment.mime, data }, { feature: "transcription" }).catch((error: unknown) => {
+    console.error("[chat] transcrição da resposta da NPS falhou:", error);
+    return null;
+  });
+  return Promise.race([heard, late]).then((text) => text?.trim() || null).finally(() => clearTimeout(timer));
+}
+
 /**
  * Transcreve o áudio do cliente uma vez só e grava na mensagem (o chat mostra abaixo do player e a IA lê o texto).
  * Nunca lança: falha vira { failed } e a mensagem original fica intacta.
