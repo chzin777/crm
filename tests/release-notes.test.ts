@@ -1,0 +1,15 @@
+import { describe, expect, it } from "vitest";
+import { MODULES } from "@/lib/permissions";
+import { RELEASE, releaseItemsFor } from "@/lib/release-notes";
+
+describe("novidades da versão", () => {
+  it("cada pessoa vê só as novidades das telas que acessa", () => {
+    expect(releaseItemsFor({ chat: true }).map((item) => item.art)).toEqual(["busca", "agenda"]);
+    expect(releaseItemsFor(Object.fromEntries(MODULES.map((module) => [module.key, true])))).toHaveLength(RELEASE.items.length);
+    expect(releaseItemsFor(null)).toEqual([]);
+  });
+
+  it("textos sem travessão", () => {
+    for (const item of RELEASE.items) expect(`${item.title} ${item.text} ${item.action}`).not.toMatch(/[–—]/);
+  });
+});

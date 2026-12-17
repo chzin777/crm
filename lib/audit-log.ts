@@ -12,7 +12,7 @@ export const AUDIT_HEADERS = { id: "x-audit-id", method: "x-audit-method", path:
 
 /** Chamadas automáticas da tela (presença, digitando, lida, prévias e consultas): não são ações de alguém. */
 const IGNORED = [
-  /^\/api\/me\/presence/, /^\/api\/users\/presence\//, /^\/api\/chat\/typing/, /^\/api\/chat\/conversations\/[^/]+\/read$/,
+  /^\/api\/me\/presence/, /^\/api\/me\/novidades/, /^\/api\/users\/presence\//, /^\/api\/chat\/typing/, /^\/api\/chat\/conversations\/[^/]+\/read$/,
   /^\/api\/contacts\/search/, /^\/api\/vmset\/quick-query/, /^\/api\/segments\/audience/, /^\/api\/ai\/check/, /^\/api\/ai\/playground/,
   /^\/api\/ai\/knowledge\/search/, /\/preview$/, /^\/api\/db\/refresh-materialized-view/, /^\/api\/financeiro\/clientes$/, /^\/api\/financeiro\/regua\/pipeline$/, /^\/api\/metas\/comemoracoes$/, /^\/api\/chat\/clock/, /^\/api\/auth\//, /^\/api\/audit-logs/,
 ];
