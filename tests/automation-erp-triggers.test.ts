@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { triggerMatches } from "@/lib/automations/engine";
-import { birthdayMatches, birthdayTarget, brDay, parseBirthDate, saleKey, saleMatches, saleMoment, saleVars, shiftDay, titleMatches, titleVars, type ErpSale, type ErpTitle } from "@/lib/automations/erp-triggers";
+import { birthdayMatches, birthdayTarget, brDay, parseBirthDate, pendingBatch, saleKey, saleMatches, saleMoment, saleVars, shiftDay, titleMatches, titleVars, type ErpSale, type ErpTitle } from "@/lib/automations/erp-triggers";
 import { NODE_DEF, NODE_DEFS, NODE_CATEGORIES, validateGraph, type FlowNode, type NodeType } from "@/lib/automations/nodes";
 
 const sale = (extra: Partial<ErpSale> = {}): ErpSale => ({ sourceKey: "cpf:123", store: "Loja Centro", orderNumber: "5501", orderDate: "2026-11-18", seenAt: new Date("2026-11-18T14:02:00Z"), total: 890.5, items: "Lente Varilux · Armação Ray-Ban", categories: "LENTE ARMACAO", seller: "Ana", priorOrders: 0, ...extra });
@@ -55,5 +55,14 @@ describe("gatilhos do ERP VMSet", () => {
     const target = birthdayTarget("2026-06-22", 3);
     expect(birthdayMatches({ month: 6, day: 25 }, target)).toBe(true);
     expect(birthdayMatches({ month: 2, day: 29 }, birthdayTarget("2027-02-28", 0))).toBe(true);
+  });
+});
+
+describe("limite por rodada", () => {
+  it("conta só o que falta disparar: evento novo não fica preso atrás dos já disparados", () => {
+    const events = Array.from({ length: 400 }, (_, index) => `venda:${index}`);
+    const fired = new Set(events.slice(0, 350));
+    expect(pendingBatch(events, (key) => key, fired, 300)).toEqual(events.slice(350));
+    expect(pendingBatch(events, (key) => key, new Set(), 300)).toHaveLength(300);
   });
 });

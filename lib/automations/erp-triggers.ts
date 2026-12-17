@@ -70,6 +70,13 @@ export function saleMatches(config: Record<string, unknown>, sale: ErpSale): boo
 
 export const saleKey = (sale: Pick<ErpSale, "store" | "orderNumber" | "sourceKey">) => `venda:${sale.store}-${sale.orderNumber}-${sale.sourceKey}`;
 
+/** Chave como fica gravada em AutomationTriggerEvent. */
+export const eventKeyOf = (key: string) => key.slice(0, 300);
+
+/** Próximos eventos da rodada: tira os já disparados antes de aplicar o limite, para os novos nunca ficarem presos. */
+export const pendingBatch = <T>(items: T[], key: (item: T) => string, fired: ReadonlySet<string>, max: number): T[] =>
+  items.filter((item) => !fired.has(eventKeyOf(key(item)))).slice(0, max);
+
 export function saleVars(sale: ErpSale): Record<string, string> {
   return {
     "venda.numero": sale.orderNumber,

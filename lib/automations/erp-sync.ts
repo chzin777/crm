@@ -6,7 +6,7 @@ import { phoneVariants } from "@/lib/chat/phone";
 import { cancelOnConversion, databasePorts, triggerAutomations } from "@/lib/automations/engine-db";
 import { readFlowSettings, type ConversionKind, isErpTrigger, sanitizeGraph, shiftDate, triggerNodes, type ErpTriggerType, type FlowNode } from "@/lib/automations/nodes";
 import {
-  birthdayLikePatterns, birthdayMatches, birthdayTarget, brDate, brDay, brHour, daysBetween, labVars, nodeDuration, openValue, parseBirthDate,
+  birthdayLikePatterns, birthdayMatches, birthdayTarget, brDate, brDay, brHour, daysBetween, eventKeyOf, labVars, nodeDuration, openValue, parseBirthDate, pendingBatch,
   saleKey, saleMatches, saleMoment, saleVars, shiftDay, titleMatches, titleVars, type ErpLabOrder, type ErpSale, type ErpTitle,
 } from "@/lib/automations/erp-triggers";
 
@@ -38,13 +38,13 @@ async function erpNodes(): Promise<ErpNode[]> {
  */
 async function firedKeys(item: ErpNode, keys: string[]): Promise<Set<string>> {
   if (!keys.length) return new Set();
-  const rows = await prisma.automationTriggerEvent.findMany({ where: { flowId: item.flowId, nodeId: item.node.id, eventKey: { in: [...new Set(keys.map((key) => key.slice(0, 300)))] } }, select: { eventKey: true } });
+  const rows = await prisma.automationTriggerEvent.findMany({ where: { flowId: item.flowId, nodeId: item.node.id, eventKey: { in: [...new Set(keys.map(eventKeyOf))] } }, select: { eventKey: true } });
   return new Set(rows.map((row) => row.eventKey));
 }
 
 /** Reserva o evento e inicia o fluxo pelo nó; sem execução iniciada, libera a reserva para a próxima rodada. */
 async function fire(item: ErpNode, eventKey: string, contactId: string, vars: Record<string, string>, startAt?: Date): Promise<number> {
-  const key = eventKey.slice(0, 300);
+  const key = eventKeyOf(eventKey);
   try {
     await prisma.automationTriggerEvent.create({ data: { flowId: item.flowId, nodeId: item.node.id, eventKey: key, contactId } });
   } catch (error) {
@@ -123,12 +123,10 @@ async function runSales(items: ErpNode[], now: Date): Promise<number> {
       const sales = await loadSales("Venda", from, to);
       candidates = sales.map((sale) => ({ sale, at: shiftDate(saleMoment(sale), amount, unit, 1) })).filter(({ at }) => at >= since && at <= now);
     }
-    const byCustomerType = config.customerType === "first" || config.customerType === "repeat";
-    if (byCustomerType) candidates = await withPriorOrders(candidates);
-    candidates = candidates.filter(({ sale }) => saleMatches(config, sale)).slice(0, MAX_PER_NODE);
+    // O limite por rodada conta só o que falta disparar: contando os já disparados, dia cheio travava as vendas novas.
     const fired = await firedKeys(item, candidates.map(({ sale }) => saleKey(sale)));
-    candidates = candidates.filter(({ sale }) => !fired.has(saleKey(sale).slice(0, 300)));
-    if (!byCustomerType) candidates = await withPriorOrders(candidates);
+    candidates = await withPriorOrders(candidates.filter(({ sale }) => !fired.has(eventKeyOf(saleKey(sale)))));
+    candidates = pendingBatch(candidates.filter(({ sale }) => saleMatches(config, sale)), ({ sale }) => saleKey(sale), fired, MAX_PER_NODE);
     if (!candidates.length) continue;
     const contacts = await contactsBySourceKey(candidates.map(({ sale }) => sale.sourceKey));
     const startAt = await startAtFor(item, now);
@@ -226,10 +224,8 @@ async function runFinancial(items: ErpNode[], now: Date): Promise<number> {
         events.push({ key: `os:${order.id}`, person: order, vars: labVars(order) });
       }
     }
-    const batch = events.slice(0, MAX_PER_NODE);
-    const fired = await firedKeys(item, batch.map((event) => event.key));
-    for (const event of batch) {
-      if (fired.has(event.key.slice(0, 300))) continue;
+    const fired = await firedKeys(item, events.map((event) => event.key));
+    for (const event of pendingBatch(events, (event) => event.key, fired, MAX_PER_NODE)) {
       const contactId = await resolveContact(event.person);
       if (contactId) started += await fire(item, event.key, contactId, event.vars, startAt);
     }
@@ -264,8 +260,7 @@ async function runLifecycle(items: ErpNode[], now: Date): Promise<number> {
       const day = shiftDay(today, amount, unit, -1);
       const rows = await prisma.contact.findMany({ where: { marketingOptOut: false, OR: [{ lastPurchaseDate: { startsWith: day } }, { lastPurchaseDate: { startsWith: brDate(day) } }] }, select: { id: true }, take: 2000 });
       const fired = await firedKeys(item, rows.map((row) => `semcompra:${row.id}:${day}`));
-      for (const row of rows.slice(0, MAX_PER_NODE * 3)) {
-        if (fired.has(`semcompra:${row.id}:${day}`)) continue;
+      for (const row of pendingBatch(rows, (row) => `semcompra:${row.id}:${day}`, fired, MAX_PER_NODE * 3)) {
         const vars = { "cliente.ultima_compra": brDate(day), "cliente.dias_sem_comprar": String(daysBetween(day, today)) };
         started += await fire(item, `semcompra:${row.id}:${day}`, row.id, vars, startAt);
       }
