@@ -147,7 +147,7 @@ export function detailsPrompt(product: string, colorCodes: string[] = []) {
 type FetchLike = (url: string, init: { method: string; headers: Record<string, string>; body: string; signal: AbortSignal }) => Promise<{ ok: boolean; status: number; json: () => Promise<unknown> }>;
 
 /** Pesquisa na web pelo modelo da OpenAI (ferramenta web_search da Responses API). null = sem resultado ou falha. */
-export async function webSearchDetails(prompt: string, deps: { apiKey: string; model: string; fetch?: FetchLike; timeoutMs?: number; onUsage?: (usage: { input: number; output: number; ok: boolean }) => unknown }) {
+export async function webSearchDetails(prompt: string, deps: { apiKey: string; model: string; fetch?: FetchLike; timeoutMs?: number; onUsage?: (usage: { input: number; output: number; cached?: number; ok: boolean }) => unknown }) {
   const call = deps.fetch ?? (fetch as unknown as FetchLike);
   try {
     const response = await call("https://api.openai.com/v1/responses", {
@@ -156,8 +156,8 @@ export async function webSearchDetails(prompt: string, deps: { apiKey: string; m
       body: JSON.stringify({ model: deps.model, tools: [{ type: "web_search" }], max_output_tokens: 1400, input: prompt }),
       signal: AbortSignal.timeout(deps.timeoutMs ?? DETAILS_TIMEOUT_MS),
     });
-    const body = (await response.json()) as { output_text?: string; output?: { content?: { text?: string }[] }[]; usage?: { input_tokens?: number; output_tokens?: number } };
-    await deps.onUsage?.({ input: body.usage?.input_tokens ?? 0, output: body.usage?.output_tokens ?? 0, ok: response.ok });
+    const body = (await response.json()) as { output_text?: string; output?: { content?: { text?: string }[] }[]; usage?: { input_tokens?: number; output_tokens?: number; input_tokens_details?: { cached_tokens?: number } } };
+    await deps.onUsage?.({ input: body.usage?.input_tokens ?? 0, output: body.usage?.output_tokens ?? 0, cached: body.usage?.input_tokens_details?.cached_tokens ?? 0, ok: response.ok });
     if (!response.ok) return null;
     const text = body.output_text ?? (body.output ?? []).flatMap((item) => item.content ?? []).map((part) => part.text ?? "").join("");
     return text.trim() || null;

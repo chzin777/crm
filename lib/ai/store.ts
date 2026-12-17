@@ -2,7 +2,7 @@ import "server-only";
 import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import { addDays, brDay, brStartOfDay } from "@/lib/br-time";
-import { AI_SETTINGS_KEY, creditSummary, sanitizeAiSettings, usageCostUsd, type AiSettings } from "@/lib/ai/settings";
+import { AI_SETTINGS_KEY, callCostUsd, creditSummary, sanitizeAiSettings, type AiSettings } from "@/lib/ai/settings";
 import { applyKnowledgeSources } from "@/lib/ai/knowledge-sources";
 
 /** Mesmo nome de AI_AUTHOR (lib/ai/agent), repetido aqui para não importar o agente no painel. */
@@ -57,7 +57,7 @@ export async function readAiStatus(): Promise<AiStatus> {
 }
 
 /** O registro de consumo nunca derruba a resposta da IA. */
-export async function recordAiUsage(entry: { feature: string; model: string; inputTokens: number; outputTokens: number; conversationId?: string | null; userId?: string | null; ok: boolean; error?: string; creditExhausted?: boolean; costUsd?: number }) {
+export async function recordAiUsage(entry: { feature: string; model: string; inputTokens: number; outputTokens: number; cachedTokens?: number; conversationId?: string | null; userId?: string | null; ok: boolean; error?: string; creditExhausted?: boolean; costUsd?: number }) {
   try {
     const settings = await readAiSettings();
     await prisma.aiUsage.create({
@@ -67,7 +67,7 @@ export async function recordAiUsage(entry: { feature: string; model: string; inp
         inputTokens: entry.inputTokens,
         outputTokens: entry.outputTokens,
         // Transcrição de áudio é cobrada por minuto: o custo já vem calculado.
-        costUsd: entry.costUsd ?? usageCostUsd(settings, entry.inputTokens, entry.outputTokens),
+        costUsd: entry.costUsd ?? callCostUsd(settings, entry),
         conversationId: entry.conversationId ?? null,
         userId: entry.userId ?? null,
         ok: entry.ok,
@@ -115,7 +115,7 @@ export async function aiUsageReport() {
     prisma.aiUsage.aggregate({ where: { createdAt: { gte: fromMonth } }, _count: true, _sum: { inputTokens: true, outputTokens: true, costUsd: true } }),
     prisma.aiUsage.aggregate({ where: { createdAt: { gte: fromToday } }, _count: true, _sum: { inputTokens: true, outputTokens: true, costUsd: true } }),
     prisma.aiUsage.aggregate({ _count: true, _sum: { inputTokens: true, outputTokens: true, costUsd: true } }),
-    settings.creditLoadedAt ? prisma.aiUsage.aggregate({ where: { createdAt: { gte: brStartOfDay(settings.creditLoadedAt) } }, _sum: { costUsd: true } }) : null,
+    settings.creditLoadedAt ? prisma.aiUsage.aggregate({ where: { createdAt: { gte: settings.creditLoadedAt.length === 10 ? brStartOfDay(settings.creditLoadedAt) : new Date(settings.creditLoadedAt) } }, _sum: { costUsd: true } }) : null,
     readAiStatus(),
   ]);
   // Atuação no mês: conversas atendidas pela IA e mensagens que ela mandou ao cliente.
@@ -160,6 +160,8 @@ export async function aiUsageReport() {
       loadedAt: settings.creditLoadedAt || null,
       spentUsd: spentSinceCredit,
       remainingUsd: creditRemainingUsd,
+      // A conta zerou, mas a OpenAI segue respondendo: houve recarga não informada, o saldo mostrado não vale.
+      outdated: creditRemainingUsd === 0 && !status.creditExhausted && !!status.lastOkAt,
       remainingBrl: creditRemainingUsd === null ? null : toBrl(creditRemainingUsd),
     },
     status,

@@ -21,7 +21,7 @@ const searchDetails = createProductDetailsService({
     return webSearchDetails(prompt, {
       apiKey,
       model: DETAILS_MODEL,
-      onUsage: (usage) => recordAiUsage({ feature: "product-details", model: DETAILS_MODEL, inputTokens: usage.input, outputTokens: usage.output, ok: usage.ok, ...(usage.ok ? {} : { error: "Pesquisa da ficha do produto falhou" }) }),
+      onUsage: (usage) => recordAiUsage({ feature: "product-details", model: DETAILS_MODEL, inputTokens: usage.input, outputTokens: usage.output, cachedTokens: usage.cached, ok: usage.ok, ...(usage.ok ? {} : { error: "Pesquisa da ficha do produto falhou" }) }),
     });
   },
 });

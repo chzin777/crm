@@ -102,6 +102,17 @@ describe("custo por tokens e saldo de créditos", () => {
     expect(usageCostUsd({ priceInputPerMillionUsd: Number.NaN, priceOutputPerMillionUsd: 2 }, Number.NaN, 1_000_000)).toBe(2);
   });
 
+  it("custo da chamada: entrada em cache a 10% e modelo auxiliar pelo próprio preço", async () => {
+    const { callCostUsd, sanitizeAiSettings } = await import("@/lib/ai/settings");
+    const main = { model: "gpt-5.4", priceInputPerMillionUsd: 2.5, priceOutputPerMillionUsd: 15 };
+    expect(callCostUsd(main, { model: "gpt-5.4", inputTokens: 20_000, outputTokens: 100 })).toBeCloseTo(0.0515, 6);
+    expect(callCostUsd(main, { model: "gpt-5.4", inputTokens: 20_000, cachedTokens: 18_000, outputTokens: 100 })).toBeCloseTo(0.005 + 0.0045 + 0.0015, 6);
+    expect(callCostUsd(main, { model: "gpt-4o-mini", inputTokens: 1_000_000, outputTokens: 0 })).toBeCloseTo(0.15, 6);
+    // Saldo informado com hora exata é aceito; texto solto não.
+    expect(sanitizeAiSettings({ creditLoadedAt: "2026-12-17T18:00:00.000Z" }).creditLoadedAt).toBe("2026-12-17T18:00:00.000Z");
+    expect(sanitizeAiSettings({ creditLoadedAt: "2026-13-40" }).creditLoadedAt).toBe("");
+  });
+
   it("crédito carregado menos o gasto, com alerta abaixo de 20%", async () => {
     const { creditSummary } = await import("@/lib/ai/settings");
     expect(creditSummary({ creditLoadedUsd: 10, spentSinceCreditUsd: 0, monthlyBudgetBrl: 0, monthSpentUsd: 0, usdToBrl: 5 })).toEqual({ mode: "credit", totalBrl: 50, spentBrl: 0, remainingBrl: 50, percentLeft: 100, low: false });

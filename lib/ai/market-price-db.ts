@@ -16,7 +16,7 @@ const serviceWith = (rounds: number) => createMarketService({
     return searchMarketWide(product, {
       apiKey,
       model: MARKET_MODEL,
-      onUsage: (usage) => recordAiUsage({ feature: "market-price", model: MARKET_MODEL, inputTokens: usage.input, outputTokens: usage.output, ok: usage.ok, ...(usage.ok ? {} : { error: "Pesquisa de preço na internet falhou" }) }),
+      onUsage: (usage) => recordAiUsage({ feature: "market-price", model: MARKET_MODEL, inputTokens: usage.input, outputTokens: usage.output, cachedTokens: usage.cached, ok: usage.ok, ...(usage.ok ? {} : { error: "Pesquisa de preço na internet falhou" }) }),
     }, rounds);
   },
 });

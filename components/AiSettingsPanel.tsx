@@ -718,7 +718,7 @@ export function AiSettingsPanel() {
           usageError ? <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-xs text-red-700 sm:col-span-3 dark:bg-red-500/15 dark:text-red-300">{usageError}</p> : [0, 1, 2].map((item) => <Skeleton key={item} className="h-28" />)
         ) : (
           <>
-            <Kpi icon={Wallet} label={usage.balance.mode === "budget" ? "Disponível no orçamento" : "Créditos disponíveis"} value={usage.status.creditExhausted ? "Sem créditos" : usage.balance.mode === "none" ? "Não informado" : brl(usage.balance.remainingBrl)} percent={usage.balance.mode === "none" ? undefined : usage.balance.percentLeft} detail={usage.balance.mode === "none" ? "Informe o crédito em Conexão e modelo" : `${usage.balance.percentLeft.toLocaleString("pt-BR")}% restante${usage.balance.low ? " · recarregue em breve" : ""}`} tone={balanceTone} />
+            <Kpi icon={Wallet} label={usage.balance.mode === "budget" ? "Disponível no orçamento" : "Créditos disponíveis"} value={usage.status.creditExhausted ? "Sem créditos" : usage.credit.outdated ? "Atualizar saldo" : usage.balance.mode === "none" ? "Não informado" : brl(usage.balance.remainingBrl)} percent={usage.balance.mode === "none" || usage.credit.outdated ? undefined : usage.balance.percentLeft} detail={usage.credit.outdated && !usage.status.creditExhausted ? "A IA está funcionando. Informe o saldo atual em Conexão e modelo" : usage.balance.mode === "none" ? "Informe o saldo em Conexão e modelo" :`${usage.balance.percentLeft.toLocaleString("pt-BR")}% restante${usage.balance.low ? " · recarregue em breve" : ""}`} tone={balanceTone} />
             <Kpi icon={Coins} label="Gasto no mês" value={brl(usage.month.costBrl)} percent={usage.monthlyBudgetBrl > 0 ? (usage.month.costBrl / usage.monthlyBudgetBrl) * 100 : undefined} detail={`Hoje ${brl(usage.today.costBrl)} · total ${brl(usage.allTime.costBrl)}`} tone={usage.monthlyBudgetBrl > 0 && usage.month.costBrl >= usage.monthlyBudgetBrl ? "warn" : "default"} />
             <Kpi icon={MessagesSquare} label="Atendimentos da IA no mês" value={int(usage.activity.conversations)} detail={`${int(usage.activity.messages)} mensagens · ${brl(usage.activity.avgCostPerConversationBrl)} por conversa`} />
           </>
@@ -957,8 +957,9 @@ export function AiSettingsPanel() {
                     <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)]">
                       <div className="min-w-0 space-y-2">
                         <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">{usage.balance.mode === "budget" ? "Disponível no orçamento do mês" : "Crédito disponível"}</p>
-                        <p className={`text-2xl font-bold tabular-nums ${usage.balance.low ? "text-[#c2410c] dark:text-[#F7915E]" : "text-[#051647] dark:text-white"}`}>{usage.balance.mode === "none" ? "Não informado" : brl(usage.balance.remainingBrl)}</p>
-                        {usage.balance.mode !== "none" && (
+                        <p className={`text-2xl font-bold tabular-nums ${usage.balance.low ? "text-[#c2410c] dark:text-[#F7915E]" : "text-[#051647] dark:text-white"}`}>{usage.credit.outdated ? "Atualizar saldo" : usage.balance.mode === "none" ? "Não informado" : brl(usage.balance.remainingBrl)}</p>
+                        {usage.credit.outdated && <p className="text-xs text-slate-600 dark:text-slate-300">O saldo informado já foi todo descontado, mas a OpenAI continua respondendo. Veja o saldo em platform.openai.com e informe abaixo.</p>}
+                        {usage.balance.mode !== "none" && !usage.credit.outdated && (
                           <>
                             <div className="h-2 overflow-hidden rounded-full bg-slate-200 dark:bg-white/10" role="progressbar" aria-label="Crédito restante" aria-valuemin={0} aria-valuemax={100} aria-valuenow={usage.balance.percentLeft}>
                               <div className={`h-full rounded-full transition-all ${usage.balance.low ? "bg-[#F7915E]" : "bg-[#002187]"}`} style={{ width: `${Math.min(100, Math.max(0, usage.balance.percentLeft))}%` }} />
@@ -969,7 +970,7 @@ export function AiSettingsPanel() {
                           </>
                         )}
                         <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                    {usage.balance.mode === "credit" && <>Gasto {brl(usage.balance.spentBrl)} de {brl(usage.balance.totalBrl)} carregados{usage.credit.loadedAt ? ` em ${usage.credit.loadedAt.split("-").reverse().join("/")}` : ""}{usage.credit.remainingUsd !== null ? ` · ${usd(usage.credit.remainingUsd)}` : ""}</>}
+                    {usage.balance.mode === "credit" && <>Gasto {brl(usage.balance.spentBrl)} de {brl(usage.balance.totalBrl)} informados{usage.credit.loadedAt ? ` em ${usage.credit.loadedAt.length === 10 ? usage.credit.loadedAt.split("-").reverse().join("/") : when(usage.credit.loadedAt)}` : ""}{usage.credit.remainingUsd !== null ? ` · ${usd(usage.credit.remainingUsd)}` : ""}</>}
                     {usage.balance.mode === "budget" && <>Gasto {brl(usage.balance.spentBrl)} de {brl(usage.balance.totalBrl)} no mês</>}
                     {usage.balance.mode === "none" && <>Informe abaixo o crédito carregado na OpenAI (ou um orçamento mensal) para acompanhar o saldo.</>}
                         </p>
@@ -983,18 +984,15 @@ export function AiSettingsPanel() {
                   </>
                 )}
 
-                <div className="grid gap-3 sm:grid-cols-3">
-                  <label className={labelCls}>Crédito carregado (US$)
-                    <input type="number" min={0} step="0.01" value={settings.creditLoadedUsd} onChange={(event) => set("creditLoadedUsd", Number(event.target.value))} className={input} />
-                  </label>
-                  <label className={labelCls}>Data da recarga
-                    <input type="date" value={settings.creditLoadedAt} onChange={(event) => set("creditLoadedAt", event.target.value)} className={input} />
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <label className={labelCls}>Saldo atual na OpenAI (US$)
+                    <input type="number" min={0} step="0.01" value={settings.creditLoadedUsd} onChange={(event) => setSettings({ ...settings, creditLoadedUsd: Number(event.target.value), creditLoadedAt: new Date().toISOString() })} className={input} />
                   </label>
                   <label className={labelCls}>Orçamento mensal (R$)
                     <input type="number" min={0} step="1" value={settings.monthlyBudgetBrl} onChange={(event) => set("monthlyBudgetBrl", Number(event.target.value))} className={input} />
                   </label>
                 </div>
-                <p className="text-[10px] text-slate-400">Informe o valor carregado na OpenAI e a data: o CRM desconta o que foi gasto desde então.</p>
+                <p className="text-[10px] text-slate-400">Copie o saldo que aparece em platform.openai.com, em Billing, sempre que recarregar. O CRM desconta o que a IA gastar a partir desse momento.</p>
 
                 {usage && (
                   <div className="border-t border-slate-200/70 pt-3 dark:border-slate-800">

@@ -86,7 +86,7 @@ export async function aiJson<T>(messages: ChatMessage[], meta: AiCallMeta): Prom
   type Body = {
     error?: { code?: string; type?: string; param?: string };
     choices?: { message?: { content?: string | null; tool_calls?: ToolCall[] } }[];
-    usage?: { prompt_tokens?: number; completion_tokens?: number };
+    usage?: { prompt_tokens?: number; completion_tokens?: number; prompt_tokens_details?: { cached_tokens?: number } };
   };
   const history: ChatMessage[] = [...messages];
   const tools = meta.tools ?? [];
@@ -159,7 +159,7 @@ export async function aiJson<T>(messages: ChatMessage[], meta: AiCallMeta): Prom
       await recordAiUsage({ ...base, inputTokens: 0, outputTokens: 0, ok: false, error: error.message, creditExhausted: error.creditExhausted });
       throw error;
     }
-    await recordAiUsage({ ...base, inputTokens: body.usage?.prompt_tokens ?? 0, outputTokens: body.usage?.completion_tokens ?? 0, ok: true });
+    await recordAiUsage({ ...base, inputTokens: body.usage?.prompt_tokens ?? 0, outputTokens: body.usage?.completion_tokens ?? 0, cachedTokens: body.usage?.prompt_tokens_details?.cached_tokens ?? 0, ok: true });
     const calls = body.choices?.[0]?.message?.tool_calls ?? [];
     if (!calls.length || !withTools) break;
     // Ferramentas somente leitura: o resultado volta ao modelo como mensagem "tool" e ele escreve a resposta.

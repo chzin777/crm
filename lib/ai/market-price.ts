@@ -95,7 +95,7 @@ export function parseOffers(raw: string, sources: string[], product: MarketProdu
 }
 
 type FetchLike = (url: string, init: { method: string; headers: Record<string, string>; body: string; signal: AbortSignal }) => Promise<{ ok: boolean; status: number; json: () => Promise<unknown> }>;
-type SearchDeps = { apiKey: string; model: string; fetch?: FetchLike; onUsage?: (usage: { input: number; output: number; ok: boolean }) => unknown };
+type SearchDeps = { apiKey: string; model: string; fetch?: FetchLike; onUsage?: (usage: { input: number; output: number; cached?: number; ok: boolean }) => unknown };
 
 /** Pesquisa pela ferramenta web_search da OpenAI. null = falhou (não vai para o cache). */
 export async function searchMarket(product: MarketProduct, deps: SearchDeps): Promise<MarketOffer[] | null> {
@@ -113,8 +113,8 @@ export async function searchMarket(product: MarketProduct, deps: SearchDeps): Pr
       }),
       signal: AbortSignal.timeout(MARKET_TIMEOUT_MS),
     });
-    const body = (await response.json()) as { output?: { content?: { text?: string; annotations?: { url?: string }[] }[]; action?: { url?: string; sources?: { url?: string }[] } }[]; usage?: { input_tokens?: number; output_tokens?: number } };
-    await deps.onUsage?.({ input: body.usage?.input_tokens ?? 0, output: body.usage?.output_tokens ?? 0, ok: response.ok });
+    const body = (await response.json()) as { output?: { content?: { text?: string; annotations?: { url?: string }[] }[]; action?: { url?: string; sources?: { url?: string }[] } }[]; usage?: { input_tokens?: number; output_tokens?: number; input_tokens_details?: { cached_tokens?: number } } };
+    await deps.onUsage?.({ input: body.usage?.input_tokens ?? 0, output: body.usage?.output_tokens ?? 0, cached: body.usage?.input_tokens_details?.cached_tokens ?? 0, ok: response.ok });
     if (!response.ok) return null;
     const output = body.output ?? [];
     const parts = output.flatMap((item) => item.content ?? []);

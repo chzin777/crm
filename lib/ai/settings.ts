@@ -77,7 +77,7 @@ export type AiSettings = {
   priceInputPerMillionUsd: number;
   priceOutputPerMillionUsd: number;
   usdToBrl: number;
-  /** Crédito carregado na OpenAI (US$) e desde quando: o saldo é este valor menos o gasto registrado desde então. */
+  /** Saldo visto na OpenAI (US$) e quando foi informado (AAAA-MM-DD ou data e hora ISO): o saldo é este valor menos o gasto registrado desde então. */
   creditLoadedUsd: number;
   creditLoadedAt: string;
   monthlyBudgetBrl: number;
@@ -220,7 +220,7 @@ export function sanitizeAiSettings(input: unknown): AiSettings {
     priceOutputPerMillionUsd: promoted ? modelPrice(model)?.output ?? d.priceOutputPerMillionUsd : num(raw.priceOutputPerMillionUsd, d.priceOutputPerMillionUsd, 0, 1000),
     usdToBrl: num(raw.usdToBrl, d.usdToBrl, 0.01, 100),
     creditLoadedUsd: num(raw.creditLoadedUsd, d.creditLoadedUsd, 0, 1_000_000),
-    creditLoadedAt: typeof raw.creditLoadedAt === "string" && /^\d{4}-\d{2}-\d{2}$/.test(raw.creditLoadedAt) ? raw.creditLoadedAt : "",
+    creditLoadedAt: typeof raw.creditLoadedAt === "string" && /^\d{4}-\d{2}-\d{2}(T[\d:.]+Z)?$/.test(raw.creditLoadedAt) && !Number.isNaN(Date.parse(raw.creditLoadedAt)) ? raw.creditLoadedAt : "",
     monthlyBudgetBrl: num(raw.monthlyBudgetBrl, d.monthlyBudgetBrl, 0, 10_000_000),
   };
 }
@@ -302,7 +302,7 @@ export function asksForHuman(settings: Pick<AiSettings, "handoffKeywords">, text
  */
 export const MODEL_PRICES: Record<string, { input: number; output: number }> = {
   "gpt-5.4": { input: 2.5, output: 15 },
-  "gpt-5.4-mini": { input: 0.25, output: 2 },
+  "gpt-5.4-mini": { input: 0.75, output: 4.5 },
   "gpt-5-mini": { input: 0.25, output: 2 },
   "gpt-5-nano": { input: 0.05, output: 0.4 },
   "gpt-5": { input: 1.25, output: 10 },
@@ -314,6 +314,20 @@ export const MODEL_PRICES: Record<string, { input: number; output: number }> = {
 };
 
 export const modelPrice = (model: string) => MODEL_PRICES[model.trim().toLowerCase()] ?? null;
+
+/** Parte do preço de entrada cobrada quando a OpenAI reaproveita o começo do pedido (cache): 10% na família GPT-5. */
+const cachedInputRate = (model: string) => (/^gpt-5/i.test(model) ? 0.1 : /^gpt-4\.1/i.test(model) ? 0.25 : /^gpt-4o/i.test(model) ? 0.5 : 1);
+
+/**
+ * Custo em US$ de uma chamada no modelo que respondeu: o principal usa os preços da tela; os auxiliares, a tabela.
+ * As instruções da IA são longas e repetidas, então quase toda a entrada vem do cache, bem mais barata.
+ */
+export function callCostUsd(settings: Pick<AiSettings, "model" | "priceInputPerMillionUsd" | "priceOutputPerMillionUsd">, call: { model: string; inputTokens: number; outputTokens: number; cachedTokens?: number }) {
+  const table = call.model === settings.model ? null : modelPrice(call.model);
+  const prices = table ? { priceInputPerMillionUsd: table.input, priceOutputPerMillionUsd: table.output } : settings;
+  const cached = Math.min(Math.max(0, call.cachedTokens || 0), call.inputTokens);
+  return usageCostUsd(prices, call.inputTokens - cached + cached * cachedInputRate(call.model), call.outputTokens);
+}
 
 const money = (value: number) => (Number.isFinite(value) ? Math.round(value * 100) / 100 : 0);
 
