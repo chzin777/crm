@@ -1,5 +1,6 @@
 "use client";
 
+import { PageHeader } from "@/components/PageHeader";
 import { LoadingSpinner } from "@/components/LoadingSpinner";
 import { authClient } from "@/lib/auth-client";
 import { Bell, Mail, Shield, User as UserIcon } from "lucide-react";
@@ -22,16 +23,11 @@ export default function PerfilPage() {
   }
 
   return (
-    <div className="flex min-h-screen bg-[#f4f5f8] text-slate-800 transition-colors dark:bg-[#030d29] dark:text-slate-100">
+    <div className="flex text-slate-800 transition-colors dark:text-slate-100">
       <div className="flex min-w-0 flex-1 flex-col">
 
-        <main className="mx-auto w-full max-w-3xl space-y-6 p-6 sm:p-8">
-          <div>
-            <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Meu Perfil</h1>
-            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-              Visualize suas informações de acesso e preferências pessoais.
-            </p>
-          </div>
+        <main className="w-full max-w-3xl space-y-6 pb-10">
+          <PageHeader title="Meu Perfil" description="Suas informações de acesso e preferências pessoais." />
 
           {isPending && <LoadingSpinner label="Carregando dados da sessão..." />}
 
@@ -94,7 +90,7 @@ export default function PerfilPage() {
                 </div>
               </div>
 
-              <div className="mt-5 rounded-lg border border-[#C4D600]/40 bg-[#C4D600]/10 p-3 text-[11px] text-slate-600 dark:text-slate-300">
+              <div className="mt-5 rounded-lg border border-[#002187]/20 bg-[#002187]/[0.04] p-3 text-[11px] text-slate-600 dark:text-slate-300">
                 A edição de perfil não está disponível nesta tela. Administradores podem gerenciar os dados da equipe em Usuários.
               </div>
             </section>

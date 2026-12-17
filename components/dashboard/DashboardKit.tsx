@@ -26,7 +26,7 @@ export const cardClass = "relative rounded-2xl border border-slate-200/70 bg-whi
 
 export const chartTheme = (isDark: boolean) => ({
   grid: isDark ? "rgba(255,255,255,0.05)" : "rgba(15,23,42,0.05)",
-  tick: isDark ? "#64748b" : "#94a3b8",
+  tick: isDark ? "#64748b" : "#5b6880",
   cursor: isDark ? "rgba(255,255,255,0.04)" : "rgba(15,23,42,0.035)",
 });
 

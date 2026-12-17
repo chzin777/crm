@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
+import { PageHeader, pagePrimaryButton } from "@/components/PageHeader";
 import { Bell, ChevronUp, ChevronsUpDown, Plus, RefreshCw, Search, UserCog, Trash2, Shield, Wifi } from "lucide-react";
 import { ThemeSwitch } from "@/components/ThemeSwitch";
 import { EntityDialog } from "@/components/EntityDialog";
@@ -240,20 +241,14 @@ export default function UsuariosPage() {
 
   return (
     <div>
-      <main className="flex flex-1 flex-col overflow-hidden">
-        <div className="flex min-w-0 flex-1 flex-col overflow-hidden px-0 pb-4 pt-1 sm:px-8 sm:pt-8">
-          <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
-            <div>
-              <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">Usuários</h1>
-              <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Gerencie os usuários e seus cargos</p>
-            </div>
-            <button
-              type="button"
-              onClick={() => openForm("new")}
-              className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-lg bg-[#051647] px-4 text-sm font-semibold text-white hover:cursor-pointer hover:bg-[#002187] dark:bg-[#C4D600] dark:text-[#051647]"
-            >
-              <Plus className="h-4 w-4" /> Novo Usuário
-            </button>
+      <main className="flex min-w-0 flex-1 flex-col overflow-hidden">
+        <div className="flex min-w-0 flex-1 flex-col overflow-hidden pb-4">
+          <div className="mb-6">
+            <PageHeader title="Usuários" description="Gerencie os usuários e seus cargos.">
+              <button type="button" onClick={() => openForm("new")} className={pagePrimaryButton}>
+                <Plus className="h-4 w-4" /> Novo usuário
+              </button>
+            </PageHeader>
           </div>
           <div className="mb-4 flex flex-wrap items-center gap-3">
             <div className="relative min-w-0 flex-1 basis-60 max-w-md">

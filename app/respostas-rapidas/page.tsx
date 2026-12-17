@@ -1,5 +1,6 @@
 "use client";
 
+import { PageHeader } from "@/components/PageHeader";
 import { useEffect, useState } from "react";
 import { QuickRepliesPanel } from "@/components/chat/QuickRepliesPanel";
 
@@ -22,10 +23,7 @@ export default function RespostasRapidasPage() {
 
   return (
     <div className="min-w-0 space-y-5">
-      <header>
-        <h1 className="text-2xl font-bold tracking-tight text-[#051647] dark:text-white">Respostas Rápidas</h1>
-        <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">Textos padrão do atendimento. Na conversa, digite / e o atalho ou use o botão de respostas rápidas.</p>
-      </header>
+      <PageHeader title="Respostas Rápidas" description="Textos padrão do atendimento. Na conversa, digite / e o atalho ou use o botão de respostas rápidas." />
       <QuickRepliesPanel queues={queues} />
     </div>
   );

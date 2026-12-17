@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Gift } from "lucide-react";
+import { PageHeader } from "@/components/PageHeader";
 import { SegmentedControl } from "@/components/dashboard/DashboardKit";
 import { api } from "@/components/brasil-points/shared";
 import { OverviewTab } from "@/components/referrals/OverviewTab";
@@ -19,6 +19,8 @@ export default function IndicacoesPage() {
   const loadCampaigns = useCallback(() => api<Campaign[]>("/api/indicacoes/campaigns").then(setCampaigns).catch(() => setCampaigns([])), []);
   useEffect(() => {
     void loadCampaigns();
+    // Atalho do Painel ("Prêmios a entregar"): já abre na aba certa.
+    if (new URLSearchParams(window.location.search).get("aba") === "premios") setTab("premios"); // eslint-disable-line react-hooks/set-state-in-effect -- leitura única do endereço
   }, [loadCampaigns]);
 
   const go = useCallback((next: ReferralTab, newCampaign = false) => {
@@ -27,19 +29,12 @@ export default function IndicacoesPage() {
   }, []);
 
   return (
-    <main className="w-full min-w-0 space-y-4 px-3 pb-24 pt-4 md:px-6 md:pt-6">
-      <header className="flex flex-wrap items-end justify-between gap-3">
-        <div className="flex min-w-0 items-center gap-3">
-          <span className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-[#C4D600] text-[#051647]"><Gift className="h-6 w-6" /></span>
-          <div className="min-w-0">
-            <h1 className="text-2xl font-bold tracking-tight text-[#051647] dark:text-white">Indicação Premiada</h1>
-            <p className="mt-0.5 text-sm text-slate-500 dark:text-slate-400">Seu cliente indica um amigo. O amigo compra. Os dois ganham prêmio.</p>
-          </div>
-        </div>
+    <main className="w-full min-w-0 space-y-4 pb-24">
+      <PageHeader title="Indicação Premiada" description="Seu cliente indica um amigo. O amigo compra. Os dois ganham prêmio.">
         <div className="max-w-full shrink-0 overflow-x-auto">
           <SegmentedControl<ReferralTab> label="Seção" value={tab} onChange={(next) => go(next)} options={[{ value: "inicio", label: "Início" }, { value: "campanhas", label: "1. Campanhas" }, { value: "links", label: "2. Enviar links" }, { value: "premios", label: "3. Entregar prêmios" }]} />
         </div>
-      </header>
+      </PageHeader>
       {tab === "inicio" ? <OverviewTab campaigns={campaigns} go={go} />
         : tab === "campanhas" ? <CampaignsTab campaigns={campaigns} reload={loadCampaigns} startNew={startNew} onCreated={() => go("links")} />
         : tab === "links" ? <LinkGeneratorTab campaigns={campaigns} go={go} />

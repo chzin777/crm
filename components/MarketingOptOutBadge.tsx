@@ -64,7 +64,7 @@ export function MarketingOptOutBadge({ contactId, canWrite = true }: { contactId
         </span>
       )}
       {typeof state.engagementScore === "number" && (
-        <span title="Score de engajamento: +5 leu campanha, +15 respondeu, −5 por campanha não lida em 72 h" className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-semibold ${state.engagementScore > 0 ? "bg-[#C4D600]/20 text-[#051647] dark:text-[#C4D600]" : state.engagementScore < 0 ? "bg-slate-200 text-slate-600 dark:bg-slate-700 dark:text-slate-300" : "bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400"}`}>
+        <span title="Score de engajamento: +5 leu campanha, +15 respondeu, −5 por campanha não lida em 72 h" className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-semibold ${state.engagementScore > 0 ? "bg-[#002187]/10 text-[#002187] dark:text-[#C4D600]" : state.engagementScore < 0 ? "bg-slate-200 text-slate-600 dark:bg-slate-700 dark:text-slate-300" : "bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400"}`}>
           <Activity className="h-3 w-3" aria-hidden="true" />
           Engajamento {state.engagementScore > 0 ? `+${state.engagementScore}` : state.engagementScore}
         </span>

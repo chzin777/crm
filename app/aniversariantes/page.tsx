@@ -1,5 +1,6 @@
 "use client";
 
+import { PageHeader, pageSecondaryButton } from "@/components/PageHeader";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { CalendarSearch, Cake, CalendarDays, CalendarRange, CheckCheck, Gift, History, MessageCircle, RefreshCw, Search, Send, Users, X } from "lucide-react";
@@ -173,18 +174,11 @@ export default function BirthdaysPage() {
   const checkbox = "h-4 w-4 shrink-0 cursor-pointer rounded accent-[#002187] disabled:cursor-not-allowed disabled:opacity-30 dark:accent-[#C4D600]";
 
   return (
-    <main className="w-full min-w-0 space-y-4 px-3 pb-28 pt-4 md:px-6 md:pt-6">
-      <header className="flex flex-wrap items-end justify-between gap-3">
-        <div className="min-w-0">
-          <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#F7915E]">Clientes</p>
-          <h1 className="text-2xl font-bold tracking-tight text-[#051647] dark:text-white">Aniversariantes</h1>
-          <p className="mt-0.5 text-sm text-slate-500 dark:text-slate-400">Parabenize pelo WhatsApp com um modelo aprovado. Bloqueados, quem pediu para sair e quem já recebeu nos últimos 30 dias ficam de fora.</p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Link href="/contatos" className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-xl border border-slate-200 px-3 text-sm font-semibold text-slate-700 hover:bg-slate-50 dark:border-white/10 dark:text-slate-200 dark:hover:bg-white/5"><Users className="h-4 w-4" />Contatos</Link>
-          {tab === "aniversariantes" && <button type="button" onClick={() => void load()} disabled={loading} aria-label="Atualizar" className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-xl border border-slate-200 px-3 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-60 dark:border-white/10 dark:text-slate-200 dark:hover:bg-white/5"><RefreshCw className="h-4 w-4" />Atualizar</button>}
-        </div>
-      </header>
+    <main className="w-full min-w-0 space-y-4 pb-28">
+      <PageHeader title="Aniversariantes" description="Parabenize pelo WhatsApp com um modelo aprovado. Bloqueados, quem pediu para sair e quem já recebeu nos últimos 30 dias ficam de fora.">
+        <Link href="/contatos" className={pageSecondaryButton}><Users className="h-4 w-4" />Contatos</Link>
+        {tab === "aniversariantes" && <button type="button" onClick={() => void load()} disabled={loading} aria-label="Atualizar" className={pageSecondaryButton}><RefreshCw className="h-4 w-4" />Atualizar</button>}
+      </PageHeader>
 
       <div role="tablist" aria-label="Seções de aniversariantes" className="no-scrollbar inline-flex max-w-full overflow-x-auto rounded-xl bg-slate-100 p-1 dark:bg-white/[0.06] [&>button]:shrink-0">
         {([
@@ -322,7 +316,7 @@ export default function BirthdaysPage() {
                     <p className="break-words text-sm font-semibold text-slate-900 dark:text-white">{row.nome}</p>
                     <p className="mt-0.5 text-xs tabular-nums text-slate-500 dark:text-slate-400">{row.telefone ? phoneDisplay.show(row.telefone, formatBrazilianPhone) : "Sem telefone"}</p>
                     <p className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400">
-                      <span className="inline-flex items-center gap-1 font-semibold text-[#051647] dark:text-white"><Cake className="h-3 w-3 text-[#F7915E]" />{row.aniversario}{row.idade !== null ? ` · ${row.idade} anos` : ""}</span>
+                      <span className="inline-flex items-center gap-1 font-semibold text-[#051647] dark:text-white"><Cake className="h-3 w-3 text-[#002187]" />{row.aniversario}{row.idade !== null ? ` · ${row.idade} anos` : ""}</span>
                       {row.loja && <span>· {row.loja}</span>}
                     </p>
                     <span className={`mt-1.5 inline-flex rounded-full px-2 py-0.5 text-[10px] font-semibold ${STATUS_STYLE[row.status]}`}>{BIRTHDAY_STATUS_LABEL[row.status]}{row.enviadoEm ? ` em ${new Date(row.enviadoEm).toLocaleDateString("pt-BR")}` : ""}</span>

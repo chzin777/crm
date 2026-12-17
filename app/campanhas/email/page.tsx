@@ -1,5 +1,6 @@
 "use client";
 
+import { PageHeader, pagePrimaryButton } from "@/components/PageHeader";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -99,16 +100,15 @@ export default function EmailMarketingPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
-          <Link href="/campanhas" className="mb-1 inline-flex cursor-pointer items-center gap-1 text-xs font-medium text-slate-500 hover:text-[#002187] dark:text-slate-400"><ArrowLeft className="h-3.5 w-3.5" />Campanhas e disparos</Link>
-          <h1 className="flex items-center gap-2 text-2xl font-bold tracking-tight text-slate-900 dark:text-white"><Mail className="h-6 w-6 text-[#002187] dark:text-[#C4D600]" />E-mail marketing</h1>
-          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Monte e-mails bonitos arrastando blocos ou em HTML, teste na sua caixa e dispare para segmentos dentro da cota do plano.</p>
-        </div>
-        <button type="button" onClick={() => setCreating({})} className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-lg bg-[#051647] px-4 text-sm font-semibold text-white shadow-sm hover:bg-[#002187]">
+      <PageHeader
+        title="E-mail marketing"
+        description="Monte e-mails bonitos arrastando blocos ou em HTML, teste na sua caixa e dispare para segmentos dentro da cota do plano."
+        back={<Link href="/campanhas" className="mb-1 inline-flex cursor-pointer items-center gap-1 text-xs font-medium text-slate-500 hover:text-[#002187]"><ArrowLeft className="h-3.5 w-3.5" />Campanhas e disparos</Link>}
+      >
+        <button type="button" onClick={() => setCreating({})} className={pagePrimaryButton}>
           <Plus className="h-4 w-4" />Nova campanha
         </button>
-      </div>
+      </PageHeader>
 
       {data && !data.sender.address && (
         <p role="alert" className="flex items-start gap-2 rounded-xl border border-[#F7915E]/40 bg-[#F7915E]/10 p-3 text-xs text-[#9a3d12]"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />O remetente (RESEND_FROM) não está configurado no servidor: os envios vão falhar até configurar.</p>

@@ -1,5 +1,6 @@
 "use client";
 
+import { PageHeader, pagePrimaryButton, pageSecondaryButton } from "@/components/PageHeader";
 import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import {
@@ -605,9 +606,9 @@ export default function SegmentosPage() {
         <ul className="flex flex-wrap gap-1.5">
           {selectedCriteria.map((criterion) => (
             <li key={criterion}>
-              <span className="inline-flex max-w-full items-center gap-1 rounded-full bg-[#C4D600]/20 py-1 pl-2.5 pr-1.5 text-[10px] font-semibold text-[#051647] dark:text-[#C4D600]">
+              <span className="inline-flex max-w-full items-center gap-1 rounded-full bg-[#002187]/10 py-1 pl-2.5 pr-1.5 text-[10px] font-semibold text-[#051647] dark:text-[#C4D600]">
                 <span className="truncate">{criterion}</span>
-                <button type="button" onClick={() => toggleDraftCriterion(criterion)} aria-label={`Remover critério ${criterion}`} title="Remover critério" className="grid h-4 w-4 shrink-0 place-items-center rounded-full hover:bg-[#C4D600]/30 cursor-pointer"><X className="h-3 w-3" /></button>
+                <button type="button" onClick={() => toggleDraftCriterion(criterion)} aria-label={`Remover critério ${criterion}`} title="Remover critério" className="grid h-4 w-4 shrink-0 place-items-center rounded-full hover:bg-[#002187]/20 cursor-pointer"><X className="h-3 w-3" /></button>
               </span>
             </li>
           ))}
@@ -759,7 +760,7 @@ export default function SegmentosPage() {
   const metrics = [
     { label: "Segmentos", value: segments.length.toString(), detail: "na biblioteca", icon: Tags, color: "bg-blue-50 text-[#002187] dark:bg-blue-950/50 dark:text-[#C4D600]" },
     { label: "Ativos", value: activeCount.toString(), detail: "status dos segmentos", icon: CheckCircle2, color: "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300" },
-    { label: "Contatos vinculados", value: totalMembers.toLocaleString("pt-BR"), detail: "soma dos públicos (pode haver repetição)", icon: Users, color: "bg-[#C4D600]/20 text-[#051647] dark:bg-[#C4D600]/15 dark:text-[#C4D600]" },
+    { label: "Contatos vinculados", value: totalMembers.toLocaleString("pt-BR"), detail: "soma dos públicos (pode haver repetição)", icon: Users, color: "bg-[#002187]/10 text-[#002187] dark:bg-[#C4D600]/15 dark:text-[#C4D600]" },
     { label: "Campanhas vinculadas", value: connectedCampaigns.toString(), detail: "associação pelo público salvo", icon: Target, color: "bg-[#F7915E]/15 text-[#9a3d12] dark:text-[#F7915E]" },
   ];
 
@@ -944,28 +945,22 @@ export default function SegmentosPage() {
     <div>
       <div>
 
-        <main className="min-w-0 space-y-6 px-0 pb-10 pt-1 sm:px-8 sm:pt-8 laptop:space-y-4 laptop:px-0 laptop:pt-1">
+        <main className="min-w-0 space-y-6 pb-10 laptop:space-y-4">
+          <PageHeader title="Segmentos" description="Organize públicos por comportamento, compra e relacionamento.">
+            <button type="button" onClick={() => void segmentsReload()} disabled={segmentsLoading} aria-label="Atualizar lista" title="Atualizar lista" className={pageSecondaryButton}>
+              <RefreshCw className={`h-4 w-4 ${segmentsLoading ? "animate-spin" : ""}`} />
+              Atualizar
+            </button>
+            <button type="button" onClick={() => { resetCriterionForm(); setCollapsedKinds(criterionKinds); setIsCriteriaManagerOpen(true); }} className={pageSecondaryButton}>
+              <Tags className="h-4 w-4" />
+              Gerenciar critérios
+            </button>
+            <button type="button" onClick={() => setIsCreateOpen(true)} className={pagePrimaryButton}>
+              <Plus className="h-4 w-4" />
+              Criar segmento
+            </button>
+          </PageHeader>
           {(segmentsError || criteriaDataError || contactsError || campaignsError) && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{segmentsError || criteriaDataError || contactsError || campaignsError}</p>}
-          <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
-            <div>
-              <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">Segmentos</h1>
-              <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Organize públicos por comportamento, compra e relacionamento.</p>
-            </div>
-            <div className="flex flex-wrap items-center gap-2 sm:gap-3 [&>button]:whitespace-nowrap">
-              <button type="button" onClick={() => void segmentsReload()} disabled={segmentsLoading} aria-label="Atualizar lista" title="Atualizar lista" className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-700 shadow-sm hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50">
-                <RefreshCw className={`h-4 w-4 ${segmentsLoading ? "animate-spin" : ""}`} />
-                Atualizar
-              </button>
-              <button type="button" onClick={() => { resetCriterionForm(); setCollapsedKinds(criterionKinds); setIsCriteriaManagerOpen(true); }} className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-700 shadow-sm hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700 cursor-pointer">
-                <Tags className="h-4 w-4" />
-                Gerenciar critérios
-              </button>
-              <button type="button" onClick={() => setIsCreateOpen(true)} className="inline-flex items-center gap-2 rounded-lg bg-[#051647] px-3 py-2 text-sm font-medium text-white shadow-sm hover:bg-[#002187] dark:bg-[#C4D600] dark:text-[#051647] dark:hover:bg-[#CFDB6D] cursor-pointer">
-                <Plus className="h-4 w-4" />
-                Criar segmento
-              </button>
-            </div>
-          </div>
 
           <section aria-label="Resumo dos segmentos" className="grid grid-cols-2 gap-3 2xl:grid-cols-4">
             {metrics.map((metric) => {
@@ -1062,7 +1057,7 @@ export default function SegmentosPage() {
                     >
                       <td className="px-5 py-2 xl:py-3.5">
                         <div className="flex min-w-0 items-center gap-3">
-                          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-[#C4D600]/20 text-[#051647] dark:bg-[#C4D600]/15 dark:text-[#C4D600]"><Tags className="h-4 w-4" /></span>
+                          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-[#002187]/10 text-[#002187] dark:bg-[#C4D600]/15 dark:text-[#C4D600]"><Tags className="h-4 w-4" /></span>
                           <span className="min-w-0"><span className="block truncate text-xs font-semibold text-slate-900 group-hover:text-[#002187] dark:text-white dark:group-hover:text-[#C4D600]">{segment.nome}</span><span className="mt-0.5 block truncate text-[11px] text-slate-500 dark:text-slate-400">{segment.descricao}</span></span>
                         </div>
                       </td>
@@ -1150,7 +1145,7 @@ export default function SegmentosPage() {
                               onClick={() => chooseAudienceSource(option.value)}
                               className={`flex w-full min-w-0 items-start gap-3 rounded-xl border p-3 text-left transition-colors cursor-pointer ${active ? "border-[#002187] bg-[#002187]/5 ring-1 ring-[#002187] dark:border-[#C4D600] dark:bg-[#C4D600]/10 dark:ring-[#C4D600]" : "border-slate-200 bg-white hover:border-[#002187]/50 hover:bg-slate-50 dark:border-slate-700 dark:bg-[#07194f] dark:hover:border-[#C4D600]/60 dark:hover:bg-[#051647]"}`}
                             >
-                              <span className={`grid h-9 w-9 shrink-0 place-items-center rounded-lg ${active ? "bg-[#051647] text-white dark:bg-[#C4D600] dark:text-[#051647]" : "bg-[#C4D600]/25 text-[#051647] dark:text-[#C4D600]"}`}><Icon className="h-4 w-4" /></span>
+                              <span className={`grid h-9 w-9 shrink-0 place-items-center rounded-lg ${active ? "bg-[#051647] text-white dark:bg-[#C4D600] dark:text-[#051647]" : "bg-[#002187]/10 text-[#002187] dark:text-[#C4D600]"}`}><Icon className="h-4 w-4" /></span>
                               <span className="min-w-0 flex-1">
                                 <span className="block text-xs font-semibold text-slate-900 dark:text-white">{option.title}</span>
                                 <span className="mt-0.5 block break-words text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">{option.text}</span>
@@ -1279,7 +1274,7 @@ export default function SegmentosPage() {
                                               setFormError("");
                                               setIsCriteriaMenuOpen(false);
                                             }}
-                                            className="flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-left text-xs text-slate-700 transition-colors hover:bg-[#C4D600]/20 hover:text-[#051647] dark:text-slate-200 dark:hover:bg-[#C4D600]/15 dark:hover:text-[#C4D600] cursor-pointer hover:cursor-pointer"
+                                            className="flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-left text-xs text-slate-700 transition-colors hover:bg-[#002187]/10 hover:text-[#051647] dark:text-slate-200 dark:hover:bg-[#C4D600]/15 dark:hover:text-[#C4D600] cursor-pointer hover:cursor-pointer"
                                           >
                                             <span>{criterion.nome}</span>
                                             {isSelected && <Check className="h-4 w-4 shrink-0 text-[#002187] dark:text-[#C4D600]" />}
@@ -1300,9 +1295,9 @@ export default function SegmentosPage() {
                             <ul className="flex flex-wrap gap-1.5">
                               {selectedCriteria.map((criterion) => (
                                 <li key={criterion}>
-                                  <span className="inline-flex max-w-full items-center gap-1 rounded-full bg-[#C4D600]/20 py-1 pl-2.5 pr-1.5 text-[10px] font-semibold text-[#051647] dark:text-[#C4D600]">
+                                  <span className="inline-flex max-w-full items-center gap-1 rounded-full bg-[#002187]/10 py-1 pl-2.5 pr-1.5 text-[10px] font-semibold text-[#051647] dark:text-[#C4D600]">
                                     <span className="truncate">{criterion}</span>
-                                    <button type="button" onClick={() => { setForm({ ...form, criterios: selectedCriteria.filter((item) => item !== criterion).join("\n") }); setFormError(""); }} aria-label={`Remover critério ${criterion}`} title="Remover critério" className="grid h-4 w-4 shrink-0 place-items-center rounded-full hover:bg-[#C4D600]/30 cursor-pointer hover:cursor-pointer"><X className="h-3 w-3" /></button>
+                                    <button type="button" onClick={() => { setForm({ ...form, criterios: selectedCriteria.filter((item) => item !== criterion).join("\n") }); setFormError(""); }} aria-label={`Remover critério ${criterion}`} title="Remover critério" className="grid h-4 w-4 shrink-0 place-items-center rounded-full hover:bg-[#002187]/20 cursor-pointer hover:cursor-pointer"><X className="h-3 w-3" /></button>
                                   </span>
                                 </li>
                               ))}
@@ -1338,7 +1333,7 @@ export default function SegmentosPage() {
                             <ul aria-label="Contatos selecionados" className="flex flex-wrap gap-1.5">
                               {selectedContactRecords.slice(0, 4).map((contact) => (
                                 <li key={contact.id} className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-white px-2 py-1 text-[10px] font-medium text-slate-700 dark:bg-slate-800 dark:text-slate-200">
-                                  <span className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-[#C4D600]/25 text-[8px] font-bold text-[#051647] dark:text-[#C4D600]">{contact.iniciais}</span>
+                                  <span className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-[#002187]/15 text-[8px] font-bold text-[#051647] dark:text-[#C4D600]">{contact.iniciais}</span>
                                   <span className="max-w-40 truncate">{contact.nome}</span>
                                 </li>
                               ))}
@@ -1489,7 +1484,7 @@ export default function SegmentosPage() {
                                             setFormError("");
                                             setIsCriteriaMenuOpen(false);
                                           }}
-                                          className="flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-left text-xs text-slate-700 transition-colors hover:bg-[#C4D600]/20 hover:text-[#051647] dark:text-slate-200 dark:hover:bg-[#C4D600]/15 dark:hover:text-[#C4D600] cursor-pointer hover:cursor-pointer"
+                                          className="flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-left text-xs text-slate-700 transition-colors hover:bg-[#002187]/10 hover:text-[#051647] dark:text-slate-200 dark:hover:bg-[#C4D600]/15 dark:hover:text-[#C4D600] cursor-pointer hover:cursor-pointer"
                                         >
                                           <span>{criterion.nome}</span>
                                           {isSelected && <Check className="h-4 w-4 shrink-0 text-[#002187] dark:text-[#C4D600]" />}
@@ -1510,14 +1505,14 @@ export default function SegmentosPage() {
                           <ul className="flex flex-wrap gap-1.5">
                             {selectedCriteria.map((criterion) => (
                               <li key={criterion}>
-                                <span className="inline-flex max-w-full items-center gap-1 rounded-full bg-[#C4D600]/20 py-1 pl-2.5 pr-1.5 text-[10px] font-semibold text-[#051647] dark:text-[#C4D600]">
+                                <span className="inline-flex max-w-full items-center gap-1 rounded-full bg-[#002187]/10 py-1 pl-2.5 pr-1.5 text-[10px] font-semibold text-[#051647] dark:text-[#C4D600]">
                                   <span className="truncate">{criterion}</span>
                                   <button
                                     type="button"
                                     onClick={() => { setForm((current) => ({ ...current, criterios: selectedCriteria.filter((item) => item !== criterion).join("\n") })); setFormError(""); }}
                                     aria-label={`Remover critério ${criterion}`}
                                     title="Remover critério"
-                                    className="grid h-4 w-4 shrink-0 place-items-center rounded-full hover:bg-[#C4D600]/30 cursor-pointer hover:cursor-pointer"
+                                    className="grid h-4 w-4 shrink-0 place-items-center rounded-full hover:bg-[#002187]/20 cursor-pointer hover:cursor-pointer"
                                   >
                                     <X className="h-3 w-3" />
                                   </button>
@@ -1550,7 +1545,7 @@ export default function SegmentosPage() {
                           <ul aria-label="Contatos selecionados" className="flex flex-wrap gap-1.5">
                             {selectedContactRecords.slice(0, 4).map((contact) => (
                               <li key={contact.id} className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-white px-2 py-1 text-[10px] font-medium text-slate-700 dark:bg-slate-800 dark:text-slate-200">
-                                <span className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-[#C4D600]/25 text-[8px] font-bold text-[#051647] dark:text-[#C4D600]">{contact.iniciais}</span>
+                                <span className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-[#002187]/15 text-[8px] font-bold text-[#051647] dark:text-[#C4D600]">{contact.iniciais}</span>
                                 <span className="max-w-40 truncate">{contact.nome}</span>
                               </li>
                             ))}
@@ -1597,7 +1592,7 @@ export default function SegmentosPage() {
                       <ul className="mt-2 space-y-1">{selectedSegment.criterios.map((criterion) => <li key={criterion} className="flex items-start gap-2 text-xs text-slate-700 dark:text-slate-200"><CheckCircle2 className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-300" />{criterion}</li>)}</ul>
                     </section>
                   )}
-                  <section className="mt-5"><h3 className="text-[10px] font-bold uppercase text-slate-400">Contatos selecionados</h3><ul className="mt-2 space-y-2">{contacts.filter((contact) => selectedSegment.contatosSelecionados.includes(contact.id)).map((contact) => <li key={contact.id} className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-200"><span className="grid h-7 w-7 place-items-center rounded-full bg-[#C4D600]/20 text-[9px] font-bold text-[#051647] dark:text-[#C4D600]">{contact.iniciais}</span><span>{contact.nome}</span></li>)}</ul></section>
+                  <section className="mt-5"><h3 className="text-[10px] font-bold uppercase text-slate-400">Contatos selecionados</h3><ul className="mt-2 space-y-2">{contacts.filter((contact) => selectedSegment.contatosSelecionados.includes(contact.id)).map((contact) => <li key={contact.id} className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-200"><span className="grid h-7 w-7 place-items-center rounded-full bg-[#002187]/10 text-[9px] font-bold text-[#051647] dark:text-[#C4D600]">{contact.iniciais}</span><span>{contact.nome}</span></li>)}</ul></section>
                   </>
                 )}
                 <div className="mt-5 flex items-center justify-between border-t border-slate-100 pt-4 text-xs dark:border-slate-800"><span className="text-slate-500 dark:text-slate-400">Campanhas vinculadas</span><span className="font-semibold text-slate-900 dark:text-white">{segmentCampaignCount(selectedSegment)}</span></div>
@@ -1724,7 +1719,7 @@ export default function SegmentosPage() {
                       : [...new Set([...current, ...visibleContactIds])]);
                     setFormError("");
                   }}
-                  className="h-8 rounded-lg border border-slate-200 px-3 text-xs font-semibold text-[#051647] transition-colors hover:bg-[#C4D600]/20 disabled:opacity-50 dark:border-slate-700 dark:text-[#C4D600] dark:hover:bg-[#C4D600]/15 cursor-pointer hover:cursor-pointer"
+                  className="h-8 rounded-lg border border-slate-200 px-3 text-xs font-semibold text-[#051647] transition-colors hover:bg-[#002187]/10 disabled:opacity-50 dark:border-slate-700 dark:text-[#C4D600] dark:hover:bg-[#C4D600]/15 cursor-pointer hover:cursor-pointer"
                 >
                   {allVisibleContactsSelected ? "Desmarcar exibidos" : "Selecionar todos"}
                 </button>
@@ -1752,7 +1747,7 @@ export default function SegmentosPage() {
                         }}
                         className="h-4 w-4 shrink-0 accent-[#002187] dark:accent-[#C4D600]"
                       />
-                      <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-[#C4D600]/20 text-[10px] font-bold text-[#051647] dark:bg-[#C4D600]/15 dark:text-[#C4D600]">
+                      <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-[#002187]/10 text-[10px] font-bold text-[#051647] dark:bg-[#C4D600]/15 dark:text-[#C4D600]">
                         {contact.iniciais}
                       </span>
                       <span className="min-w-0 flex-1">

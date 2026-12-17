@@ -1,5 +1,6 @@
 "use client";
 
+import { PageHeader, pagePrimaryButton } from "@/components/PageHeader";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { CalendarRange, Crown, Gift, Headset, Link2, Medal, Pause, Pencil, Play, Plus, RefreshCw, Store, Trophy, Users } from "lucide-react";
 import { useToast } from "@/components/ToastProvider";
@@ -118,20 +119,13 @@ export default function SalesCampaignsPage() {
   const fmt = (value: number) => (metricIsQty ? units(value) : brl(value));
 
   return (
-    <main className="w-full min-w-0 space-y-4 px-3 pb-24 pt-4 md:px-6 md:pt-6">
-      <header className="flex flex-wrap items-end justify-between gap-3">
-        <div className="min-w-0">
-          <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#F7915E]">Vendas</p>
-          <h1 className="text-2xl font-bold tracking-tight text-[#051647] dark:text-white">Campanhas e premiações</h1>
-          <p className="mt-0.5 text-sm text-slate-500 dark:text-slate-400">Metas por valor ou quantidade para vendedores, atendentes ou ambos, com prêmio para quem bater. Vendedores pelas vendas do VMSET; atendentes pelas vendas validadas do atendimento no WhatsApp.</p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <SegmentedControl<Tab> label="Seção" value={tab} onChange={setTab} options={[{ value: "painel", label: "Campanhas" }, { value: "vinculos", label: "Vendedores x usuários" }]} />
-          <button type="button" onClick={() => setForm({})} className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-xl bg-[#051647] px-3.5 text-sm font-semibold text-white hover:bg-[#002187] dark:bg-[#C4D600] dark:text-[#051647]">
-            <Plus className="h-4 w-4" />Nova campanha
-          </button>
-        </div>
-      </header>
+    <main className="w-full min-w-0 space-y-4 pb-24">
+      <PageHeader title="Campanhas e premiações" description="Metas com prêmio para vendedores e atendentes. Vendedores contam pelas vendas do VMSET; atendentes, pelas vendas validadas do WhatsApp.">
+        <SegmentedControl<Tab> label="Seção" value={tab} onChange={setTab} options={[{ value: "painel", label: "Campanhas" }, { value: "vinculos", label: "Vendedores x usuários" }]} />
+        <button type="button" onClick={() => setForm({})} className={pagePrimaryButton}>
+          <Plus className="h-4 w-4" />Nova campanha
+        </button>
+      </PageHeader>
 
       {error && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-500/20 dark:bg-red-500/10 dark:text-red-300">{error}</p>}
 
@@ -201,7 +195,7 @@ export default function SalesCampaignsPage() {
                   <div className="grid gap-3 sm:grid-cols-2 2xl:grid-cols-3">
                     {current.standings.groups.map((group) => (
                       <div key={group.name} className={`${cardClass} p-4`}>
-                        <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400"><Crown className="h-4 w-4 text-[#F7915E]" />Líder · {group.name}{group.stores.length ? ` (lojas ${group.stores.join(", ")})` : ""}</p>
+                        <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400"><Crown className="h-4 w-4 text-[#002187]" />Líder · {group.name}{group.stores.length ? ` (lojas ${group.stores.join(", ")})` : ""}</p>
                         <p className="mt-1 break-words text-lg font-extrabold text-[#051647] dark:text-white">{group.leader?.name ?? "Sem vendas ainda"}</p>
                         <p className="text-xs text-slate-500 dark:text-slate-400">{group.leader ? `${fmt(group.leader.progress)} · grupo soma ${fmt(group.total)}` : "—"}</p>
                       </div>
@@ -216,7 +210,7 @@ export default function SalesCampaignsPage() {
                 </div>
 
                 <div className={`${cardClass} min-w-0 overflow-hidden`}>
-                  <p className="flex items-center gap-2 border-b border-slate-100 px-4 py-3 text-sm font-bold text-[#051647] dark:border-white/5 dark:text-white"><Gift className="h-4 w-4 text-[#F7915E]" />Prêmios conquistados</p>
+                  <p className="flex items-center gap-2 border-b border-slate-100 px-4 py-3 text-sm font-bold text-[#051647] dark:border-white/5 dark:text-white"><Gift className="h-4 w-4 text-[#002187]" />Prêmios conquistados</p>
                   {current.achievements.length === 0 ? (
                     <p className="p-6 text-center text-sm text-slate-500">Ninguém bateu a meta ainda.</p>
                   ) : (

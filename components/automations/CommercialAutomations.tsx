@@ -255,7 +255,7 @@ export function CommercialAutomations() {
                     </span>
                   </button>
                   <span className="flex min-w-0 items-center gap-1.5 text-xs text-slate-600 dark:text-slate-300"><CalendarClock className="h-3.5 w-3.5 shrink-0 text-[#002187] dark:text-[#C4D600]" /><span className="truncate">{triggerLabel(kind, overview.settings)}</span></span>
-                  <span className={`inline-flex w-fit items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold ${enabled ? "bg-[#C4D600]/25 text-[#051647] dark:text-[#C4D600]" : "bg-[#F7915E]/15 text-[#9a4a1c] dark:text-[#F7915E]"}`}>
+                  <span className={`inline-flex w-fit items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold ${enabled ? "bg-[#002187]/10 text-[#002187] dark:text-[#C4D600]" : "bg-[#F7915E]/15 text-[#9a4a1c] dark:text-[#F7915E]"}`}>
                     <span className={`h-1.5 w-1.5 rounded-full ${enabled ? "bg-[#9aaa00] dark:bg-[#C4D600]" : "bg-[#F7915E]"}`} />{enabled ? "Ativo" : "Pausado"}
                   </span>
                   <span className="flex flex-wrap gap-1.5 text-[11px]">

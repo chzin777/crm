@@ -1,5 +1,6 @@
 "use client";
 
+import { PageHeader, pagePrimaryButton } from "@/components/PageHeader";
 import { useCallback, useEffect, useState } from "react";
 import { Plus } from "lucide-react";
 import { EntityDialog } from "@/components/EntityDialog";
@@ -85,21 +86,19 @@ export default function FilasPage() {
 
   return (
     <div>
-      <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">Filas de Atendimento</h1>
-          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Quem atende cada fila e a carga da equipe</p>
-        </div>
-        {canManage && view === "queues" && (
-          <button type="button" onClick={() => openForm("new")} className="inline-flex h-10 shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap rounded-lg bg-[#C4D600] px-4 text-sm font-semibold text-[#051647] hover:bg-[#b3c400]">
-            <Plus className="h-4 w-4" /> Nova fila
-          </button>
-        )}
+      <div className="mb-6">
+        <PageHeader title="Filas de Atendimento" description="Quem atende cada fila e a carga da equipe.">
+          {canManage && view === "queues" && (
+            <button type="button" onClick={() => openForm("new")} className={pagePrimaryButton}>
+              <Plus className="h-4 w-4" /> Nova fila
+            </button>
+          )}
+        </PageHeader>
       </div>
 
       <div className="mb-5 flex flex-wrap gap-1">
         {tabs.map((tab) => (
-          <button key={tab.id} type="button" onClick={() => setView(tab.id)} className={`cursor-pointer rounded-md px-3 py-1.5 text-xs font-medium ${view === tab.id ? "bg-[#C4D600] text-[#051647]" : "bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-400"}`}>
+          <button key={tab.id} type="button" onClick={() => setView(tab.id)} className={`cursor-pointer rounded-md px-3 py-1.5 text-xs font-medium ${view === tab.id ? "bg-[#051647] text-white" : "bg-slate-100 text-slate-600 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-400"}`}>
             {tab.label}
           </button>
         ))}

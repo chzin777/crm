@@ -29,7 +29,7 @@ export const contactCategoryNames: Record<ContactCategory, string> = {
 };
 
 export const categoryStyles: Record<ContactCategory, string> = {
-  cliente: "bg-[#C4D600]/20 text-[#051647] dark:text-[#C4D600]",
+  cliente: "bg-[#002187]/10 text-[#002187] dark:text-[#C4D600]",
   lead: "bg-[#F7915E]/15 text-[#9a3d12] dark:text-[#F7915E]",
   nps: "bg-emerald-100 text-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300",
   inativo: "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300",
@@ -392,7 +392,7 @@ export function ContactEditTabs({
                         queued: "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400",
                         sent: "bg-blue-50 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300",
                         delivered: "bg-emerald-50 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300",
-                        read: "bg-[#C4D600]/15 text-[#051647] dark:bg-[#C4D600]/20 dark:text-[#C4D600]",
+                        read: "bg-[#002187]/10 text-[#002187] dark:bg-[#C4D600]/20 dark:text-[#C4D600]",
                         replied: "bg-purple-50 text-purple-700 dark:bg-purple-900/30 dark:text-purple-300",
                         failed: "bg-red-50 text-red-700 dark:bg-red-900/30 dark:text-red-300",
                       };

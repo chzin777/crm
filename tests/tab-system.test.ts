@@ -1,10 +1,10 @@
-import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { tabForPath } from "@/lib/crm-tabs";
 
 describe("guias globais do CRM", () => {
-  it("abre a régua de cobrança como guia ao navegar para a rota", () => {
-    const tabs = readFileSync("components/TabSystem.tsx", "utf8");
-    expect(tabs).toContain('{ id: "financeiro-regua", label: "Régua", href: "/financeiro/regua", icon: CalendarClock }');
-    expect(tabs).toContain("getTabIdFromPath(pathname)");
+  it("abre as telas do Financeiro, Indicação Premiada e Perfil como guia ao navegar para a rota", () => {
+    for (const href of ["/financeiro/regua", "/financeiro/campanhas", "/financeiro/inadimplentes", "/financeiro/logs", "/indicacoes", "/perfil"]) {
+      expect(tabForPath(href)).toBe(href);
+    }
   });
 });

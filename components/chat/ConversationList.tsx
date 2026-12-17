@@ -284,7 +284,7 @@ export function ConversationList({ items, counts, tab, onTab, search, onSearch, 
     onStore?.("");
     onUf?.("");
   };
-  const tabButton = (active: boolean) => `relative flex h-8 min-w-0 flex-1 cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-md px-2 text-xs font-semibold transition-colors ${
+  const tabButton = (active: boolean) => `relative flex h-8 min-w-0 flex-auto cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-md px-1 text-xs tracking-tight font-semibold transition-colors ${
     active ? "bg-white text-[#051647] shadow-xs dark:bg-white/10 dark:text-white" : "text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white"
   }`;
   const tabCount = (id: ChatTab) => {

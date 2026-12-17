@@ -56,7 +56,7 @@ const segmentInfo = (id: NpsSegmentId | null) => NPS_SEGMENTS.find((item) => ite
 
 const BAR: Record<NpsBand, string> = { detractor: "bg-red-500", neutral: "bg-amber-400", promoter: "bg-emerald-500" };
 const card = "rounded-xl border border-slate-200 bg-white p-4 shadow-xs dark:border-slate-800 dark:bg-[#07194f]";
-const segmentButton = (active: boolean) => `h-8 cursor-pointer whitespace-nowrap rounded-md px-3 text-xs font-semibold transition-colors ${active ? "bg-[#C4D600] text-[#051647]" : "text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200"}`;
+const segmentButton = (active: boolean) => `h-8 cursor-pointer whitespace-nowrap rounded-md px-3 text-xs font-semibold transition-colors ${active ? "bg-[#051647] text-white" : "text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200"}`;
 const number = (value: number | null | undefined, digits = 1) => (value === null || value === undefined ? "—" : value.toLocaleString("pt-BR", { maximumFractionDigits: digits }));
 const npsTone = (nps: number | null) => (nps === null ? "" : nps >= 50 ? "bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300" : nps >= 0 ? "bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300" : "bg-red-100 text-red-700 dark:bg-red-500/15 dark:text-red-300");
 const when = (value: string) => new Date(value).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short", timeZone: "America/Sao_Paulo" });
@@ -76,7 +76,7 @@ function Metric({ icon: Icon, label, value, detail }: { icon: LucideIcon; label:
           <p className="mt-2 text-2xl font-bold text-slate-900 dark:text-white">{value}</p>
           <p className="mt-1 break-words text-[10px] text-slate-400">{detail}</p>
         </div>
-        <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-[#C4D600]/20 text-[#051647] dark:bg-[#C4D600]/15 dark:text-[#C4D600]"><Icon className="h-4 w-4" /></span>
+        <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-[#002187]/10 text-[#002187] dark:bg-[#C4D600]/15 dark:text-[#C4D600]"><Icon className="h-4 w-4" /></span>
       </div>
     </article>
   );

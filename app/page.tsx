@@ -1,5 +1,6 @@
 "use client";
 
+import { PageHeader, pagePrimaryButton } from "@/components/PageHeader";
 import { createPortal } from "react-dom";
 import { useState, useEffect, useRef, useMemo } from "react";
 import { motion } from "motion/react";
@@ -551,7 +552,7 @@ export default function Home() {
     const tagColor = contact.categoria === "lead"
       ? "bg-[#F7915E]/15 text-[#9a3d12] dark:text-[#F7915E]"
       : contact.categoria === "cliente"
-        ? "bg-[#C4D600]/20 text-[#051647] dark:text-[#C4D600]"
+        ? "bg-[#002187]/10 text-[#002187] dark:text-[#C4D600]"
         : "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300";
     const allObservations = [...newObservations];
     if (dealNotes.trim()) {
@@ -712,17 +713,18 @@ export default function Home() {
     <div className="flex flex-col min-w-0 text-slate-800 dark:text-slate-100 transition-colors">
 
         {/* Cabeçalho do Pipeline estilo Dribbble */}
-        <div className="px-1 pb-4 pt-1 lg:px-0 lg:pt-0">
-          <div>
-            <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
-              {searchActive ? "Resultados da busca" : activePipeline.titulo}
-            </h1>
-            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-              {searchActive
-                ? `${matchingCards.length} resultados em todas as pipelines`
-                : `${activePipeline.descricao} · ${activeCards.length} deals`}
-            </p>
-          </div>
+        <div className="pb-4">
+          <PageHeader
+            title={searchActive ? "Resultados da busca" : activePipeline.titulo}
+            description={searchActive
+              ? `${matchingCards.length} resultados em todas as pipelines`
+              : `${activePipeline.descricao} · ${activeCards.length} ${activeCards.length === 1 ? "negócio" : "negócios"}`}
+          >
+            <button type="button" onClick={() => openDealDialog()} className={pagePrimaryButton}>
+              <Plus className="h-4 w-4" />
+              Novo negócio
+            </button>
+          </PageHeader>
 
           {!searchActive && !cardsLoading && <PipelineKpis kpis={kpis} pipelineId={activePipelineId} />}
 
@@ -762,10 +764,6 @@ export default function Home() {
               <button type="button" onClick={() => void reloadPipeline()} disabled={cardsLoading} aria-label="Atualizar pipeline" title="Atualizar pipeline" className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-700 shadow-sm hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50">
                 <RefreshCw className={`h-4 w-4 ${cardsLoading ? "animate-spin" : ""}`} />
                 Atualizar
-              </button>
-              <button type="button" onClick={() => openDealDialog()} className="inline-flex items-center gap-2 rounded-lg bg-[#051647] px-3 py-2 text-sm font-medium text-white shadow-sm hover:bg-[#002187] dark:bg-[#C4D600] dark:text-[#051647] dark:hover:bg-[#CFDB6D] cursor-pointer">
-                <Plus className="h-4 w-4" />
-                Novo negócio
               </button>
             </div>
           </div>
@@ -887,7 +885,7 @@ export default function Home() {
                         </div>
                       ) : cardsDaColuna.length === 0 ? (
                         <div className="flex min-h-32 flex-1 items-center justify-center rounded-xl border border-dashed border-slate-300/80 px-4 text-center text-xs text-slate-400 dark:border-slate-700">
-                          Nenhum deal nesta etapa
+                          Nenhum negócio nesta etapa
                         </div>
                       ) : visibleCards.map((card) => (
                         <div
@@ -1047,7 +1045,7 @@ export default function Home() {
                         className="mt-auto w-full py-2.5 rounded-xl border border-dashed border-slate-300 dark:border-slate-700 text-slate-500 dark:text-slate-400 hover:bg-white/80 dark:hover:bg-slate-800 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer hover:cursor-pointer"
                       >
                         <Plus className="w-3.5 h-3.5" />
-                        <span>Adicionar deal</span>
+                        <span>Adicionar negócio</span>
                       </button>
                     </div>
                   </div>

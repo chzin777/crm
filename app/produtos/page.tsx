@@ -1,5 +1,6 @@
 "use client";
 
+import { PageHeader, pageSecondaryButton } from "@/components/PageHeader";
 import { useEffect, useMemo, useState } from "react";
 import { Check, ChevronLeft, ChevronRight, CloudCheck, Copy, LayoutGrid, List, Loader2, PackageSearch, RefreshCw, Search, Store, X } from "lucide-react";
 import { FormSelect } from "@/components/FormSelect";
@@ -193,20 +194,18 @@ export default function ProdutosPage() {
 
   return (
     <div className="min-w-0 space-y-5">
-      <header className="flex flex-wrap items-start justify-between gap-4">
-        <div className="min-w-0">
-          <h1 className="text-2xl font-bold tracking-tight text-[#051647] dark:text-white">Catálogo de Produtos</h1>
-          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-            {data ? `${total.toLocaleString("pt-BR")} produto${total === 1 ? "" : "s"} encontrado${total === 1 ? "" : "s"}` : "Produtos, preços e estoque do VMSET"}
-            {data && <span className="text-slate-400"> · saldo das {new Date(data.stockAt).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}</span>}
-          </p>
-          {sync && (
-            <p className="mt-1 inline-flex items-center gap-1.5 text-xs text-slate-400 dark:text-slate-500" aria-live="polite">
-              {running ? <><Loader2 className="h-3 w-3 animate-spin" /> Sincronizando novos itens do VMSET...</> : <><CloudCheck className="h-3 w-3" /> {syncAgeLabel(syncedAt, clock)}</>}
-            </p>
-          )}
-        </div>
-        <div className="flex items-center gap-2">
+      <PageHeader
+        title="Catálogo de Produtos"
+        description={<>
+          {data ? `${total.toLocaleString("pt-BR")} produto${total === 1 ? "" : "s"} encontrado${total === 1 ? "" : "s"}` : "Produtos, preços e estoque do VMSET"}
+          {data && ` · saldo das ${new Date(data.stockAt).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}`}
+        </>}
+        meta={sync && (
+          <span className="inline-flex items-center gap-1.5" aria-live="polite">
+            {running ? <><Loader2 className="h-3 w-3 animate-spin" /> Sincronizando novos itens do VMSET...</> : <><CloudCheck className="h-3 w-3" /> {syncAgeLabel(syncedAt, clock)}</>}
+          </span>
+        )}
+      >
           <div role="radiogroup" aria-label="Visualização" className="inline-flex rounded-xl border border-slate-200 bg-white p-1 dark:border-slate-700 dark:bg-slate-800">
             {([["grade", LayoutGrid, "Grade"], ["lista", List, "Lista"]] as const).map(([value, Icon, label]) => (
               <button key={value} type="button" role="radio" aria-checked={view === value} aria-label={label} title={label} onClick={() => changeView(value)} className={`inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold transition ${view === value ? "bg-[#051647] text-white dark:bg-[#C4D600] dark:text-[#051647]" : "text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"}`}>
@@ -214,11 +213,10 @@ export default function ProdutosPage() {
               </button>
             ))}
           </div>
-          <button type="button" onClick={syncNow} disabled={running} title="Busca no VMSET só o que é novo ou mudou, sem travar a listagem" className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-sm font-medium text-slate-700 shadow-sm hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700">
+          <button type="button" onClick={syncNow} disabled={running} title="Busca no VMSET só o que é novo ou mudou, sem travar a listagem" className={pageSecondaryButton}>
             <RefreshCw className={`h-4 w-4 ${running ? "animate-spin" : ""}`} /> <span className="hidden sm:inline">Sincronizar agora</span>
           </button>
-        </div>
-      </header>
+      </PageHeader>
 
       <section className="space-y-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs dark:border-slate-800 dark:bg-[#07194f]">
         <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-[minmax(0,2fr)_repeat(4,minmax(0,1fr))]">
@@ -244,7 +242,7 @@ export default function ProdutosPage() {
             Somente em estoque
           </button>
           {hasFilters && <button type="button" onClick={clearFilters} className="inline-flex h-10 cursor-pointer items-center gap-1.5 rounded-xl px-3 text-sm font-medium text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-white/5 dark:hover:text-white"><X className="h-4 w-4" /> Limpar filtros</button>}
-          {store && <span className="ml-auto inline-flex items-center gap-1.5 rounded-full bg-[#C4D600]/20 px-3 py-1 text-xs font-semibold text-[#051647] dark:text-[#C4D600]"><Store className="h-3.5 w-3.5" /> Estoque em destaque: {storeLabel}</span>}
+          {store && <span className="ml-auto inline-flex items-center gap-1.5 rounded-full bg-[#002187]/10 px-3 py-1 text-xs font-semibold text-[#051647] dark:text-[#C4D600]"><Store className="h-3.5 w-3.5" /> Estoque em destaque: {storeLabel}</span>}
         </div>
       </section>
 

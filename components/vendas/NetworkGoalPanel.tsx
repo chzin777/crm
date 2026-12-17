@@ -68,7 +68,7 @@ export function NetworkGoalPanel({ month, full }: { month: string; full: boolean
   return (
     <section className="min-w-0 space-y-3" aria-label="Meta Geral (Rede)">
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-        <h2 className="flex min-w-0 items-center gap-2 text-base font-bold text-[#051647] dark:text-white"><Network className="h-5 w-5 shrink-0 text-[#F7915E]" /><span className="truncate">Meta Geral (Rede)</span></h2>
+        <h2 className="flex min-w-0 items-center gap-2 text-base font-bold text-[#051647] dark:text-white"><Network className="h-5 w-5 shrink-0 text-[#002187]" /><span className="truncate">Meta Geral (Rede)</span></h2>
         {data?.canEdit && (
           <button type="button" onClick={openNew} className={`${button} bg-[#C4D600] text-[#051647] hover:bg-[#b3c400]`}><Plus className="h-4 w-4" />Definir Meta Geral</button>
         )}

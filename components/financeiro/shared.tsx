@@ -71,24 +71,14 @@ export const primaryButton = "inline-flex h-9 cursor-pointer items-center justif
 export const ghostButton = "inline-flex h-9 cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-700 dark:bg-transparent dark:text-slate-200 dark:hover:bg-white/5";
 export const cardClass = "min-w-0 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-[#07194f]";
 
-export function PageHeader({ title, description, children }: { title: string; description: string; children?: React.ReactNode }) {
-  return (
-    <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-      <div className="min-w-0">
-        <h1 className="break-words text-xl font-bold text-slate-900 sm:text-2xl dark:text-white">{title}</h1>
-        <p className="mt-1 break-words text-xs text-slate-500 dark:text-slate-400">{description}</p>
-      </div>
-      {children && <div className="flex flex-wrap items-center gap-2">{children}</div>}
-    </div>
-  );
-}
+export { PageHeader, pagePrimaryButton } from "@/components/PageHeader";
 
 const STATUS_STYLE: Record<string, { icon: LucideIcon; className: string }> = {
   pending: { icon: Clock, className: "bg-slate-100 text-slate-600 dark:bg-white/10 dark:text-slate-300" },
   sending: { icon: Loader2, className: "bg-blue-50 text-[#002187] dark:bg-blue-500/10 dark:text-blue-300" },
   sent: { icon: Check, className: "bg-blue-50 text-[#002187] dark:bg-blue-500/10 dark:text-blue-300" },
   delivered: { icon: CheckCheck, className: "bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300" },
-  read: { icon: CheckCheck, className: "bg-[#C4D600]/25 text-[#051647] dark:bg-[#C4D600]/20 dark:text-[#C4D600]" },
+  read: { icon: CheckCheck, className: "bg-[#002187]/10 text-[#002187] dark:bg-[#C4D600]/20 dark:text-[#C4D600]" },
   failed: { icon: XCircle, className: "bg-red-50 text-red-700 dark:bg-red-500/10 dark:text-red-300" },
   cancelled: { icon: Ban, className: "bg-slate-100 text-slate-500 dark:bg-white/10 dark:text-slate-400" },
   ignored_invalid_phone: { icon: PhoneOff, className: "bg-[#F7915E]/15 text-[#b4521f] dark:text-[#F7915E]" },

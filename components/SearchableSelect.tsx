@@ -123,7 +123,7 @@ export function SearchableSelect({ label, value, options, onChange, placeholder 
                 aria-selected={value === option}
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => { onChange(option); setIsOpen(false); }}
-                className="flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-left text-xs text-slate-700 transition-colors hover:bg-[#C4D600]/20 hover:text-[#051647] dark:text-slate-200 dark:hover:bg-[#C4D600]/15 dark:hover:text-[#C4D600] cursor-pointer hover:cursor-pointer"
+                className="flex w-full items-center justify-between gap-3 rounded-lg px-3 py-2 text-left text-xs text-slate-700 transition-colors hover:bg-[#002187]/10 hover:text-[#051647] dark:text-slate-200 dark:hover:bg-[#C4D600]/15 dark:hover:text-[#C4D600] cursor-pointer hover:cursor-pointer"
               >
                 {option}
                 {value === option && <Check className="h-4 w-4 shrink-0 text-[#002187] dark:text-[#C4D600]" />}

@@ -1,5 +1,6 @@
 "use client";
 
+import { PageHeader } from "@/components/PageHeader";
 import { Suspense, useEffect, useState } from "react";
 import { ArrowDownRight, ArrowUpRight, CheckCheck, Columns3, Eye, Loader2, MessageCircleReply, Receipt, Send, ShoppingBag, TrendingUp } from "lucide-react";
 import { CampaignsView } from "@/app/campanhas/campaigns-view";
@@ -169,10 +170,7 @@ export default function CampanhasPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">Campanhas</h1>
-        <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Crie e dispare envios em massa, acompanhe o progresso ao vivo e o retorno em vendas.</p>
-      </div>
+      <PageHeader title="Campanhas" description="Crie e dispare envios em massa, acompanhe o progresso ao vivo e o retorno em vendas." />
 
       <CampaignsOverview period={period} onPeriodChange={setPeriod} data={data} error={error} loading={loading} onCompare={() => setComparing(true)} />
 

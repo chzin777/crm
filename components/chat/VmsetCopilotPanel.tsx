@@ -273,7 +273,7 @@ function CopilotContent({ conversationId, tick, canInsert, onInsert, onClose }: 
 
       <div className="w-full min-h-0 min-w-0 flex-1 space-y-4 overflow-x-hidden overflow-y-auto p-3 [scrollbar-gutter:stable]">
         <section className="w-full min-w-0 space-y-2">
-          <h4 className="flex min-w-0 items-center gap-1 text-[11px] font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400"><Zap className="h-3.5 w-3.5 shrink-0 text-[#F7915E]" aria-hidden="true" />Sugerido para esta conversa</h4>
+          <h4 className="flex min-w-0 items-center gap-1 text-[11px] font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400"><Zap className="h-3.5 w-3.5 shrink-0 text-[#002187]" aria-hidden="true" />Sugerido para esta conversa</h4>
           {context && (context.cpfMasked || context.product) && (
             <p className="min-w-0 whitespace-normal break-words text-[11px] text-slate-500 [overflow-wrap:anywhere] dark:text-slate-400">
               {context.cpfMasked && <>CPF {context.cpfMasked} ({context.cpfSource === "chat" ? "do chat" : "do cadastro"})</>}

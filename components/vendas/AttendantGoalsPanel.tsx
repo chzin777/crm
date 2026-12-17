@@ -75,7 +75,7 @@ export function AttendantGoalsPanel({ month, query }: { month: string; query: st
     <section className={`${cardClass} min-w-0 overflow-hidden`}>
       <header className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 px-4 py-3 dark:border-white/5">
         <span className="min-w-0">
-          <span className="flex items-center gap-1.5 text-sm font-bold text-[#051647] dark:text-white"><Headset className="h-4 w-4 text-[#F7915E]" />Metas dos atendentes · {monthLabel(data.month)}</span>
+          <span className="flex items-center gap-1.5 text-sm font-bold text-[#051647] dark:text-white"><Headset className="h-4 w-4 text-[#002187]" />Metas dos atendentes · {monthLabel(data.month)}</span>
           <span className="block text-[11px] text-slate-500 dark:text-slate-400">{withGoal} de {data.attendants.length} com meta · vendas validadas e faturamento atribuídos ao atendimento do WhatsApp</span>
         </span>
         {data.canConfigure && (

@@ -62,7 +62,7 @@ export function WhatsAppSettings() {
     <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-[#07194f] sm:p-6">
       <div className="mb-5 flex items-start justify-between gap-3">
         <div className="flex items-start gap-3">
-          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-[#C4D600]/20 text-[#051647] dark:bg-[#C4D600]/15 dark:text-[#C4D600]"><MessageSquare className="h-4 w-4" /></span>
+          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-[#002187]/10 text-[#002187] dark:bg-[#C4D600]/15 dark:text-[#C4D600]"><MessageSquare className="h-4 w-4" /></span>
           <div>
             <h2 className="text-sm font-bold text-slate-900 dark:text-white">WhatsApp Business</h2>
             <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">Conta conectada ao CRM para envio de mensagens.</p>

@@ -77,7 +77,7 @@ export function NotificationDropdown({ isOpen, onClose }: NotificationDropdownPr
           const Icon = activity.tipo === "chat" ? MessageSquare : activity.tipo === "nps" ? Star : UserRound;
           const iconStyle = activity.tipo === "nps"
             ? "bg-blue-50 text-[#002187] dark:bg-blue-950/50 dark:text-[#C4D600]"
-            : "bg-[#C4D600]/20 text-[#051647] dark:bg-[#C4D600]/15 dark:text-[#C4D600]";
+            : "bg-[#002187]/10 text-[#002187] dark:bg-[#C4D600]/15 dark:text-[#C4D600]";
           return (
             <article key={activity.id} className="flex items-start gap-3 p-3.5">
               <span className={`grid h-9 w-9 shrink-0 place-items-center rounded-xl ${iconStyle}`}>

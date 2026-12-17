@@ -29,7 +29,7 @@ const STATUS_CLASS: Record<RecipientStatus, string> = {
   queued: "bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400",
   sent: "bg-blue-50 text-[#002187] dark:bg-blue-900/30 dark:text-blue-300",
   delivered: "bg-emerald-50 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300",
-  read: "bg-[#C4D600]/20 text-[#051647] dark:text-[#C4D600]",
+  read: "bg-[#002187]/10 text-[#002187] dark:text-[#C4D600]",
   replied: "bg-[#002187] text-white dark:bg-[#C4D600] dark:text-[#051647]",
   failed: "bg-red-50 text-red-700 dark:bg-red-900/30 dark:text-red-300",
 };

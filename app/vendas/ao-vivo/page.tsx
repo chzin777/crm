@@ -406,7 +406,7 @@ function SectionTitle({ icon: Icon, title, hint, children }: { icon: React.Eleme
   return (
     <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
       <div className="min-w-0">
-        <h2 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400"><Icon className="h-4 w-4 text-[#F7915E]" />{title}</h2>
+        <h2 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400"><Icon className="h-4 w-4 text-[#002187]" />{title}</h2>
         {hint && <p className="mt-0.5 text-[11px] text-slate-400 dark:text-slate-500">{hint}</p>}
       </div>
       {children}
@@ -989,20 +989,20 @@ export default function LiveSalesPage() {
   const pill = (active: boolean) => `inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-full px-3 text-xs font-semibold transition-colors ${active ? "bg-[#051647] text-white shadow-sm dark:bg-[#C4D600] dark:text-[#051647]" : "border border-slate-200 bg-white text-slate-600 hover:border-slate-300 hover:text-slate-900 dark:border-white/10 dark:bg-white/[0.04] dark:text-slate-300 dark:hover:text-white"}`;
 
   return (
-    <main className="w-full min-w-0 space-y-4 px-3 pb-16 md:px-6 md:pb-10">
+    <main className="w-full min-w-0 space-y-4 pb-16 md:pb-10">
       {/* Sem fixar no topo no celular: com abas e filtros o cabeçalho ocupava metade da tela ao rolar o feed. */}
-      <header className="relative -mx-3 space-y-2.5 border-b border-slate-200/60 bg-white/85 px-3 pb-2.5 pt-3 dark:border-white/5 dark:bg-[#051647]/85 md:static md:mx-0 md:border-0 md:bg-transparent md:px-0 md:pt-5 md:backdrop-blur-none md:dark:bg-transparent">
+      <header className="relative -mx-3 space-y-2.5 border-b border-slate-200/60 bg-white/85 px-3 pb-2.5 pt-3 dark:border-white/5 dark:bg-[#051647]/85 md:static md:mx-0 md:border-0 md:bg-transparent md:px-0 md:pt-0 md:backdrop-blur-none md:dark:bg-transparent">
         <div className="flex items-center justify-between gap-2">
           <div className="min-w-0">
-            <p className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.14em] text-[#F7915E]">WAR MAP</p>
-            <h1 className="flex items-center gap-2 text-xl font-bold tracking-tight text-[#051647] dark:text-white md:text-2xl">Vendas ao vivo</h1>
+            <h1 className="text-xl font-bold tracking-tight text-[#051647] dark:text-white md:text-2xl">Vendas ao vivo</h1>
+            <p className="mt-1 text-sm text-slate-500 max-md:hidden">Cada venda da rede assim que entra no VMSET, com a meta do dia.</p>
           </div>
           <div className="flex items-center gap-1.5">
             <span className="max-sm:hidden"><StatusPill status={pillStatus} updatedAt={pillUpdatedAt} now={now} /></span>
             <button type="button" onClick={openExport} aria-label="Exportar relatório" title="Exportar relatório em planilha (.xlsx)" className="inline-flex h-10 shrink-0 cursor-pointer items-center gap-1.5 rounded-xl border border-slate-200 px-2.5 text-sm font-semibold text-slate-600 transition-colors hover:text-slate-900 dark:border-white/10 dark:text-slate-300 dark:hover:text-white">
               <FileSpreadsheet className="h-5 w-5" /><span className="max-sm:hidden">Exportar relatório</span>
             </button>
-            <button type="button" onClick={toggleSound} aria-pressed={sound} title={sound ? "Desligar alerta de nova venda" : "Ligar alerta (som e vibração) a cada nova venda"} className={`${iconButton} ${sound ? "border-[#C4D600] bg-[#C4D600]/20 text-[#051647] dark:text-[#C4D600]" : "border-slate-200 text-slate-500 hover:text-slate-800 dark:border-white/10 dark:text-slate-400"}`}>
+            <button type="button" onClick={toggleSound} aria-pressed={sound} title={sound ? "Desligar alerta de nova venda" : "Ligar alerta (som e vibração) a cada nova venda"} className={`${iconButton} ${sound ? "border-[#002187]/40 bg-[#002187]/10 text-[#002187] dark:text-[#C4D600]" : "border-slate-200 text-slate-500 hover:text-slate-800 dark:border-white/10 dark:text-slate-400"}`}>
               {sound ? <Bell className="h-5 w-5" /> : <BellOff className="h-5 w-5" />}
             </button>
             <button type="button" onClick={toggleFullscreen} title={fullscreen ? "Sair da tela cheia" : "Tela cheia"} className={`${iconButton} border-slate-200 text-slate-500 hover:text-slate-800 dark:border-white/10 dark:text-slate-400`}>
@@ -1104,7 +1104,7 @@ export default function LiveSalesPage() {
           )}
           {!isLive && rangeValid && (
             <p className="flex min-w-0 items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
-              <CalendarDays className="h-4 w-4 shrink-0 text-[#F7915E]" />
+              <CalendarDays className="h-4 w-4 shrink-0 text-[#002187]" />
               <span className="font-semibold tabular-nums text-slate-700 dark:text-slate-200">{rangeLabel}</span>
               <span>· {rangeDays} {rangeDays === 1 ? "dia" : "dias"}</span>
               <button type="button" onClick={() => setReloadKey((value) => value + 1)} disabled={loadingPeriod} title="Atualizar agora" className="grid h-7 w-7 cursor-pointer place-items-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-800 disabled:cursor-wait dark:hover:bg-white/10 dark:hover:text-white">

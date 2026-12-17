@@ -1,5 +1,6 @@
 "use client";
 
+import { PageHeader, pagePrimaryButton } from "@/components/PageHeader";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -15,7 +16,7 @@ type FlowRow = { id: string; name: string; description: string; status: "draft" 
 type Template = { id: string; name: string; description: string };
 
 const STATUS = {
-  active: { label: "Ativo", cls: "bg-[#C4D600]/25 text-[#051647] dark:text-[#C4D600]", dot: "bg-[#9aaa00] dark:bg-[#C4D600]" },
+  active: { label: "Ativo", cls: "bg-[#002187]/10 text-[#002187] dark:text-[#C4D600]", dot: "bg-[#9aaa00] dark:bg-[#C4D600]" },
   paused: { label: "Pausado", cls: "bg-[#F7915E]/15 text-[#9a4a1c] dark:text-[#F7915E]", dot: "bg-[#F7915E]" },
   draft: { label: "Rascunho", cls: "bg-slate-100 text-slate-500 dark:bg-white/10 dark:text-slate-400", dot: "bg-slate-400" },
 } as const;
@@ -118,15 +119,11 @@ export default function AutomationsPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-        <div className="min-w-0">
-          <h1 className="text-2xl font-bold tracking-tight text-[#051647] dark:text-white">Automações</h1>
-          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Fluxos visuais que reagem a mensagens, etapas do funil, tags, inatividade e webhooks, com mensagens, tarefas no CRM e IA.</p>
-        </div>
-        <button type="button" onClick={() => setCreating(true)} className="inline-flex h-10 shrink-0 cursor-pointer items-center gap-2 rounded-lg bg-[#C4D600] px-4 text-sm font-semibold text-[#051647] hover:brightness-105">
+      <PageHeader title="Automações" description="Fluxos visuais que reagem a mensagens, etapas do funil, tags, inatividade e webhooks, com mensagens, tarefas no CRM e IA.">
+        <button type="button" onClick={() => setCreating(true)} className={pagePrimaryButton}>
           <Plus className="h-4 w-4" />Nova automação
         </button>
-      </div>
+      </PageHeader>
 
       {!flows ? (
         <p className="flex items-center gap-2 py-10 text-xs text-slate-400"><Loader2 className="h-4 w-4 animate-spin" />Carregando automações...</p>

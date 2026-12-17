@@ -1,5 +1,6 @@
 "use client";
 
+import { PageHeader } from "@/components/PageHeader";
 import { useEffect, useMemo, useState } from "react";
 import { Bar, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { ArrowDown, ArrowUp, ArrowUpDown, BarChart3, Bot, Clock, Headphones, Hourglass, Inbox, ListFilter, MapPin, MessageCircleReply, MessagesSquare, Star, Tags, UserRound, Users } from "lucide-react";
@@ -152,18 +153,12 @@ export default function ServiceMetricsPage() {
   );
 
   return (
-    <main className="w-full min-w-0 space-y-6 px-0 pb-12 pt-1 sm:px-8 sm:pt-8 laptop:space-y-4 laptop:px-0 laptop:pt-1">
+    <main className="w-full min-w-0 space-y-6 pb-12 laptop:space-y-4">
       <LoadingBar active={loading && !!data} />
-      <header className="flex flex-col justify-between gap-5 xl:flex-row xl:items-end">
-        <div>
-          <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-indigo-600 dark:text-[#C4D600]">Atendimento · WhatsApp</p>
-          <h1 className="mt-1 text-[28px] font-semibold tracking-tight text-slate-900 dark:text-white">Métricas de Atendimento</h1>
-          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-            Tempos, volume, satisfação e desempenho da equipe
-            {data && <span className="text-slate-400 dark:text-slate-500"> · {formatDay(data.period.startDay)} a {formatDay(data.period.endDay)}</span>}
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
+      <PageHeader
+        title="Métricas de Atendimento"
+        description={<>Tempos, volume, satisfação e desempenho da equipe{data && ` · ${formatDay(data.period.startDay)} a ${formatDay(data.period.endDay)}`}</>}
+      >
           <SegmentedControl label="Período" value={filters.preset} options={PRESET_OPTIONS} onChange={(preset) => setFilters((current) => ({ ...current, preset }))} />
           {filters.preset === "custom" && (
             <DateRange start={filters.start} end={filters.end} max={todayBrt()} onChange={(range) => setFilters((current) => ({ ...current, ...range }))} />
@@ -177,8 +172,7 @@ export default function ServiceMetricsPage() {
             <FilterSelect icon={UserRound} label="Atendente" allLabel="Todos os atendentes" value={filters.assigneeId} options={(options?.operators ?? []).map((operator) => ({ value: operator.id, label: operator.name }))} onChange={(assigneeId) => setFilters((current) => ({ ...current, assigneeId }))} />
           )}
           <RefreshButton loading={loading} onClick={() => setReloadToken((token) => token + 1)} />
-        </div>
-      </header>
+      </PageHeader>
 
       {result?.error && <p role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700 dark:border-rose-500/20 dark:bg-rose-500/10 dark:text-rose-300">{result.error}</p>}
 

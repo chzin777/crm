@@ -1,5 +1,6 @@
 "use client";
 
+import { PageHeader } from "@/components/PageHeader";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Eye, KeyRound, Loader2, Lock, MessageSquare, Pencil, Plus, Save, Search, ShieldCheck, Smartphone, Store, Trash2, UserRound, Users, X, type LucideIcon } from "lucide-react";
 import { EntityDialog } from "@/components/EntityDialog";
@@ -354,12 +355,7 @@ export default function PermissoesPage() {
   return (
     <div className="space-y-6">
       {/* Cabeçalho */}
-      <div>
-        <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">Permissões de Acesso</h1>
-        <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-          Gerencie os módulos e níveis de acesso concedidos a cada cargo do sistema.
-        </p>
-      </div>
+      <PageHeader title="Permissões de Acesso" description="Gerencie os módulos e níveis de acesso concedidos a cada cargo do sistema." />
 
       {error && (
         <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 dark:border-red-900 dark:bg-red-950/30 dark:text-red-300">

@@ -230,10 +230,10 @@ export default function ReguaPage() {
   const editable = canEdit && !saving;
 
   return (
-    <main className="min-w-0 space-y-6 px-0 pb-6 pt-1 sm:p-8 laptop:space-y-4 laptop:px-0 laptop:pt-1">
+    <main className="min-w-0 space-y-6 pb-6 laptop:space-y-4">
       <PageHeader title="Régua de Cobrança" description="Configure as etapas e regras, prepare mensagens aprovadas e acompanhe cada título no pipeline.">
         {canEdit && stages && (
-          <span role="status" className={`inline-flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-[11px] font-semibold ${hasUnsavedChanges ? "bg-[#F7915E]/15 text-[#9a3d12] dark:text-[#F7915E]" : "bg-[#C4D600]/20 text-[#051647] dark:text-[#C4D600]"}`}>
+          <span role="status" className={`inline-flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-[11px] font-semibold ${hasUnsavedChanges ? "bg-[#F7915E]/15 text-[#9a3d12] dark:text-[#F7915E]" : "bg-[#002187]/10 text-[#002187] dark:text-[#C4D600]"}`}>
             {hasUnsavedChanges ? <TriangleAlert className="h-3.5 w-3.5" /> : <Check className="h-3.5 w-3.5" />}
             {hasUnsavedChanges ? `${changedStages.length} alteração(ões) não salva(s)` : "Tudo salvo"}
           </span>
@@ -783,7 +783,7 @@ function BrandSlot({ brand, inUse, stageName, message, templates, templatesError
   return (
     <div className="min-w-0 space-y-3" role="tabpanel" aria-label={`Modelo ${label}`}>
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-        <span className={`inline-flex items-center gap-1 rounded-full px-2 py-1 text-[10px] font-bold ${status === "approved" ? "bg-[#C4D600]/20 text-[#051647] dark:text-[#C4D600]" : status === "missing" ? "bg-[#F7915E]/15 text-[#9a3d12] dark:text-[#F7915E]" : "bg-slate-100 text-slate-600 dark:bg-white/10 dark:text-slate-300"}`}>
+        <span className={`inline-flex items-center gap-1 rounded-full px-2 py-1 text-[10px] font-bold ${status === "approved" ? "bg-[#002187]/10 text-[#002187] dark:text-[#C4D600]" : status === "missing" ? "bg-[#F7915E]/15 text-[#9a3d12] dark:text-[#F7915E]" : "bg-slate-100 text-slate-600 dark:bg-white/10 dark:text-slate-300"}`}>
           {status === "approved" ? <><Check className="h-3 w-3" />Aprovado</> : status === "checking" ? "Verificando" : status === "missing" ? "Indisponível" : "Sem modelo"}
         </span>
         {inUse ? (
@@ -829,7 +829,7 @@ function BrandSlot({ brand, inUse, stageName, message, templates, templatesError
 
         <section aria-label={`Pré-visualização do WhatsApp do modelo ${label}`} className="flex min-w-0 flex-col overflow-hidden rounded-xl border border-slate-200 bg-slate-50 dark:border-slate-700 dark:bg-[#051647]">
           <header className="flex items-center gap-2 border-b border-slate-200 bg-white px-3 py-2.5 dark:border-slate-700 dark:bg-[#07194f]">
-            <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[#C4D600]/25 text-[#051647] dark:text-[#C4D600]"><MessageCircle className="h-4 w-4" /></span>
+            <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[#002187]/10 text-[#002187] dark:text-[#C4D600]"><MessageCircle className="h-4 w-4" /></span>
             <div className="min-w-0"><p className="text-xs font-bold text-[#051647] dark:text-white">Prévia do WhatsApp · {label}</p><p className="text-[10px] text-slate-500 dark:text-slate-400">Mensagem como o cliente verá</p></div>
           </header>
           <div className="flex min-h-40 flex-1 items-end bg-[#f7f8f5] p-3 dark:bg-[#07194f]">

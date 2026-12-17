@@ -21,7 +21,7 @@ const STATUS_TONE: Record<string, string> = {
   LEAD_ATENDIDO: "bg-sky-100 text-sky-700 dark:bg-sky-500/15 dark:text-sky-300",
   AGUARDANDO_COMPRA: "bg-indigo-100 text-indigo-700 dark:bg-indigo-500/15 dark:text-indigo-300",
   CONVERTIDO_VALIDADO: "bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300",
-  PREMIO_LIBERADO: "bg-[#C4D600]/30 text-[#051647] dark:bg-[#C4D600]/15 dark:text-[#C4D600]",
+  PREMIO_LIBERADO: "bg-[#002187]/10 text-[#002187] dark:bg-[#C4D600]/15 dark:text-[#C4D600]",
   PREMIO_RESGATADO: "bg-[#051647] text-white dark:bg-white/15",
   EXPIRADO: "bg-amber-100 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300",
   CANCELADO: "bg-red-100 text-red-700 dark:bg-red-500/15 dark:text-red-300",
@@ -48,7 +48,7 @@ function MiniFunnel({ status }: { status: string }) {
 function RewardLine({ label, prize, code, note, redeemedAt, redeemedBy, canRedeem, onRedeem }: { label: string; prize: string; code: string | null; note?: string | null; redeemedAt: string | null; redeemedBy: string | null; canRedeem: boolean; onRedeem: () => void }) {
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-2 rounded-xl bg-slate-50 px-3 py-2 dark:bg-white/[0.04]">
-      <Gift className="h-4 w-4 shrink-0 text-[#F7915E]" />
+      <Gift className="h-4 w-4 shrink-0 text-[#002187]" />
       <div className="min-w-0 flex-1">
         <p className="break-words text-xs font-semibold text-slate-700 dark:text-slate-200">{label}: <span className="font-normal">{prize}</span></p>
         {code ? (

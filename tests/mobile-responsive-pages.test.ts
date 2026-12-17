@@ -26,7 +26,10 @@ describe("responsividade mobile das páginas", () => {
 
   it("páginas sem padding lateral dobrado no celular", () => {
     for (const file of ["app/contatos/page.tsx", "app/modelos/page.tsx", "app/segmentos/page.tsx", "app/lojas/page.tsx", "app/usuarios/page.tsx", "app/nps/page.tsx", "app/painel/page.tsx", "app/metricas-atendimento/page.tsx"]) {
-      expect(read(file), file).toMatch(/min-w-0 [^"]*px-0 [^"]*sm:(px|p)-8/);
+      // A margem vem do CrmShell: a tela não põe padding lateral nem superior próprio.
+      const main = read(file).match(/<main[^>]*className="([^"]*)"/)?.[1] ?? "";
+      expect(main, file).toMatch(/\bmin-w-0\b/);
+      expect(main, file).not.toMatch(/(^|[\s:])(p|px|pl|pr|pt)-[1-9]/);
     }
   });
 });

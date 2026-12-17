@@ -82,7 +82,7 @@ export default function InadimplentesPage() {
   const rangeTo = result ? Math.min(result.totalCount, result.page * result.pageSize) : 0;
 
   return (
-    <main className="min-w-0 space-y-5 px-0 pb-6 pt-1 sm:p-8 laptop:space-y-4 laptop:px-0 laptop:pt-1">
+    <main className="min-w-0 space-y-5 pb-6 laptop:space-y-4">
       <PageHeader title="Inadimplentes" description="Títulos em aberto do VMSet por cliente: atrasados e a vencer, etapa da régua e telefone apto ao WhatsApp.">
         <FilterToggle open={showFilters} onClick={() => setShowFilters((open) => !open)} />
         <button type="button" className={ghostButton} disabled={loading} onClick={() => void load(applied, page, pageSize, true)}>
@@ -125,7 +125,7 @@ export default function InadimplentesPage() {
         <div role="alert" className={`${cardClass} flex items-center gap-2 text-sm text-red-600 dark:text-red-400`}><AlertTriangle className="h-4 w-4 shrink-0" /><span className="min-w-0 break-words">{error}</span></div>
       ) : !customers.length ? (
         <div className={`${cardClass} flex flex-col items-center gap-2 py-12 text-center`}>
-          <span className="grid h-10 w-10 place-items-center rounded-xl bg-[#C4D600]/20 text-[#051647] dark:text-[#C4D600]"><CheckCircle2 className="h-5 w-5" /></span>
+          <span className="grid h-10 w-10 place-items-center rounded-xl bg-[#002187]/10 text-[#002187] dark:text-[#C4D600]"><CheckCircle2 className="h-5 w-5" /></span>
           <p className="text-sm font-semibold text-slate-800 dark:text-slate-100">Nenhum título em aberto com esses filtros</p>
           <p className="text-xs text-slate-500 dark:text-slate-400">Ajuste período, loja, etapa ou dias de atraso nos filtros.</p>
         </div>

@@ -1,5 +1,6 @@
 "use client";
 
+import { PageHeader, pagePrimaryButton, pageSecondaryButton } from "@/components/PageHeader";
 import { useEffect, useState } from "react";
 import { Bell, ChevronUp, ChevronsUpDown, Plus, RefreshCw, Search, Store as StoreIcon, Trash2 } from "lucide-react";
 import { SearchableSelect } from "@/components/SearchableSelect";
@@ -390,23 +391,17 @@ export default function LojasPage() {
     <div>
       <div>
 
-        <main className="min-w-0 space-y-6 px-0 pb-8 pt-1 sm:p-8 laptop:space-y-4 laptop:px-0 laptop:pt-1">
-          <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
-            <div>
-              <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Lojas</h1>
-              <p className="text-xs text-slate-500 dark:text-slate-400">Cada loja recebe automaticamente os clientes que compraram nela. Cadastrar bairros é opcional e inclui também clientes próximos.</p>
-            </div>
-            <div className="flex items-center gap-3">
-              <button type="button" onClick={() => void refreshStores(undefined, sortConfig)} disabled={isLoading} aria-label="Atualizar lista" title="Atualizar lista" className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-700 shadow-sm hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50">
-                <RefreshCw className={`h-4 w-4 ${isLoading ? "animate-spin" : ""}`} />
-                Atualizar
-              </button>
-              <button type="button" onClick={() => openForm("new")} className="inline-flex items-center gap-2 rounded-lg bg-[#051647] px-3 py-2 text-sm font-medium text-white shadow-sm hover:bg-[#002187] dark:bg-[#C4D600] dark:text-[#051647] dark:hover:bg-[#CFDB6D] cursor-pointer">
-                <Plus className="h-4 w-4" />
-                Cadastrar loja
-              </button>
-            </div>
-          </div>
+        <main className="min-w-0 space-y-6 pb-8 laptop:space-y-4">
+          <PageHeader title="Lojas" description="Cada loja recebe automaticamente os clientes que compraram nela. Cadastrar bairros é opcional e inclui também clientes próximos.">
+            <button type="button" onClick={() => void refreshStores(undefined, sortConfig)} disabled={isLoading} aria-label="Atualizar lista" title="Atualizar lista" className={pageSecondaryButton}>
+              <RefreshCw className={`h-4 w-4 ${isLoading ? "animate-spin" : ""}`} />
+              Atualizar
+            </button>
+            <button type="button" onClick={() => openForm("new")} className={pagePrimaryButton}>
+              <Plus className="h-4 w-4" />
+              Cadastrar loja
+            </button>
+          </PageHeader>
           {error && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}
           <label className="relative block max-w-md">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
@@ -420,11 +415,11 @@ export default function LojasPage() {
               {!isLoading && pagedStores.map((store) => (
                 <li key={store.id}>
                   <button type="button" onClick={() => openForm(store)} aria-label={`Abrir detalhes da loja ${storeDisplayName(store)}`} className="flex w-full min-w-0 cursor-pointer items-start gap-3 px-4 py-3 text-left transition-colors hover:bg-slate-50/80 active:bg-slate-100 dark:hover:bg-slate-800/30">
-                    <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-[#C4D600]/20 text-[#051647] dark:bg-[#C4D600]/15 dark:text-[#C4D600]"><StoreIcon className="h-4 w-4" /></span>
+                    <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-[#002187]/10 text-[#002187] dark:bg-[#C4D600]/15 dark:text-[#C4D600]"><StoreIcon className="h-4 w-4" /></span>
                     <span className="min-w-0 flex-1">
                       <span className="flex min-w-0 items-start justify-between gap-2">
                         <span className="min-w-0 break-words text-xs font-semibold text-slate-900 dark:text-white">{storeDisplayName(store)}</span>
-                        <span className={`shrink-0 whitespace-nowrap rounded-full px-2 py-0.5 text-[10px] font-semibold ${store.active ? "bg-[#C4D600]/20 text-[#051647] dark:text-[#C4D600]" : "bg-slate-100 text-slate-500 dark:bg-slate-800"}`}>{store.active ? "Ativa" : "Inativa"}</span>
+                        <span className={`shrink-0 whitespace-nowrap rounded-full px-2 py-0.5 text-[10px] font-semibold ${store.active ? "bg-[#002187]/10 text-[#002187] dark:text-[#C4D600]" : "bg-slate-100 text-slate-500 dark:bg-slate-800"}`}>{store.active ? "Ativa" : "Inativa"}</span>
                       </span>
                       <span className="mt-0.5 block break-words text-[11px] text-slate-500 dark:text-slate-400">
                         {[store.city ? `${store.city}${store.state ? `/${store.state}` : ""}` : null, store.neighborhoods.length > 0 ? `${store.neighborhoods[0]}${store.radiusKm > 0 ? ` · raio ${store.radiusKm} km` : ""}` : null].filter(Boolean).join(" · ") || (store.kind || "Loja")}
@@ -471,7 +466,7 @@ export default function LojasPage() {
                     >
                       <td className="px-5 py-2 xl:py-3.5">
                         <div className="flex min-w-0 items-center gap-3">
-                          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-[#C4D600]/20 text-[#051647] dark:bg-[#C4D600]/15 dark:text-[#C4D600]"><StoreIcon className="h-4 w-4" /></span>
+                          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-[#002187]/10 text-[#002187] dark:bg-[#C4D600]/15 dark:text-[#C4D600]"><StoreIcon className="h-4 w-4" /></span>
                           <span className="min-w-0">
                             <span className="block truncate text-xs font-semibold text-slate-900 group-hover:text-[#002187] dark:text-white dark:group-hover:text-[#C4D600]">
                               {storeDisplayName(store)}
@@ -483,7 +478,7 @@ export default function LojasPage() {
                       <td className="px-4 py-2 xl:py-3.5 text-xs text-slate-600 dark:text-slate-300">{store.city ? `${store.city}${store.state ? `/${store.state}` : ""}` : "—"}</td>
                       <td className="max-w-64 truncate px-4 py-2 xl:py-3.5 text-xs text-slate-600 dark:text-slate-300">{store.neighborhoods.length > 0 ? `${store.neighborhoods[0]}${store.radiusKm > 0 ? ` · raio ${store.radiusKm} km` : ""}` : "Clientes vinculados pelas vendas"}</td>
                       <td className="px-4 py-2 xl:py-3.5">
-                        <span className={`inline-flex whitespace-nowrap rounded-full px-2 py-1 text-[10px] font-semibold ${store.active ? "bg-[#C4D600]/20 text-[#051647] dark:text-[#C4D600]" : "bg-slate-100 text-slate-500 dark:bg-slate-800"}`}>{store.active ? "Ativa" : "Inativa"}</span>
+                        <span className={`inline-flex whitespace-nowrap rounded-full px-2 py-1 text-[10px] font-semibold ${store.active ? "bg-[#002187]/10 text-[#002187] dark:text-[#C4D600]" : "bg-slate-100 text-slate-500 dark:bg-slate-800"}`}>{store.active ? "Ativa" : "Inativa"}</span>
                       </td>
                       <td className="px-5 py-2 xl:py-3.5 text-right text-xs font-semibold text-slate-600 dark:text-slate-300">
                         {countsLoading && counts[String(store.number)] === undefined ? (

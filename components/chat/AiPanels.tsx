@@ -15,7 +15,7 @@ async function askAi<T>(conversationId: string, action: "summary" | "products"):
 }
 
 const SENTIMENT = {
-  positivo: "bg-[#C4D600]/30 text-[#051647] dark:text-[#C4D600]",
+  positivo: "bg-[#002187]/10 text-[#002187] dark:text-[#C4D600]",
   neutro: "bg-slate-100 text-slate-600 dark:bg-white/10 dark:text-slate-300",
   negativo: "bg-red-50 text-red-700 dark:bg-red-500/15 dark:text-red-300",
 };

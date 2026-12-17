@@ -25,7 +25,7 @@ export const STATUS_META: Record<string, { label: string; tone: string }> = {
   draft: { label: "Rascunho", tone: "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300" },
   preparing: { label: "Preparando", tone: "bg-blue-50 text-[#002187] dark:bg-blue-900/30 dark:text-blue-200" },
   scheduled: { label: "Agendada", tone: "bg-blue-50 text-[#002187] dark:bg-blue-900/30 dark:text-blue-200" },
-  sending: { label: "Enviando", tone: "bg-[#C4D600]/25 text-[#051647] dark:text-[#C4D600]" },
+  sending: { label: "Enviando", tone: "bg-[#002187]/10 text-[#002187] dark:text-[#C4D600]" },
   paused: { label: "Pausada", tone: "bg-[#F7915E]/20 text-[#9a3d12] dark:text-[#F7915E]" },
   sent: { label: "Enviada", tone: "bg-emerald-50 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300" },
   canceled: { label: "Cancelada", tone: "bg-slate-100 text-slate-500 dark:bg-slate-800 dark:text-slate-400" },

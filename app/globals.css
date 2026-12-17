@@ -28,6 +28,30 @@
   --color-intel-warning: #fbb315;
   --color-intel-serious: #f18a59;
   --color-intel-critical: #dc3c3d;
+  /*
+   * Leitura: só o TEXTO cinza escurece (fundos e bordas slate continuam iguais). O slate-400 padrão tem contraste
+   * 2,6:1 no branco; aqui passa de 4,5:1. O text-xs nunca fica abaixo de 12 px, nem no notebook (html a 15 px).
+   */
+  --text-color-slate-400: #64748b;
+  --text-color-slate-500: #4f5d73;
+  --text-xs: max(0.75rem, 12px);
+}
+
+/* Piso de tamanho das letras miúdas do CRM (antes 7 a 11 px). */
+@layer utilities {
+  .text-\[7px\],
+  .text-\[8px\],
+  .text-\[9px\] {
+    font-size: 10.5px;
+  }
+  .text-\[10px\],
+  .text-\[10\.5px\] {
+    font-size: 11.5px;
+  }
+  .text-\[11px\],
+  .text-\[11\.5px\] {
+    font-size: 12.5px;
+  }
 }
 
 /* Inter Typography System */
@@ -286,6 +310,43 @@ body {
 }
 
 /*
+ * Padrão único das tabelas do CRM: mesmo cabeçalho em todas, fixo no topo enquanto a lista rola dentro do card.
+ * Vale para toda tabela que já fica num contêiner de rolagem; prévias de e-mail usam role="presentation" e ficam fora.
+ */
+table:not([role="presentation"]) > thead th {
+  background-color: #f1f4f9;
+  color: #3b4963;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+  box-shadow: inset 0 -1px 0 #dbe1ea;
+}
+table:not([role="presentation"]) > thead th button {
+  color: inherit;
+  font-size: inherit;
+  font-weight: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+}
+table:not([role="presentation"]) > tbody > tr {
+  transition: background-color 120ms ease;
+}
+:is(.overflow-x-auto, .overflow-auto, .overflow-y-auto) > table:not([role="presentation"]) > thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+}
+@media (min-width: 768px) {
+  .overflow-x-auto:has(> table:not([role="presentation"])) {
+    max-height: max(22rem, calc(100dvh - 11rem));
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: rgb(100 116 139 / 0.45) transparent;
+  }
+}
+
+/*
  * Tabelas largas no celular: rolagem lateral contida no próprio card e a 1ª coluna (nome/cliente/loja) fixa
  * à esquerda, para nunca perder de vista de quem é a linha.
  */
@@ -296,6 +357,10 @@ body {
     z-index: 1;
     background-color: #ffffff;
     box-shadow: 1px 0 0 rgb(226 232 240);
+  }
+  .table-sticky-first thead th:first-child {
+    z-index: 3;
+    background-color: #f1f4f9;
   }
   .dark .table-sticky-first :is(th, td):first-child {
     background-color: #07194f;

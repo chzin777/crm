@@ -1,5 +1,7 @@
 "use client";
 
+import { PageHeader } from "@/components/PageHeader";
+import { TodayPanel } from "@/components/dashboard/TodayPanel";
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { motion } from "motion/react";
@@ -204,12 +206,13 @@ export default function PainelPage() {
   const activeShare = data && data.kpis.base.total > 0 ? (data.kpis.buyers.value / data.kpis.base.total) * 100 : null;
 
   return (
-    <main className="w-full min-w-0 space-y-6 px-0 pb-12 pt-1 sm:px-8 sm:pt-8 laptop:space-y-4 laptop:px-0 laptop:pt-1">
+    <main className="w-full min-w-0 space-y-6 pb-12 laptop:space-y-5">
       <LoadingBar active={loading && !!data} />
-      <header className="flex flex-col justify-between gap-5 2xl:flex-row 2xl:items-end">
+      <PageHeader title="Painel" description="O que precisa de você agora e como está a carteira de clientes." />
+      <TodayPanel />
+      <section aria-labelledby="relationship-title" className="flex flex-col justify-between gap-4 pt-2 2xl:flex-row 2xl:items-end">
         <div>
-          <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-indigo-600 dark:text-[#C4D600]">Relacionamento · CRM + ERP</p>
-          <h1 className="mt-1 text-[28px] font-semibold tracking-tight text-slate-900 dark:text-white">Clientes e Relacionamento</h1>
+          <h2 id="relationship-title" className="text-lg font-semibold tracking-tight text-[#051647] dark:text-white">Clientes e relacionamento</h2>
           <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
             Base, recompra, retenção e satisfação
             {data && <span className="text-slate-400 dark:text-slate-500"> · {formatDay(data.period.startDay)} a {formatDay(data.period.endDay)} {COMPARE_LABELS[data.filters.compare]} ({formatDay(data.period.compareStart)} a {formatDay(data.period.compareEnd)})</span>}
@@ -226,7 +229,7 @@ export default function PainelPage() {
           <FilterSelect icon={UserRound} label="Vendedor" allLabel="Todos os vendedores" value={filters.seller} options={(options?.sellers ?? []).map((seller) => ({ value: seller, label: seller }))} onChange={(seller) => setFilters((current) => ({ ...current, seller }))} />
           <RefreshButton loading={loading} onClick={() => setReloadToken((token) => token + 1)} />
         </div>
-      </header>
+      </section>
 
       {result?.error && <p role="alert" className="rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700 dark:border-rose-500/20 dark:bg-rose-500/10 dark:text-rose-300">{result.error}</p>}
 

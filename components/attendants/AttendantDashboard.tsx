@@ -1,5 +1,6 @@
 "use client";
 
+import { PageHeader, pagePrimaryButton, pageSecondaryButton } from "@/components/PageHeader";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Bar, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
@@ -152,7 +153,7 @@ function verdict(item: Pick<Item, "aiStatus" | "aiQualified" | "manualDecision">
   return item.aiQualified ? { label: "Validado pela IA", tone: "ok" as const } : { label: "Interação superficial", tone: "bad" as const };
 }
 const VERDICT_CLASS = {
-  ok: "bg-[#C4D600]/20 text-[#051647] ring-[#C4D600]/50 dark:text-[#eaf28b]",
+  ok: "bg-[#002187]/10 text-[#002187] ring-[#002187]/20 dark:text-[#eaf28b]",
   wait: "bg-slate-500/10 text-slate-600 ring-slate-500/20 dark:text-slate-300",
   bad: "bg-rose-500/10 text-rose-700 ring-rose-500/20 dark:text-rose-300",
 };
@@ -332,24 +333,19 @@ export function AttendantDashboard() {
   const kpis = data?.kpis;
 
   return (
-    <main className="w-full min-w-0 space-y-5 px-3 pb-24 pt-4 md:px-6 md:pt-6">
-      <header className="flex flex-wrap items-end justify-between gap-3">
-        <div className="min-w-0">
-          <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#F7915E]">Atendimento · WhatsApp + VMSet</p>
-          <h1 className="text-2xl font-bold tracking-tight text-[#051647] dark:text-white">{title}</h1>
-          {subtitle && <p className="mt-0.5 text-sm text-slate-500 dark:text-slate-400">{subtitle}</p>}
-        </div>
+    <main className="w-full min-w-0 space-y-5 pb-24">
+      <PageHeader title={title} description={subtitle}>
         {canConfigure && (
-          <div className="flex flex-wrap items-center gap-2">
-            <button type="button" onClick={() => setRulesOpen(true)} className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 text-sm font-semibold text-[#051647] transition-colors hover:bg-slate-50 dark:border-white/10 dark:bg-white/5 dark:text-white dark:hover:bg-white/10">
+          <>
+            <button type="button" onClick={() => setRulesOpen(true)} className={pageSecondaryButton}>
               <Settings2 className="h-4 w-4" /> Regras
             </button>
-            <button type="button" onClick={openGoals} title="As metas de atendentes e vendedores ficam em Vendas › Metas" className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-xl bg-[#051647] px-4 text-sm font-semibold text-white transition-colors hover:bg-[#002187] dark:bg-[#C4D600] dark:text-[#051647] dark:hover:bg-[#d4e33a]">
+            <button type="button" onClick={openGoals} title="As metas de atendentes e vendedores ficam em Vendas › Metas" className={pagePrimaryButton}>
               <Target className="h-4 w-4" /> Metas em Vendas › Metas
             </button>
-          </div>
+          </>
         )}
-      </header>
+      </PageHeader>
 
       <div className="flex flex-wrap items-center gap-2">
         <SegmentedControl<RangePreset> label="Período" value={preset} onChange={choosePreset} options={[{ value: "today", label: "Hoje" }, { value: "week", label: "Esta semana" }, { value: "month", label: "Este mês" }, { value: "custom", label: "Personalizado" }]} />

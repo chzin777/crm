@@ -25,7 +25,7 @@ const cep = (value: string) => (value.length === 8 ? `${value.slice(0, 5)}-${val
 
 function Chip({ on, icon: Icon, label }: { on: boolean; icon: typeof MapPin; label: string }) {
   return (
-    <span className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-medium ${on ? "bg-[#C4D600]/25 text-[#051647] dark:text-[#C4D600]" : "bg-slate-100 text-slate-400 line-through dark:bg-slate-800"}`}>
+    <span className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-medium ${on ? "bg-[#002187]/10 text-[#002187] dark:text-[#C4D600]" : "bg-slate-100 text-slate-400 line-through dark:bg-slate-800"}`}>
       <Icon className="h-3 w-3 shrink-0" />{label}
     </span>
   );

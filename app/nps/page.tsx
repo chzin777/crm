@@ -1,5 +1,6 @@
 "use client";
 
+import { PageHeader, pagePrimaryButton } from "@/components/PageHeader";
 import { useCallback, useEffect, useState } from "react";
 import { EntityDialog } from "@/components/EntityDialog";
 import { LoadingSpinner } from "@/components/LoadingSpinner";
@@ -227,20 +228,17 @@ export default function NpsPage() {
     <div>
       <div>
 
-        <main className="min-w-0 space-y-6 px-0 pb-6 pt-1 sm:p-8 laptop:space-y-4 laptop:px-0 laptop:pt-1">
+        <main className="min-w-0 space-y-6 pb-6 laptop:space-y-4">
+          <PageHeader
+            title="Monitor de Satisfação do Cliente (NPS)"
+            description="Acompanhe avaliações, tendências e comentários das pesquisas."
+            meta={<span className="inline-flex items-center gap-1.5"><CalendarDays className="h-3.5 w-3.5" />Últimas 6 semanas · {overallMetrics.count} respostas registradas</span>}
+          >
+            <button type="button" onClick={() => { setResponseFormError(""); setIsResponseFormOpen(true); }} className={pagePrimaryButton}>
+              <Check className="h-4 w-4" />Registrar resposta
+            </button>
+          </PageHeader>
           {(configError || responsesError) && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{configError || responsesError}</p>}
-          <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
-            <div>
-              <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Monitor de Satisfação do Cliente (NPS)</h1>
-              <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Acompanhe avaliações, tendências e comentários das pesquisas.</p>
-            </div>
-            <div className="flex flex-wrap items-center gap-3">
-              <span className="inline-flex items-center gap-1.5 text-[11px] text-slate-400"><CalendarDays className="h-3.5 w-3.5" />Últimas 6 semanas · {overallMetrics.count} respostas registradas</span>
-              <button type="button" onClick={() => { setResponseFormError(""); setIsResponseFormOpen(true); }} className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#051647] px-3 text-xs font-semibold text-white hover:bg-[#002187] dark:bg-[#C4D600] dark:text-[#051647] cursor-pointer hover:cursor-pointer">
-                <Check className="h-3.5 w-3.5" />Registrar resposta
-              </button>
-            </div>
-          </div>
           {configSaving && <LoadingSpinner label="Salvando configuração no banco..." size={32} />}
           {messageError && !editingSurvey && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">{messageError}</p>}
           {responseFormError && !isResponseFormOpen && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">{responseFormError}</p>}
@@ -257,7 +255,7 @@ export default function NpsPage() {
           <section aria-label="Indicadores gerais de NPS" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
             {[
               { label: "Avaliações recebidas", value: overallMetrics.count, detail: "nas duas pesquisas", icon: MessageSquare, color: "bg-blue-50 text-[#002187] dark:bg-blue-950/50 dark:text-[#C4D600]" },
-              { label: "NPS geral", value: overallMetrics.count ? overallMetrics.nps : "—", detail: "promotores menos detratores", icon: Award, color: "bg-[#C4D600]/20 text-[#051647] dark:bg-[#C4D600]/15 dark:text-[#C4D600]" },
+              { label: "NPS geral", value: overallMetrics.count ? overallMetrics.nps : "—", detail: "promotores menos detratores", icon: Award, color: "bg-[#002187]/10 text-[#002187] dark:bg-[#C4D600]/15 dark:text-[#C4D600]" },
               { label: "Nota média", value: overallMetrics.count ? `${overallMetrics.average}/10` : "—", detail: "média das notas recebidas", icon: Star, color: "bg-amber-50 text-amber-600 dark:bg-amber-950/40 dark:text-amber-300" },
               { label: "Promotores", value: overallMetrics.count ? `${overallMetrics.promoterPercent}%` : "—", detail: "notas 9 e 10", icon: TrendingUp, color: "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300" },
             ].map((metric) => {

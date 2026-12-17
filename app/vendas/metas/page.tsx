@@ -1,5 +1,6 @@
 "use client";
 
+import { PageHeader, pagePrimaryButton, pageSecondaryButton } from "@/components/PageHeader";
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { ChevronLeft, ChevronRight, CopyPlus, Hash, RefreshCw, Save, Search, Store, Tag, Target, Users, Wallet } from "lucide-react";
@@ -239,22 +240,15 @@ function SellerGoals() {
   }, [paged.items, view]);
 
   return (
-    <main className="w-full min-w-0 space-y-4 px-3 pb-24 pt-4 md:px-6 md:pt-6">
-      <header className="flex flex-wrap items-end justify-between gap-3">
-        <div className="min-w-0">
-          <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#F7915E]">Vendas</p>
-          <h1 className="text-2xl font-bold tracking-tight text-[#051647] dark:text-white">Metas de vendedores e atendentes</h1>
-          <p className="mt-0.5 text-sm text-slate-500 dark:text-slate-400">Vendedores: meta mensal em R$ ou quantidade (a loja soma os vendedores e a empresa soma as lojas). Atendentes: meta de vendas e faturamento do atendimento no WhatsApp.</p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <button type="button" onClick={() => void sync()} disabled={syncing} title="Busca no VMSET os vendedores ativos com venda nos últimos 60 dias" className={`${button} border border-slate-200 text-slate-700 hover:bg-slate-50 dark:border-white/10 dark:text-slate-200 dark:hover:bg-white/5`}>
-            <RefreshCw className={`h-4 w-4 ${syncing ? "animate-spin" : ""}`} />Atualizar vendedores
-          </button>
-          <button type="button" onClick={() => void save()} disabled={!changedCount || saving} className={`${button} bg-[#051647] text-white hover:bg-[#002187] dark:bg-[#C4D600] dark:text-[#051647]`}>
-            <Save className="h-4 w-4" />{saving ? "Salvando..." : changedCount ? `Salvar (${changedCount})` : "Salvar"}
-          </button>
-        </div>
-      </header>
+    <main className="w-full min-w-0 space-y-4 pb-24">
+      <PageHeader title="Metas de vendedores e atendentes" description="Vendedores: meta mensal em R$ ou quantidade, somada por loja e na empresa. Atendentes: meta de vendas e faturamento do WhatsApp.">
+        <button type="button" onClick={() => void sync()} disabled={syncing} title="Busca no VMSET os vendedores ativos com venda nos últimos 60 dias" className={pageSecondaryButton}>
+          <RefreshCw className={`h-4 w-4 ${syncing ? "animate-spin" : ""}`} />Atualizar vendedores
+        </button>
+        <button type="button" onClick={() => void save()} disabled={!changedCount || saving} className={pagePrimaryButton}>
+          <Save className="h-4 w-4" />{saving ? "Salvando..." : changedCount ? `Salvar (${changedCount})` : "Salvar"}
+        </button>
+      </PageHeader>
 
       <NetworkGoalPanel month={month} full={view === "geral"} />
 
@@ -276,11 +270,11 @@ function SellerGoals() {
           {company.target > 0 && <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-white/15"><div className="h-full rounded-full bg-[#C4D600]" style={{ width: `${Math.min(100, company.percent)}%` }} /></div>}
         </div>
         <div className={`${cardClass} p-4`}>
-          <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400"><Store className="h-4 w-4 text-[#F7915E]" />Lojas com meta</p>
+          <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400"><Store className="h-4 w-4 text-[#002187]" />Lojas com meta</p>
           <p className="mt-1 text-2xl font-bold tabular-nums text-[#051647] dark:text-white">{stores.filter(hasGoal).length}<span className="text-sm font-medium text-slate-400"> de {stores.length}</span></p>
         </div>
         <div className={`${cardClass} p-4`}>
-          <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400"><Users className="h-4 w-4 text-[#F7915E]" />Vendedores com meta</p>
+          <p className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400"><Users className="h-4 w-4 text-[#002187]" />Vendedores com meta</p>
           <p className="mt-1 text-2xl font-bold tabular-nums text-[#051647] dark:text-white">{withGoal}<span className="text-sm font-medium text-slate-400"> de {sellers.length}</span></p>
         </div>
       </section>

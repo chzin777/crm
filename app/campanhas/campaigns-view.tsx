@@ -1734,7 +1734,7 @@ export function CampaignsView({ results }: { results?: CampaignResult[] } = {}) 
               <RefreshCw className="h-4 w-4" />
               Atualizar
             </button>
-            <button type="button" onClick={openCreateCampaign} className="inline-flex h-10 items-center gap-2 rounded-lg bg-[#051647] px-3.5 text-sm font-semibold text-white shadow-sm hover:bg-[#002187] dark:bg-[#C4D600] dark:text-[#051647] dark:hover:bg-[#CFDB6D] cursor-pointer">
+            <button type="button" onClick={openCreateCampaign} className="inline-flex h-10 items-center gap-2 rounded-lg bg-[#C4D600] px-4 text-sm font-semibold text-[#051647] shadow-sm hover:bg-[#b3c400] cursor-pointer">
               <Plus className="h-4 w-4" />
               Nova campanha
             </button>
@@ -1866,7 +1866,7 @@ export function CampaignsView({ results }: { results?: CampaignResult[] } = {}) 
                       </td>
                       <td className="px-4 py-2 xl:py-3.5">
                         <div className="flex min-w-0 items-center gap-3">
-                          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-[#C4D600]/20 text-[#051647] dark:bg-[#C4D600]/15 dark:text-[#C4D600]"><WhatsAppIcon className="h-4 w-4 fill-current" /></span>
+                          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-[#002187]/10 text-[#002187] dark:bg-[#C4D600]/15 dark:text-[#C4D600]"><WhatsAppIcon className="h-4 w-4 fill-current" /></span>
                           <span className="min-w-0"><span className="block max-w-64 truncate text-xs font-semibold text-slate-900 group-hover:text-[#002187] dark:text-white dark:group-hover:text-[#C4D600]" title={row.nome}>{row.nome}</span><span className="mt-0.5 block text-[10px] text-slate-400">{row.origem}</span>
                             <span className="mt-1 flex max-w-64 flex-wrap gap-1">
                               <span className="inline-flex max-w-full items-center gap-1 rounded-md bg-slate-100 px-1.5 py-0.5 text-[9px] font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-300" title={row.mensagem}><FileText className="h-2.5 w-2.5 shrink-0" /><span className="truncate">{row.mensagem}</span></span>

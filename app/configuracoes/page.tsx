@@ -1,5 +1,6 @@
 ﻿"use client";
 
+import { PageHeader } from "@/components/PageHeader";
 import { DEFAULT_ATTENDANT_FALLBACK } from "@/lib/attendant-variables";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { LoadingSpinner } from "@/components/LoadingSpinner";
@@ -78,7 +79,7 @@ function SettingsCard({ title, description, icon: Icon, children }: {
   return (
     <section className="rounded-xl border border-slate-200 bg-white p-5 shadow-xs dark:border-slate-800 dark:bg-[#07194f] sm:p-6">
       <div className="mb-5 flex items-start gap-3">
-        <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-[#C4D600]/20 text-[#051647] dark:bg-[#C4D600]/15 dark:text-[#C4D600]"><Icon className="h-4 w-4" /></span>
+        <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-[#002187]/10 text-[#002187] dark:bg-[#C4D600]/15 dark:text-[#C4D600]"><Icon className="h-4 w-4" /></span>
         <div><h2 className="text-sm font-bold text-slate-900 dark:text-white">{title}</h2><p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">{description}</p></div>
       </div>
       {children}
@@ -215,16 +216,10 @@ export default function ConfiguracoesPage() {
     <div>
       <div>
 
-        <main className="mx-auto w-full max-w-5xl space-y-6 p-6 sm:p-8">
+        <main className="w-full max-w-5xl space-y-6 pb-10">
+          <PageHeader title="Configurações do CRM" description="Gerencie os dados da loja, automações, notificações e canais de atendimento." meta="Salve as alterações para aplicá-las." />
           {settingsLoading && <LoadingSpinner label="Carregando configurações do banco..." />}
           {settingsError && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">{settingsError}</p>}
-          <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
-            <div>
-              <h1 className="text-2xl font-bold text-slate-900 dark:text-white">Configurações do CRM</h1>
-              <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Gerencie os dados da loja, automações, notificações e canais de atendimento.</p>
-            </div>
-            <span className="text-[10px] text-slate-400">Salve as alterações para aplicá-las.</span>
-          </div>
 
           {loadError && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">{loadError}</p>}
 

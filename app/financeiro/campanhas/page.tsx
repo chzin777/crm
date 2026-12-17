@@ -18,7 +18,7 @@ import {
   type BillingWizardState, type WizardStage, type WizardTemplate,
 } from "@/lib/billing/wizard";
 import {
-  BillingFiltersForm, PageHeader, StatusBadge, brDateTime, cardClass, defaultFilters, filtersBody, filtersFromQuery, ghostButton, inputClass, money, primaryButton, readJson, shiftDay, titleName, today,
+  BillingFiltersForm, PageHeader, StatusBadge, brDateTime, cardClass, defaultFilters, filtersBody, filtersFromQuery, ghostButton, inputClass, money, pagePrimaryButton, readJson, shiftDay, titleName, today,
   type FilterState,
 } from "@/components/financeiro/shared";
 
@@ -97,10 +97,10 @@ export default function CampanhasCobrancaPage() {
   }
 
   return (
-    <main className="min-w-0 space-y-5 px-0 pb-6 pt-1 sm:p-8 laptop:space-y-4 laptop:px-0 laptop:pt-1">
+    <main className="min-w-0 space-y-5 pb-6 laptop:space-y-4">
       <PageHeader title="Campanhas de Cobrança" description="Envio em lote da 1ª ou 2ª chamada com modelo aprovado, prévia antes do disparo e acompanhamento da entrega.">
         <button type="button" className={ghostButton} onClick={() => void load()}><RefreshCw className="h-3.5 w-3.5" />Atualizar</button>
-        {canSend && <button type="button" className={primaryButton} onClick={() => setCreating(true)}><Plus className="h-3.5 w-3.5" />Nova campanha</button>}
+        {canSend && <button type="button" className={pagePrimaryButton} onClick={() => setCreating(true)}><Plus className="h-4 w-4" />Nova campanha</button>}
       </PageHeader>
 
       {!campaigns ? (
@@ -128,7 +128,7 @@ export default function CampanhasCobrancaPage() {
                 </header>
                 {campaign.pauseReason && <p className="break-words rounded-lg bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-800 dark:bg-amber-500/10 dark:text-amber-200">{campaign.pauseReason}</p>}
                 <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-white/10">
-                  <div className="h-full rounded-full bg-[#C4D600] transition-[width]" style={{ width: `${queued ? Math.round((done / queued) * 100) : 100}%` }} />
+                  <div className="h-full rounded-full bg-[#002187] transition-[width]" style={{ width: `${queued ? Math.round((done / queued) * 100) : 100}%` }} />
                 </div>
                 <div className="grid min-w-0 grid-cols-3 gap-2 text-center sm:grid-cols-6">
                   <Count label="Na fila" value={sum(campaign.counts, ["pending", "sending"])} />

@@ -1,5 +1,6 @@
 "use client";
 
+import { PageHeader, pagePrimaryButton } from "@/components/PageHeader";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { AlarmClock, CalendarCheck, CalendarClock, CalendarDays, CalendarRange, Check, ChevronLeft, ChevronRight, List, MessageSquare, Plus, Search, UserRound, X } from "lucide-react";
@@ -170,7 +171,7 @@ export default function AgendaPage() {
   const summary = data?.summary;
   const cards = [
     { label: "Atrasados", value: summary?.overdue, hint: "Passaram da hora marcada", icon: AlarmClock, tone: summary?.overdue ? "text-rose-600 dark:text-rose-300" : "text-slate-400", period: "any", status: "overdue" },
-    { label: "Hoje", value: summary?.today, hint: "Pendentes para hoje", icon: CalendarClock, tone: "text-[#F7915E]", period: "today", status: "pending" },
+    { label: "Hoje", value: summary?.today, hint: "Pendentes para hoje", icon: CalendarClock, tone: "text-[#002187]", period: "today", status: "pending" },
     { label: "Próximos 7 dias", value: summary?.next7, hint: "Pendentes, contando hoje", icon: CalendarRange, tone: "text-[#002187] dark:text-sky-300", period: "next7", status: "pending" },
     { label: "Concluídos", value: summary?.completedMonth, hint: "Da agenda deste mês", icon: CalendarCheck, tone: "text-[#7c8800] dark:text-[#C4D600]", period: "month", status: "completed" },
   ] as const;
@@ -218,14 +219,9 @@ export default function AgendaPage() {
 
   return (
     <div className="w-full min-w-0 space-y-4 pb-24 lg:pb-4">
-      <header className="flex flex-wrap items-end justify-between gap-3">
-        <div className="min-w-0">
-          <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#F7915E]">Atendimento</p>
-          <h1 className="text-2xl font-bold tracking-tight text-[#051647] dark:text-white">Agenda de retornos</h1>
-          <p className="mt-0.5 text-sm text-slate-500 dark:text-slate-400">Clientes com retorno agendado, no horário de Brasília.</p>
-        </div>
-        {canWrite && <button type="button" onClick={() => setPicking(true)} className={primaryButton}><Plus className="h-4 w-4" />Novo retorno</button>}
-      </header>
+      <PageHeader title="Agenda de retornos" description="Clientes com retorno agendado, no horário de Brasília.">
+        {canWrite && <button type="button" onClick={() => setPicking(true)} className={pagePrimaryButton}><Plus className="h-4 w-4" />Novo retorno</button>}
+      </PageHeader>
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         {cards.map((card) => (

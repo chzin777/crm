@@ -195,7 +195,7 @@ export const YearView = memo(function YearView({ state, stores, codes, selectedS
 
         <section className={`${cardClass} flex min-w-0 flex-col p-4 lg:col-span-7 lg:p-5`}>
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <h2 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400"><Activity className="h-4 w-4 text-[#F7915E]" />Mês a mês</h2>
+            <h2 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400"><Activity className="h-4 w-4 text-[#002187]" />Mês a mês</h2>
             <div className="flex flex-wrap items-center gap-3 text-[11px] font-semibold text-slate-500 dark:text-slate-400">
               <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm bg-[#002187] dark:bg-[#C4D600]" />{year}</span>
               <span className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm bg-slate-300 dark:bg-slate-500" />{year - 1}</span>
@@ -208,7 +208,7 @@ export const YearView = memo(function YearView({ state, stores, codes, selectedS
 
       <div className="grid min-w-0 gap-4 lg:grid-cols-12">
         <section className={`${cardClass} min-w-0 self-start p-4 lg:col-span-7 lg:p-5`}>
-          <h2 className="mb-3 flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400"><History className="h-4 w-4 text-[#F7915E]" />Comparativo por mês</h2>
+          <h2 className="mb-3 flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400"><History className="h-4 w-4 text-[#002187]" />Comparativo por mês</h2>
           <div className="overflow-x-auto">
             <table className="w-full text-right text-xs tabular-nums max-sm:[&_td]:px-1 max-sm:[&_th]:px-1 sm:text-sm">
               <thead>

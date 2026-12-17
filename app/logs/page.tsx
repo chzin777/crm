@@ -1,7 +1,8 @@
 "use client";
 
+import { PageHeader, pageSecondaryButton } from "@/components/PageHeader";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ChevronLeft, ChevronRight, Loader2, RotateCw, ScrollText, Search } from "lucide-react";
+import { ChevronLeft, ChevronRight, Loader2, RotateCw, Search } from "lucide-react";
 import { FormSelect } from "@/components/FormSelect";
 
 type LogRow = { id: string; at: string; userName: string; userEmail: string; method: string; path: string; area: string; action: string; details: Record<string, unknown> | null; ip: string | null };
@@ -75,15 +76,11 @@ export default function LogsPage() {
 
   return (
     <div className="min-w-0 space-y-5">
-      <header className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h1 className="flex items-center gap-2 text-2xl font-bold tracking-tight text-[#051647] dark:text-white"><ScrollText className="h-6 w-6 shrink-0" />Logs do sistema</h1>
-          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">Quem fez o quê no CRM, com data e hora. Registra toda ação que altera dados (criar, alterar, excluir, ativar, pausar, enviar).</p>
-        </div>
-        <button type="button" onClick={() => void load()} disabled={loading} className="inline-flex h-10 cursor-pointer items-center gap-2 rounded-lg border border-slate-200 px-3 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:cursor-wait disabled:opacity-60 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800">
+      <PageHeader title="Logs do sistema" description="Quem fez o quê no CRM, com data e hora. Registra toda ação que altera dados (criar, alterar, excluir, ativar, pausar, enviar).">
+        <button type="button" onClick={() => void load()} disabled={loading} className={pageSecondaryButton}>
           <RotateCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />Atualizar
         </button>
-      </header>
+      </PageHeader>
 
       <div className="flex flex-wrap items-end gap-2">
         <label className="relative min-w-0 flex-1 basis-60">

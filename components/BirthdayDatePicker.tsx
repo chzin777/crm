@@ -230,7 +230,7 @@ export function BirthdayDatePicker({ value, onChange, label = "Data de nasciment
                     setVisibleMonth((current) => new Date(year, current.getMonth(), 1));
                     setShowYears(false);
                   }}
-                  className={`h-9 rounded-lg text-xs font-semibold transition-colors hover:bg-[#C4D600]/20 hover:text-[#051647] dark:hover:bg-[#C4D600]/15 dark:hover:text-[#C4D600] cursor-pointer hover:cursor-pointer ${visibleMonth.getFullYear() === year ? "bg-[#051647] text-white dark:bg-[#C4D600] dark:text-[#051647]" : "text-slate-700 dark:text-slate-200"}`}
+                  className={`h-9 rounded-lg text-xs font-semibold transition-colors hover:bg-[#002187]/10 hover:text-[#051647] dark:hover:bg-[#C4D600]/15 dark:hover:text-[#C4D600] cursor-pointer hover:cursor-pointer ${visibleMonth.getFullYear() === year ? "bg-[#051647] text-white dark:bg-[#C4D600] dark:text-[#051647]" : "text-slate-700 dark:text-slate-200"}`}
                 >
                   {year}
                 </button>
@@ -254,7 +254,7 @@ export function BirthdayDatePicker({ value, onChange, label = "Data de nasciment
                     type="button"
                     aria-label={`Escolher ano ${visibleMonth.getFullYear()}`}
                     onClick={() => setShowYears(true)}
-                    className="inline-flex h-8 items-center gap-0.5 rounded-lg px-1.5 text-xs font-semibold text-[#002187] transition-colors hover:bg-[#C4D600]/20 dark:text-[#C4D600] dark:hover:bg-[#C4D600]/15 cursor-pointer hover:cursor-pointer"
+                    className="inline-flex h-8 items-center gap-0.5 rounded-lg px-1.5 text-xs font-semibold text-[#002187] transition-colors hover:bg-[#002187]/10 dark:text-[#C4D600] dark:hover:bg-[#C4D600]/15 cursor-pointer hover:cursor-pointer"
                   >
                     {visibleMonth.getFullYear()}<ChevronDown className="h-3 w-3" />
                   </button>
@@ -294,7 +294,7 @@ export function BirthdayDatePicker({ value, onChange, label = "Data de nasciment
                         onChange(formatDateValue(visibleMonth.getFullYear(), visibleMonth.getMonth(), day));
                         setIsOpen(false);
                       }}
-                      className={`grid h-8 place-items-center rounded-lg text-xs transition-colors disabled:cursor-not-allowed disabled:opacity-30 cursor-pointer hover:cursor-pointer ${isSelected ? "bg-[#051647] font-bold text-white dark:bg-[#C4D600] dark:text-[#051647]" : "text-slate-700 hover:bg-[#C4D600]/20 hover:text-[#051647] dark:text-slate-200 dark:hover:bg-[#C4D600]/15 dark:hover:text-[#C4D600]"}`}
+                      className={`grid h-8 place-items-center rounded-lg text-xs transition-colors disabled:cursor-not-allowed disabled:opacity-30 cursor-pointer hover:cursor-pointer ${isSelected ? "bg-[#051647] font-bold text-white dark:bg-[#C4D600] dark:text-[#051647]" : "text-slate-700 hover:bg-[#002187]/10 hover:text-[#051647] dark:text-slate-200 dark:hover:bg-[#C4D600]/15 dark:hover:text-[#C4D600]"}`}
                     >
                       {day}
                     </button>

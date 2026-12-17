@@ -1,5 +1,6 @@
 "use client";
 
+import { PageHeader, pagePrimaryButton, pageSecondaryButton } from "@/components/PageHeader";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, Bell, CheckCircle2, Clock3, FileText, Image as ImageIcon, Pencil, Plus, RefreshCw, Search, Send, Star, Trash2, X, XCircle } from "lucide-react";
 import { ownTemplates } from "@/lib/meta-sample-templates";
@@ -53,7 +54,7 @@ type Filter = "Todos" | "Aprovados" | "Em análise" | "Rejeitados";
 
 const STATUS_LABEL: Record<string, string> = { APPROVED: "Aprovado", PENDING: "Em análise", REJECTED: "Rejeitado", PAUSED: "Pausado", DISABLED: "Desativado" };
 const STATUS_STYLE: Record<string, string> = {
-  APPROVED: "bg-[#C4D600]/25 text-[#051647] dark:bg-[#C4D600]/15 dark:text-[#C4D600]",
+  APPROVED: "bg-[#002187]/10 text-[#002187] dark:bg-[#C4D600]/15 dark:text-[#C4D600]",
   PENDING: "bg-[#F7915E]/15 text-[#9a3d12] dark:text-[#F7915E]",
 };
 const CATEGORY_LABEL: Record<string, string> = { UTILITY: "Utilidade", MARKETING: "Marketing", AUTHENTICATION: "Autenticação" };
@@ -167,7 +168,7 @@ export default function ModelosPage() {
     const count = (status: string) => templates.filter((template) => template.status === status).length;
     return [
       { label: "Modelos", filter: "Todos" as Filter, value: templates.length, detail: "cadastrados na conta", icon: FileText, color: "bg-[#051647]/10 text-[#051647] dark:bg-white/10 dark:text-white" },
-      { label: "Aprovados", filter: "Aprovados" as Filter, value: count("APPROVED"), detail: "prontos para envio", icon: CheckCircle2, color: "bg-[#C4D600]/20 text-[#051647] dark:bg-[#C4D600]/15 dark:text-[#C4D600]" },
+      { label: "Aprovados", filter: "Aprovados" as Filter, value: count("APPROVED"), detail: "prontos para envio", icon: CheckCircle2, color: "bg-[#002187]/10 text-[#002187] dark:bg-[#C4D600]/15 dark:text-[#C4D600]" },
       { label: "Em análise", filter: "Em análise" as Filter, value: count("PENDING"), detail: "aguardando a Meta", icon: Clock3, color: "bg-[#F7915E]/15 text-[#9a3d12] dark:text-[#F7915E]" },
       { label: "Rejeitados", filter: "Rejeitados" as Filter, value: count("REJECTED"), detail: "precisam de ajustes", icon: XCircle, color: "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300" },
     ];
@@ -392,28 +393,21 @@ export default function ModelosPage() {
     <div>
       <div>
 
-        <main className="min-w-0 space-y-6 px-0 pb-10 pt-1 sm:px-8 sm:pt-8 laptop:space-y-4 laptop:px-0 laptop:pt-1">
-          {error && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}
-
-          <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
-            <div>
-              <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">Modelos de mensagem</h1>
-              <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Crie modelos do WhatsApp, acompanhe a aprovação da Meta e envie notificações.</p>
-            </div>
-            <div className="flex items-center gap-3">
-              <button type="button" onClick={() => void load()} disabled={loading} className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-700 shadow-sm hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700 cursor-pointer">
+        <main className="min-w-0 space-y-6 pb-10 laptop:space-y-4">
+          <PageHeader title="Modelos de mensagem" description="Crie modelos do WhatsApp, acompanhe a aprovação da Meta e envie notificações.">
+              <button type="button" onClick={() => void load()} disabled={loading} className={pageSecondaryButton}>
                 <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} /> Atualizar
               </button>
               {NPS_SURVEY_TYPES.filter((surveyType) => !templates.some((template) => template.name === NPS_TEMPLATES[surveyType].name)).map((surveyType) => (
-                <button key={surveyType} type="button" onClick={() => openNpsPreset(surveyType)} title={`Modelo oficial pronto da pesquisa de 0 a 10 (${NPS_SURVEY_LABELS[surveyType].toLowerCase()}), usado fora da janela de 24 h`} className="inline-flex items-center gap-2 rounded-lg border border-[#C4D600] bg-[#C4D600]/15 px-3 py-2 text-sm font-medium text-[#051647] shadow-sm hover:bg-[#C4D600]/30 dark:text-[#C4D600] cursor-pointer">
+                <button key={surveyType} type="button" onClick={() => openNpsPreset(surveyType)} title={`Modelo oficial pronto da pesquisa de 0 a 10 (${NPS_SURVEY_LABELS[surveyType].toLowerCase()}), usado fora da janela de 24 h`} className={pageSecondaryButton}>
                   <Star className="h-4 w-4" /> NPS {NPS_SURVEY_LABELS[surveyType]}
                 </button>
               ))}
-              <button type="button" onClick={openCreate} className="inline-flex items-center gap-2 rounded-lg bg-[#051647] px-3 py-2 text-sm font-medium text-white shadow-sm hover:bg-[#002187] dark:bg-[#C4D600] dark:text-[#051647] dark:hover:bg-[#CFDB6D] cursor-pointer">
+              <button type="button" onClick={openCreate} className={pagePrimaryButton}>
                 <Plus className="h-4 w-4" /> Novo modelo
               </button>
-            </div>
-          </div>
+          </PageHeader>
+          {error && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</p>}
 
           <section aria-label="Resumo dos modelos" className="grid grid-cols-1 gap-3 sm:grid-cols-2 2xl:grid-cols-4">
             {metrics.map((metric) => {

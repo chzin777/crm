@@ -9,7 +9,7 @@ type Item = { label: string; value: string; hint: string; detail?: string; icon:
 
 const TONE: Record<Item["tone"], string> = {
   blue: "bg-[#002187]/10 text-[#002187] dark:bg-[#002187]/40 dark:text-white",
-  lime: "bg-[#C4D600]/25 text-[#051647] dark:bg-[#C4D600]/20 dark:text-[#C4D600]",
+  lime: "bg-[#002187]/10 text-[#002187] dark:bg-[#C4D600]/20 dark:text-[#C4D600]",
   orange: "bg-[#F7915E]/20 text-[#b4531f] dark:bg-[#F7915E]/20 dark:text-[#F7915E]",
   navy: "bg-[#051647]/10 text-[#051647] dark:bg-white/10 dark:text-white",
 };

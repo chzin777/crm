@@ -10,7 +10,7 @@ type LensesState = { contactId: string; status: "ok" | "no_cpf" | "unavailable";
 const STAGE_STYLE: Record<LensStage, { icon: LucideIcon; badge: string }> = {
   producao: { icon: Factory, badge: "bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300" },
   a_caminho: { icon: Truck, badge: "bg-blue-50 text-[#002187] dark:bg-blue-500/10 dark:text-blue-300" },
-  na_loja: { icon: PackageCheck, badge: "bg-[#C4D600]/20 text-[#051647] dark:bg-[#C4D600]/15 dark:text-[#C4D600]" },
+  na_loja: { icon: PackageCheck, badge: "bg-[#002187]/10 text-[#002187] dark:bg-[#C4D600]/15 dark:text-[#C4D600]" },
   entregue: { icon: CheckCircle2, badge: "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300" },
   cancelado: { icon: CircleSlash, badge: "bg-red-50 text-red-700 dark:bg-red-500/10 dark:text-red-300" },
 };

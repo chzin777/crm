@@ -125,7 +125,7 @@ export function SegmentSpreadsheetImport({
         onDrop={(event) => { event.preventDefault(); setDragging(false); if (!loading) void uploadAll(Array.from(event.dataTransfer.files ?? [])); }}
         className={`flex w-full min-w-0 items-center gap-3 rounded-xl border border-dashed px-3 py-3 text-left transition-colors disabled:cursor-wait disabled:opacity-70 cursor-pointer ${dragging ? "border-[#002187] bg-[#002187]/5 dark:border-[#C4D600] dark:bg-[#C4D600]/10" : "border-slate-300 bg-white hover:border-[#002187] hover:bg-[#002187]/5 dark:border-slate-600 dark:bg-[#07194f] dark:hover:border-[#C4D600] dark:hover:bg-[#C4D600]/10"}`}
       >
-        <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-[#C4D600]/25 text-[#051647] dark:text-[#C4D600]">
+        <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-[#002187]/10 text-[#002187] dark:text-[#C4D600]">
           {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileSpreadsheet className="h-4 w-4" />}
         </span>
         <span className="min-w-0">

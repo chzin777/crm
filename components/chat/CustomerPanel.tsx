@@ -261,7 +261,7 @@ export function CustomerPanel({ conversationId, canWrite, refreshKey, onNewFollo
                         <span className="block truncate font-medium text-slate-800 dark:text-slate-100">{campaign.name}</span>
                         <span className="text-[11px] text-slate-400">{campaign.sentAt ? dateTime(campaign.sentAt) : "Não enviada"}</span>
                       </span>
-                      <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold ${campaign.status === "failed" ? "bg-red-50 text-red-700 dark:bg-red-500/15 dark:text-red-300" : campaign.status === "replied" ? "bg-[#C4D600]/30 text-[#051647] dark:text-[#C4D600]" : "bg-slate-100 text-slate-600 dark:bg-white/10 dark:text-slate-300"}`}>
+                      <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold ${campaign.status === "failed" ? "bg-red-50 text-red-700 dark:bg-red-500/15 dark:text-red-300" : campaign.status === "replied" ? "bg-[#002187]/10 text-[#002187] dark:text-[#C4D600]" : "bg-slate-100 text-slate-600 dark:bg-white/10 dark:text-slate-300"}`}>
                         {CAMPAIGN_STATUS[campaign.status] ?? campaign.status}
                       </span>
                     </li>

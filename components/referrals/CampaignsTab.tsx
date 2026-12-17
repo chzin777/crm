@@ -173,7 +173,7 @@ export function CampaignsTab({ campaigns, reload, startNew = false, onCreated }:
                   <p className="break-words text-sm font-bold text-[#051647] dark:text-white">{campaign.name}</p>
                   {campaign.description && <p className="break-words text-xs text-slate-500 dark:text-slate-400">{campaign.description}</p>}
                 </div>
-                <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold ${campaign.isActive ? "bg-[#C4D600]/30 text-[#051647] dark:text-[#C4D600]" : "bg-slate-100 text-slate-500 dark:bg-white/10"}`}>{campaign.isActive ? "Ativa" : "Desligada"}</span>
+                <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold ${campaign.isActive ? "bg-[#002187]/10 text-[#002187] dark:text-[#C4D600]" : "bg-slate-100 text-slate-500 dark:bg-white/10"}`}>{campaign.isActive ? "Ativa" : "Desligada"}</span>
               </div>
               <div className="grid gap-2 text-xs sm:grid-cols-2">
                 <p className="min-w-0 break-words rounded-xl bg-slate-50 px-3 py-2 dark:bg-white/[0.04]"><span className="block text-[11px] font-semibold uppercase tracking-wide text-slate-400">Quem indica ganha</span>{prizeOf(campaign, "referrer")}</p>

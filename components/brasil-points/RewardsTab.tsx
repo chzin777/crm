@@ -74,7 +74,7 @@ export function RewardsTab() {
     <div className="grid min-w-0 gap-4 lg:grid-cols-2">
       <section className={`${cardClass} min-w-0 overflow-hidden`}>
         <div className="flex items-center justify-between gap-2 border-b border-slate-100 px-4 py-3 dark:border-white/10">
-          <h2 className="flex items-center gap-2 text-sm font-bold text-[#051647] dark:text-white"><Gift className="h-4 w-4 text-[#F7915E]" />Prêmios e benefícios</h2>
+          <h2 className="flex items-center gap-2 text-sm font-bold text-[#051647] dark:text-white"><Gift className="h-4 w-4 text-[#002187]" />Prêmios e benefícios</h2>
           {canEdit && <button type="button" onClick={() => setDraft({ ...EMPTY })} className={primaryButton}><Plus className="h-4 w-4" />Novo prêmio</button>}
         </div>
         {!rewards ? <div className="flex justify-center py-10"><LoadingSpinner label="Carregando..." size={28} /></div> : (
@@ -82,7 +82,7 @@ export function RewardsTab() {
             {rewards.length === 0 && <li className="px-4 py-8 text-center text-sm text-slate-400">Cadastre folgas, vale-compras, PIX/bônus ou brindes.</li>}
             {rewards.map((reward) => (
               <li key={reward.id} className="flex min-w-0 items-center gap-3 px-4 py-3">
-                {reward.imageUrl ? <img src={reward.imageUrl} alt="" className="h-11 w-11 shrink-0 rounded-lg object-cover" /> : <span className="grid h-11 w-11 shrink-0 place-items-center rounded-lg bg-[#C4D600]/20 text-[#051647] dark:text-[#C4D600]"><Gift className="h-5 w-5" /></span>}
+                {reward.imageUrl ? <img src={reward.imageUrl} alt="" className="h-11 w-11 shrink-0 rounded-lg object-cover" /> : <span className="grid h-11 w-11 shrink-0 place-items-center rounded-lg bg-[#002187]/10 text-[#002187] dark:text-[#C4D600]"><Gift className="h-5 w-5" /></span>}
                 <div className="min-w-0 flex-1">
                   <p className="break-words text-sm font-semibold text-slate-800 dark:text-slate-100">{reward.title}{!reward.isActive && <span className="ml-2 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold uppercase text-slate-500 dark:bg-white/10">Desligado</span>}</p>
                   <p className="text-xs text-slate-500 dark:text-slate-400">{reward.pointsCost.toLocaleString("pt-BR")} pontos · {reward.stockQuantity === null ? "estoque ilimitado" : `${reward.stockQuantity} em estoque`}</p>

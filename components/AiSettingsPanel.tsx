@@ -1,4 +1,5 @@
 "use client";
+import { PageHeader } from "@/components/PageHeader";
 import { useCallback, useEffect, useRef, useState, type ClipboardEvent, type ReactNode } from "react";
 import { AlertTriangle, ArrowRightLeft, Bot, BookOpenText, Check, CheckCircle2, ChevronDown, Coins, ExternalLink, FileText, FlaskConical, List, MessagesSquare, Mic, ImageIcon, MapPin, PackageSearch, Paperclip, PlugZap, RefreshCw, RotateCcw, Save, ScrollText, Search, Send, ShieldAlert, ShieldCheck, Sparkles, Trash2, UserRoundCheck, Wallet, X, XCircle } from "lucide-react";
 import { useToast } from "@/components/ToastProvider";
@@ -213,7 +214,7 @@ function Kpi({ icon: Icon, label, value, detail, percent, tone = "default" }: { 
       <p className="mt-1 truncate text-xl font-semibold tabular-nums text-[#051647] dark:text-white">{value}</p>
       {percent !== undefined && (
         <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-slate-100 dark:bg-white/10" role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(percent)}>
-          <div className={`h-full rounded-full ${tone === "warn" ? "bg-[#F7915E]" : "bg-[#C4D600]"}`} style={{ width: `${Math.min(100, Math.max(0, percent))}%` }} />
+          <div className={`h-full rounded-full ${tone === "warn" ? "bg-[#F7915E]" : "bg-[#002187]"}`} style={{ width: `${Math.min(100, Math.max(0, percent))}%` }} />
         </div>
       )}
       {detail && <p className="mt-1.5 truncate text-xs text-slate-500 dark:text-slate-400">{detail}</p>}
@@ -451,7 +452,7 @@ function Playground({ settings, onUsed }: { settings: AiSettings; onUsed: () => 
               )}
               {message.location && (
                 <a href={message.location.mapsUrl} target="_blank" rel="noopener noreferrer" className="block cursor-pointer overflow-hidden rounded-lg border border-slate-200 hover:border-[#002187] dark:border-slate-700" title="Abrir no Google Maps">
-                  <span className="flex h-20 items-center justify-center bg-[#C4D600]/20 text-[#051647] dark:text-[#C4D600]"><MapPin className="h-8 w-8" /></span>
+                  <span className="flex h-20 items-center justify-center bg-[#002187]/10 text-[#002187] dark:text-[#C4D600]"><MapPin className="h-8 w-8" /></span>
                   <span className="block space-y-0.5 px-2 py-1.5">
                     <span className="block text-[11px] font-bold text-[#051647] dark:text-white">{message.location.nome}</span>
                     <span className="block text-[10px] text-slate-500 dark:text-slate-300">{message.location.endereco}</span>
@@ -472,7 +473,7 @@ function Playground({ settings, onUsed }: { settings: AiSettings; onUsed: () => 
                 </div>
               )}
               {message.injection && <p className="inline-flex items-center gap-1 rounded-md bg-red-50 px-2 py-0.5 text-[10px] font-semibold text-red-700 dark:bg-red-500/15 dark:text-red-300" title="Só aparece no teste; no WhatsApp fica no log de segurança"><ShieldAlert className="h-3 w-3" />{message.injection.risk === "high" ? "Tentativa de manipulação detectada" : "Sinal fraco de manipulação"}: {message.injection.matches.join(", ")}</p>}
-              {message.stock?.map((item, index) => <p key={index} className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[10px] font-medium ${item.scenario === "unavailable_api" ? "bg-amber-50 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300" : "bg-[#C4D600]/15 text-[#051647] dark:text-[#C4D600]"}`} title="Só aparece no teste: consulta de estoque no VMSet"><PackageSearch className="h-3 w-3" />Estoque VMSet: “{item.term}”{item.region ? ` em ${item.region}` : ""} · {item.kind === "marca_ampla" ? `busca ampla (vitrine sem foto) · ${item.products} modelo${item.products === 1 ? "" : "s"} com estoque` : `${STOCK_SCENARIO_LABELS[item.scenario]} · ${item.products} produto${item.products === 1 ? "" : "s"}, ${item.stores} loja${item.stores === 1 ? "" : "s"}`} · {item.ms} ms{item.cached ? " (cache)" : ""}{item.sheet ? ` · ficha resumida ${DETAILS_SOURCE_LABELS[item.sheet]}` : ""}{item.sheet ? (item.rating ? ` · avaliação ${item.rating}` : " · sem avaliação confiável") : ""}{item.image === "sent" ? " · foto já enviada nesta etapa" : item.image === "none" ? " · foto não encontrada" : ""}</p>)}
+              {message.stock?.map((item, index) => <p key={index} className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[10px] font-medium ${item.scenario === "unavailable_api" ? "bg-amber-50 text-amber-700 dark:bg-amber-500/15 dark:text-amber-300" : "bg-[#002187]/10 text-[#002187] dark:text-[#C4D600]"}`} title="Só aparece no teste: consulta de estoque no VMSet"><PackageSearch className="h-3 w-3" />Estoque VMSet: “{item.term}”{item.region ? ` em ${item.region}` : ""} · {item.kind === "marca_ampla" ? `busca ampla (vitrine sem foto) · ${item.products} modelo${item.products === 1 ? "" : "s"} com estoque` : `${STOCK_SCENARIO_LABELS[item.scenario]} · ${item.products} produto${item.products === 1 ? "" : "s"}, ${item.stores} loja${item.stores === 1 ? "" : "s"}`} · {item.ms} ms{item.cached ? " (cache)" : ""}{item.sheet ? ` · ficha resumida ${DETAILS_SOURCE_LABELS[item.sheet]}` : ""}{item.sheet ? (item.rating ? ` · avaliação ${item.rating}` : " · sem avaliação confiável") : ""}{item.image === "sent" ? " · foto já enviada nesta etapa" : item.image === "none" ? " · foto não encontrada" : ""}</p>)}
               {message.details?.map((item, index) => <p key={`d${index}`} className="inline-flex items-center gap-1 rounded-md bg-[#002187]/10 px-2 py-0.5 text-[10px] font-medium text-[#002187] dark:bg-white/10 dark:text-slate-200" title="Só aparece no teste: ficha do produto"><BookOpenText className="h-3 w-3" />Ficha do produto: {item.product} · {DETAILS_SOURCE_LABELS[item.source]} · {item.variations} cor{item.variations === 1 ? "" : "es"} com saldo{item.rating ? ` · avaliação ${item.rating}` : ""} · {item.ms} ms</p>)}
               {message.prompt && (
                 <details className="w-full rounded-md bg-[#07163B]/5 px-2 py-1 text-[10px] text-slate-600 dark:bg-white/5 dark:text-slate-300">
@@ -583,10 +584,7 @@ export function AiSettingsPanel() {
   }, [usage]);
 
   const heading = (
-    <div className="min-w-0">
-      <h1 className="text-2xl font-bold tracking-tight text-[#051647] dark:text-white">Estúdio de IA</h1>
-      <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Identidade, regras da empresa, habilidades, base de conhecimento e simulador da assistente, num só lugar.</p>
-    </div>
+    <PageHeader title="Estúdio de IA" description="Identidade, regras da empresa, habilidades, base de conhecimento e simulador da assistente, num só lugar." />
   );
   if (error) return <div className="space-y-6">{heading}<p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">{error}</p></div>;
   if (!settings) {
@@ -671,7 +669,7 @@ export function AiSettingsPanel() {
           {/* Só informativo: os interruptores ficam nos cartões de Triagem e de Respostas automáticas logo abaixo. */}
           <span
             title="Modo atual da IA (altere nos cartões abaixo)"
-            className={`inline-flex h-10 items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold ${settings.autonomousEnabled ? "border-[#C4D600]/50 bg-[#C4D600]/20 text-[#051647] dark:text-[#C4D600]" : settings.triageEnabled ? "border-[#002187]/25 bg-[#002187]/5 text-[#002187] dark:border-[#C4D600]/30 dark:bg-[#C4D600]/10 dark:text-[#C4D600]" : "border-slate-200/70 bg-slate-100 text-slate-500 dark:border-slate-800 dark:bg-white/10 dark:text-slate-400"}`}
+            className={`inline-flex h-10 items-center gap-1.5 rounded-xl border px-3 text-xs font-semibold ${settings.autonomousEnabled ? "border-[#002187]/30 bg-[#002187]/10 text-[#002187] dark:text-[#C4D600]" : settings.triageEnabled ? "border-[#002187]/25 bg-[#002187]/5 text-[#002187] dark:border-[#C4D600]/30 dark:bg-[#C4D600]/10 dark:text-[#C4D600]" : "border-slate-200/70 bg-slate-100 text-slate-500 dark:border-slate-800 dark:bg-white/10 dark:text-slate-400"}`}
           >
             <span className={`h-2 w-2 rounded-full ${settings.autonomousEnabled ? "bg-[#9aaa00] dark:bg-[#C4D600]" : settings.triageEnabled ? "bg-[#002187] dark:bg-[#C4D600]" : "bg-slate-400"}`} />
             {settings.autonomousEnabled ? "Respondendo clientes" : settings.triageEnabled ? "Modo Triagem Silenciosa" : "IA pausada"}
@@ -692,7 +690,7 @@ export function AiSettingsPanel() {
             <SwitchOnly label="Triagem inteligente" checked={settings.triageEnabled} onChange={(value) => set("triageEnabled", value)} />
           </div>
         </div>
-        <div className={`rounded-xl border px-4 py-3 ${settings.autonomousEnabled ? "border-[#C4D600]/50 bg-[#C4D600]/10" : "border-slate-200/70 bg-white dark:border-slate-800 dark:bg-slate-900/40"}`}>
+        <div className={`rounded-xl border px-4 py-3 ${settings.autonomousEnabled ? "border-[#002187]/30 bg-[#002187]/[0.04]" : "border-slate-200/70 bg-white dark:border-slate-800 dark:bg-slate-900/40"}`}>
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
               <p className="flex items-center gap-1.5 text-sm font-semibold text-slate-900 dark:text-white"><Bot className="h-4 w-4 shrink-0 text-[#002187] dark:text-[#C4D600]" />Respostas automáticas da IA no atendimento</p>
@@ -842,7 +840,7 @@ export function AiSettingsPanel() {
               {([
                 { key: "handoffOnMedia", label: "O cliente enviar receita ou comprovante", description: "A IA lê primeiro (foto ou PDF), extrai graus/valor/data, confirma o recebimento e transfere para a fila comercial com o resumo na nota interna. Áudio, vídeo, documentos, planilhas, fotos de produto e figurinhas nunca transferem: a IA ouve/lê e responde." },
               ] as const).map((item) => (
-                <div key={item.key} className={`rounded-lg border px-3 transition ${settings[item.key] ? "border-[#C4D600]/70 bg-[#C4D600]/5" : "border-slate-200/70 dark:border-slate-800"}`}>
+                <div key={item.key} className={`rounded-lg border px-3 transition ${settings[item.key] ? "border-[#002187]/30 bg-[#002187]/[0.03]" : "border-slate-200/70 dark:border-slate-800"}`}>
                   <Toggle label={item.label} description={item.description} checked={settings[item.key]} onChange={(value) => set(item.key, value)} />
                 </div>
               ))}
@@ -963,7 +961,7 @@ export function AiSettingsPanel() {
                         {usage.balance.mode !== "none" && (
                           <>
                             <div className="h-2 overflow-hidden rounded-full bg-slate-200 dark:bg-white/10" role="progressbar" aria-label="Crédito restante" aria-valuemin={0} aria-valuemax={100} aria-valuenow={usage.balance.percentLeft}>
-                              <div className={`h-full rounded-full transition-all ${usage.balance.low ? "bg-[#F7915E]" : "bg-[#C4D600]"}`} style={{ width: `${Math.min(100, Math.max(0, usage.balance.percentLeft))}%` }} />
+                              <div className={`h-full rounded-full transition-all ${usage.balance.low ? "bg-[#F7915E]" : "bg-[#002187]"}`} style={{ width: `${Math.min(100, Math.max(0, usage.balance.percentLeft))}%` }} />
                             </div>
                             <p className={`text-[11px] font-semibold ${usage.balance.low ? "text-[#9a4a1c] dark:text-[#F7915E]" : "text-slate-500 dark:text-slate-400"}`}>
                               {usage.balance.percentLeft.toLocaleString("pt-BR")}% restante{usage.balance.low ? " · abaixo de 20%: recarregue para a IA não parar" : ""}

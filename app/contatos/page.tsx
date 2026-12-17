@@ -1,5 +1,6 @@
 "use client";
 
+import { PageHeader, pagePrimaryButton, pageSecondaryButton } from "@/components/PageHeader";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useCrmTheme } from "@/hooks/useCrmTheme";
 import { usePhoneDisplay } from "@/hooks/usePhoneDisplay";
@@ -315,7 +316,7 @@ export default function ContatosPage() {
 
   const metrics = [
     { label: "Contatos", value: contacts.length.toString(), detail: "na base", icon: Users, color: "bg-blue-50 text-[#002187] dark:bg-blue-950/50 dark:text-[#C4D600]" },
-    { label: "Clientes compradores", value: clientsWithPurchases.toString(), detail: "com histórico de compras", icon: CircleDollarSign, color: "bg-[#C4D600]/20 text-[#051647] dark:bg-[#C4D600]/15 dark:text-[#C4D600]" },
+    { label: "Clientes compradores", value: clientsWithPurchases.toString(), detail: "com histórico de compras", icon: CircleDollarSign, color: "bg-[#002187]/10 text-[#002187] dark:bg-[#C4D600]/15 dark:text-[#C4D600]" },
     { label: "Leads abertos", value: openLeads.toString(), detail: "aguardando conversão", icon: UserPlus, color: "bg-[#F7915E]/15 text-[#9a3d12] dark:text-[#F7915E]" },
     { label: "Valor comprado", value: currency(totalSpent), detail: "acumulado na base", icon: ArrowUpRight, color: "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300" },
   ];
@@ -325,28 +326,22 @@ export default function ContatosPage() {
       <div className="flex-1 flex flex-col min-w-0">
 
         {/* Conteúdo */}
-        <main className="min-w-0 space-y-6 px-0 pb-10 pt-1 sm:px-8 sm:pt-8 laptop:space-y-4 laptop:px-0 laptop:pt-1">
-          {dataError && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{dataError}</p>}
-          <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-center">
-            <div>
-              <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white">Contatos</h1>
-              <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">Clientes, leads e oportunidades de relacionamento.</p>
-            </div>
-            <div className="flex flex-wrap items-center gap-2 sm:gap-3">
-              <button type="button" onClick={() => void fetchContacts(1, searchTerm, activeFilter, undefined, sortConfig)} disabled={contactsLoading} aria-label="Atualizar lista" title="Atualizar lista" className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-700 shadow-sm hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700 cursor-pointer disabled:cursor-not-allowed disabled:opacity-50">
+        <main className="min-w-0 space-y-6 pb-10 laptop:space-y-4">
+          <PageHeader title="Contatos" description="Clientes, leads e oportunidades de relacionamento.">
+              <button type="button" onClick={() => void fetchContacts(1, searchTerm, activeFilter, undefined, sortConfig)} disabled={contactsLoading} aria-label="Atualizar lista" title="Atualizar lista" className={pageSecondaryButton}>
                 <RefreshCw className={`h-4 w-4 ${contactsLoading ? "animate-spin" : ""}`} />
                 Atualizar
               </button>
-              <Link href="/aniversariantes" title="Aniversariantes do dia, da semana e do mês (disparo de parabéns)" className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-700 shadow-sm hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700 cursor-pointer">
-                <Cake className="h-4 w-4 text-[#F7915E]" />
+              <Link href="/aniversariantes" title="Aniversariantes do dia, da semana e do mês (disparo de parabéns)" className={pageSecondaryButton}>
+                <Cake className="h-4 w-4" />
                 Aniversariantes
               </Link>
-              <button type="button" onClick={() => { setForm({ nome: "", telefone: "", email: "", dataNascimento: "", categoria: "lead", segmento: [], cpf: "" }); setFormError(""); setIsCreateOpen(true); }} className="inline-flex items-center gap-2 rounded-lg bg-[#051647] px-3 py-2 text-sm font-medium text-white shadow-sm hover:bg-[#002187] dark:bg-[#C4D600] dark:text-[#051647] dark:hover:bg-[#CFDB6D] cursor-pointer">
+              <button type="button" onClick={() => { setForm({ nome: "", telefone: "", email: "", dataNascimento: "", categoria: "lead", segmento: [], cpf: "" }); setFormError(""); setIsCreateOpen(true); }} className={pagePrimaryButton}>
                 <Plus className="h-4 w-4" />
-                Novo Contato
+                Novo contato
               </button>
-            </div>
-          </div>
+          </PageHeader>
+          {dataError && <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{dataError}</p>}
 
           <section aria-label="Resumo da base" className="grid grid-cols-1 gap-3 sm:grid-cols-2 2xl:grid-cols-4">
             {metrics.map((metric) => {

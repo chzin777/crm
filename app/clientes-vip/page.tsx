@@ -1,5 +1,6 @@
 "use client";
 
+import { PageHeader, pagePrimaryButton, pageSecondaryButton } from "@/components/PageHeader";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowDownUp, ChevronLeft, ChevronRight, Copy, Filter, Gem, Grid3x3, Link2, Loader2, RefreshCw, Search, SlidersHorizontal, Workflow, X } from "lucide-react";
@@ -23,8 +24,6 @@ type LinkRow = { id: string; shortUrl: string; url: string; label: string; click
 const INPUT = "h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-sm text-slate-900 outline-none transition-colors focus:border-[#002187] focus:ring-2 focus:ring-[#002187]/10 dark:border-slate-700 dark:bg-slate-800 dark:text-white dark:focus:border-[#C4D600] dark:focus:ring-[#C4D600]/15";
 const FILTER = "h-10 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-900 shadow-xs outline-none transition-colors hover:border-slate-300 focus:border-[#002187] focus:ring-2 focus:ring-[#002187]/10 dark:border-slate-700 dark:bg-slate-800 dark:text-white dark:hover:border-slate-600 dark:focus:border-[#C4D600] dark:focus:ring-[#C4D600]/15";
 const GHOST = "inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg px-3 text-xs font-semibold text-slate-600 transition-colors hover:bg-slate-100 hover:text-[#002187] dark:text-slate-300 dark:hover:bg-white/5 dark:hover:text-[#C4D600]";
-const SECONDARY = "inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 text-xs font-semibold text-[#051647] shadow-sm transition-colors hover:border-[#002187]/40 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-700 dark:bg-white/5 dark:text-white dark:hover:bg-white/10";
-const PRIMARY = "inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg bg-[#051647] px-3.5 text-xs font-semibold text-white shadow-sm transition-colors hover:bg-[#002187] disabled:cursor-not-allowed disabled:opacity-60 dark:bg-[#C4D600] dark:text-[#051647] dark:hover:brightness-105";
 const SORTS = [
   { value: "score_desc", label: "Maior score" },
   { value: "rfvp_desc", label: "Melhor RFV-P" },
@@ -107,24 +106,21 @@ export default function ClientesVipPage() {
 
   return (
     <div className="min-w-0 space-y-5">
-      <header className="flex flex-wrap items-start justify-between gap-4">
-        <div className="min-w-0">
-          <h1 className="text-2xl font-bold tracking-tight text-[#051647] dark:text-white">Clientes VIP & Pontuação</h1>
-          <p className="mt-1 max-w-2xl text-sm text-slate-500 dark:text-slate-400">Ranking por Lead Score e matriz RFV-P (Recência, Frequência, Valor e Pontualidade) para priorizar quem atender.</p>
-          <p className="mt-1.5 flex items-center gap-1.5 text-[11px] text-slate-400">
-            <Grid3x3 className="h-3.5 w-3.5" aria-hidden />
-            {status?.running ? "Recalculando RFV-P agora..." : run?.finishedAt ? `RFV-P atualizado em ${when(run.finishedAt)} · recalcula todo dia às 6h` : "RFV-P recalcula todo dia às 6h"}
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-1.5">
+      <PageHeader
+        title="Clientes VIP & Pontuação"
+        description="Ranking por Lead Score e matriz RFV-P (Recência, Frequência, Valor e Pontualidade) para priorizar quem atender."
+        meta={<span className="flex items-center gap-1.5">
+          <Grid3x3 className="h-3.5 w-3.5 shrink-0" aria-hidden />
+          {status?.running ? "Recalculando RFV-P agora..." : run?.finishedAt ? `RFV-P atualizado em ${when(run.finishedAt)} · recalcula todo dia às 6h` : "RFV-P recalcula todo dia às 6h"}
+        </span>}
+      >
           <Link href="/automacoes" className={GHOST}><Workflow className="h-4 w-4" />Regras de pontuação</Link>
           <button type="button" onClick={() => setLinksOpen(true)} className={GHOST}><Link2 className="h-4 w-4" />Links rastreados</button>
-          <button type="button" onClick={() => setSettingsOpen(true)} disabled={!data || !status} className={SECONDARY}><SlidersHorizontal className="h-4 w-4" />Parametrizar RFV-P & Níveis</button>
-          <button type="button" onClick={() => void recalculate()} disabled={!status || status.running} className={PRIMARY}>
+          <button type="button" onClick={() => setSettingsOpen(true)} disabled={!data || !status} className={pageSecondaryButton}><SlidersHorizontal className="h-4 w-4" />Parametrizar RFV-P & Níveis</button>
+          <button type="button" onClick={() => void recalculate()} disabled={!status || status.running} className={pagePrimaryButton}>
             {status?.running ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}{status?.running ? "Recalculando..." : "Recalcular RFV-P"}
           </button>
-        </div>
-      </header>
+      </PageHeader>
 
       <section aria-label="Clientes por nível" className="grid grid-cols-2 gap-3 xl:grid-cols-4">
         {[...TIERS].reverse().map((item) => {
@@ -140,7 +136,7 @@ export default function ClientesVipPage() {
               </div>
               <p className="mt-3 text-2xl font-bold tabular-nums text-[#051647] dark:text-white">{info ? info.count.toLocaleString("pt-BR") : "—"}</p>
               <p className="text-[11px] text-slate-500 dark:text-slate-400">{data ? tierRangeLabel(item, data.thresholds) : "Carregando..."}</p>
-              <div className="mt-3 h-1 overflow-hidden rounded-full bg-slate-100 dark:bg-white/10"><div className="h-full rounded-full bg-[#C4D600]" style={{ width: `${Math.min(100, share)}%` }} /></div>
+              <div className="mt-3 h-1 overflow-hidden rounded-full bg-slate-100 dark:bg-white/10"><div className="h-full rounded-full bg-[#002187]" style={{ width: `${Math.min(100, share)}%` }} /></div>
               <dl className="mt-3 grid grid-cols-1 gap-1.5 border-t sm:grid-cols-2 sm:gap-2 border-slate-100 pt-2.5 dark:border-slate-800">
                 <div className="min-w-0"><dt className="text-[10px] text-slate-400">Score médio</dt><dd className="truncate text-xs font-bold tabular-nums text-[#051647] dark:text-white">{info ? `${info.avgScore.toLocaleString("pt-BR")} pts` : "—"}</dd></div>
                 <div className="min-w-0"><dt className="text-[10px] text-slate-400">Gasto médio</dt><dd className="truncate text-xs font-bold tabular-nums text-[#051647] dark:text-white">{info ? money(info.avgSpent) : "—"}</dd></div>
