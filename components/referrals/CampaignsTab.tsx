@@ -196,7 +196,7 @@ export function CampaignsTab({ campaigns, reload }: { campaigns: Campaign[] | nu
       )}
 
       {draft && (
-        <EntityDialog titleId="ref-campaign" title={draft.id ? "Editar campanha de indicação" : "Nova campanha de indicação"} description="Dados, escopo, prêmios e critérios de validação." size="wizard" onClose={() => setDraft(null)}>
+        <EntityDialog titleId="ref-campaign" title={draft.id ? "Editar campanha de indicação" : "Nova campanha de indicação"} description="Dados, escopo, prêmios e critérios de validação." size="campaign-wizard" onClose={() => setDraft(null)}>
           {error && <p role="alert" className="mb-2 shrink-0 rounded-lg bg-red-50 px-3 py-2 text-xs text-red-700 dark:bg-red-500/10 dark:text-red-300">{error}</p>}
           <Stepper
             initialStep={1}
