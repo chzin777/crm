@@ -220,7 +220,8 @@ export default function ManualPage() {
               <Bullets items={[
                 "Cada tela aberta vira uma aba no topo, como em um navegador. Assim dá para alternar entre o atendimento e um segmento sem perder o que estava fazendo.",
                 "O CRM usa sempre o tema claro, independente do tema do computador ou do navegador.",
-                "O menu lateral pode ser recolhido para ganhar espaço; passe o mouse sobre um ícone para ver o nome da tela.",
+                "O menu lateral pode ser recolhido para ganhar espaço; passe o mouse sobre um ícone para ver as telas do grupo. Ele fica do jeito que você deixou.",
+                "Para ir direto a uma tela, clique em Buscar tela no topo do menu ou aperte Ctrl+K e digite o nome dela.",
                 "No rodapé do menu fica o seu perfil, com as opções Meu Perfil e Sair.",
               ]} />
             </Sub>

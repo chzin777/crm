@@ -118,14 +118,14 @@ export function PresenceSelector({ collapsed = false, header = false }: { collap
         aria-expanded={open}
         title={collapsed ? `${PRESENCE_LABELS[status]}${awayAuto ? " (inatividade)" : ""}` : undefined}
         onClick={() => setOpen((value) => !value)}
-        className={`flex w-full items-center rounded-lg px-2 py-1.5 text-[12px] font-semibold text-[#47536a] transition hover:cursor-pointer hover:bg-[#f7f8fa] dark:text-slate-300 dark:hover:bg-white/5 ${header ? "min-h-11" : ""} ${collapsed ? "justify-center" : "gap-2 text-left"}`}
+        className={`flex w-full items-center rounded-lg px-2 py-1.5 text-[12px] font-semibold transition hover:cursor-pointer ${header ? "min-h-11 text-[#47536a] hover:bg-[#f7f8fa] dark:text-slate-300 dark:hover:bg-white/5" : "text-white/85 hover:bg-white/10 hover:text-white"} ${collapsed ? "justify-center" : "gap-2 text-left"}`}
       >
         <PresenceDot status={status} />
         {!collapsed && <span className="min-w-0 flex-1 truncate">{PRESENCE_LABELS[status]}{awayAuto ? " · inatividade" : ""}</span>}
       </button>
       {!collapsed && !header && status !== "ONLINE" && !awayAuto && (
         // Escolha manual: navegar não muda o status; o aviso lembra e volta a Online em 1 clique.
-        <button type="button" onClick={() => void choose("ONLINE")} className="mt-0.5 w-full cursor-pointer break-words rounded-lg px-2 py-1 text-left text-[11px] leading-snug text-[#929bad] transition hover:bg-[#f7f8fa] hover:text-[#002187] dark:text-slate-400 dark:hover:bg-white/5 dark:hover:text-[#C4D600]">
+        <button type="button" onClick={() => void choose("ONLINE")} className="mt-0.5 w-full cursor-pointer break-words rounded-lg px-2 py-1 text-left text-[11px] leading-snug text-white/65 transition hover:bg-white/10 hover:text-[#C4D600]">
           Você está definido manualmente como {status === "OFFLINE" ? "Offline" : "Ausente"} — clique para ficar Online
         </button>
       )}

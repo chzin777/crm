@@ -6,14 +6,21 @@ import { Sidebar } from "@/components/Sidebar";
 import { TabSystem } from "@/components/TabSystem";
 import { LoadingSpinner } from "@/components/LoadingSpinner";
 import { MobileBottomBar, MobileDrawer, MobileHeader, useIsDesktop } from "@/components/MobileNav";
+import { NavSearch, useNavSearchShortcut } from "@/components/NavSearch";
+import { updateSidebarPrefs, useSidebarPrefs } from "@/lib/sidebar-prefs";
 import { usePermissions } from "@/hooks/usePermissions";
 import { canAccessModule, homePathFor, moduleForPath } from "@/lib/permissions";
 
 export function CrmShell({ children }: { children: React.ReactNode }) {
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  // Recolhido ou aberto: fica como a pessoa deixou (guardado neste navegador).
+  const { collapsed: sidebarCollapsed } = useSidebarPrefs();
   const [menuOpen, setMenuOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
   const openMenu = useCallback(() => setMenuOpen(true), []);
   const closeMenu = useCallback(() => setMenuOpen(false), []);
+  const openSearch = useCallback(() => { setMenuOpen(false); setSearchOpen(true); }, []);
+  const closeSearch = useCallback(() => setSearchOpen(false), []);
+  useNavSearchShortcut(openSearch);
   const desktop = useIsDesktop();
   const pathname = usePathname();
   const { isLoading, modules } = usePermissions();
@@ -32,15 +39,16 @@ export function CrmShell({ children }: { children: React.ReactNode }) {
     // Celular/tablet (< 1024 px): cabeçalho fixo + gaveta + barra inferior; desktop: sidebar e abas como antes.
     <div className="flex h-dvh flex-col overflow-x-hidden bg-[#f5f7fb] dark:bg-[#030d29]">
       <MobileHeader onMenu={openMenu} />
-      <MobileDrawer open={menuOpen} onClose={closeMenu} />
+      <MobileDrawer open={menuOpen} onClose={closeMenu} onSearch={openSearch} />
+      {searchOpen && <NavSearch onClose={closeSearch} />}
       <div className="flex min-h-0 w-full flex-1 items-start gap-0 overflow-hidden px-0 py-0 lg:py-4 lg:pl-6 lg:pr-4 2xl:pl-8 2xl:pr-6 lg:compact:py-2 laptop:pl-4 laptop:pr-3">
         {/* Sidebar — componente único com toggle integrado (só no desktop) */}
         {desktop && (
           <div className="relative hidden lg:block">
-            <Sidebar collapsed={sidebarCollapsed} />
+            <Sidebar collapsed={sidebarCollapsed} onSearch={openSearch} />
             <button
               type="button"
-              onClick={() => setSidebarCollapsed((v) => !v)}
+              onClick={() => updateSidebarPrefs((prefs) => ({ ...prefs, collapsed: !prefs.collapsed }))}
               aria-label={sidebarCollapsed ? "Expandir menu" : "Recolher menu"}
               title={sidebarCollapsed ? "Expandir menu" : "Recolher menu"}
               className="absolute -right-3.5 top-8 z-50 grid h-7 w-7 -translate-y-1/2 place-items-center rounded-full border border-[#e2e6ee] bg-white text-[#68748a] shadow-md transition-colors hover:bg-[#f2f4f8] hover:text-[#142344] cursor-pointer dark:border-slate-700 dark:bg-[#07194f] dark:text-slate-300 dark:hover:bg-slate-800 dark:hover:text-white"

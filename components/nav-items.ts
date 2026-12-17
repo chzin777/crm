@@ -18,16 +18,16 @@ export const MENU_ITEMS: NavItem[] = [
   { title: "Atendimento", href: "/chat", icon: MessageSquare, short: "Atendimento", label: "Conversas" },
   { title: "Agenda de retornos", href: "/chat/agenda", icon: CalendarDays, short: "Agenda", label: "Agenda" },
   { title: "Catálogo de Produtos", href: "/produtos", icon: PackageSearch, label: "Catálogo" },
-  { title: "Filas", href: "/filas", icon: ListOrdered, label: "Filas de atendimento" },
+  { title: "Filas", href: "/filas", icon: ListOrdered },
   { title: "Respostas Rápidas", href: "/respostas-rapidas", icon: MessageSquareText },
   { title: "Métricas de Atendimento", href: "/metricas-atendimento", icon: BarChart3, label: "Métricas" },
-  { title: "Desempenho de Atendentes", href: "/atendentes", icon: Users, short: "Atendentes", label: "Desempenho da equipe" },
+  { title: "Desempenho de Atendentes", href: "/atendentes", icon: Users, short: "Atendentes", label: "Desempenho" },
   { title: "Vendas ao vivo", href: "/vendas/ao-vivo", icon: Zap, short: "Ao Vivo" },
   { title: "Lojas", href: "/lojas", icon: Store },
   { title: "Metas de vendedores", href: "/vendas/metas", icon: Target, short: "Metas", label: "Metas" },
   { title: "Campanhas e premiações", href: "/vendas/campanhas", icon: Trophy, label: "Premiações" },
   { title: "Brasil Points", href: "/brasil-points", icon: Coins },
-  { title: "Campanhas e disparos", href: "/campanhas", icon: Megaphone, label: "Campanhas e disparos" },
+  { title: "Campanhas e disparos", href: "/campanhas", icon: Megaphone, label: "Campanhas" },
   { title: "E-mail marketing", href: "/campanhas/email", icon: Mail },
   { title: "Modelos WhatsApp", href: "/modelos", icon: FileText },
   { title: "Pesquisas NPS", href: "/nps", icon: Award },
@@ -37,10 +37,10 @@ export const MENU_ITEMS: NavItem[] = [
   { title: "Usuários", href: "/usuarios", icon: UserCog },
   { title: "Permissões", href: "/permissoes", icon: KeyRound },
   { title: "Logs do sistema", href: "/logs", icon: ScrollText, short: "Logs" },
-  { title: "Régua de Cobrança", href: "/financeiro/regua", icon: CalendarClock, short: "Régua" },
-  { title: "Campanhas de Cobrança", href: "/financeiro/campanhas", icon: Send, short: "Cobrança" },
+  { title: "Régua de Cobrança", href: "/financeiro/regua", icon: CalendarClock, short: "Régua", label: "Régua" },
+  { title: "Campanhas de Cobrança", href: "/financeiro/campanhas", icon: Send, short: "Cobrança", label: "Campanhas" },
   { title: "Inadimplentes", href: "/financeiro/inadimplentes", icon: AlertTriangle },
-  { title: "Logs de Cobrança", href: "/financeiro/logs", icon: ScrollText, short: "Logs" },
+  { title: "Logs de Cobrança", href: "/financeiro/logs", icon: ScrollText, short: "Logs", label: "Logs" },
   { title: "Inteligência Artificial", href: "/ia", icon: Sparkles },
   { title: "Configurações", href: "/configuracoes", icon: Settings },
 ];
@@ -83,3 +83,19 @@ export function pageTitle(pathname: string) {
 }
 
 export const navByHref = (href: string) => MENU_ITEMS.find((item) => item.href === href);
+
+const normalizeText = (value: string) => value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+
+/** Busca rápida do menu: todas as palavras digitadas, sem diferenciar acento; quem começa com o texto vem primeiro. */
+export function searchNav<T extends NavItem>(items: T[], query: string): T[] {
+  const words = normalizeText(query).split(/\s+/).filter(Boolean);
+  if (!words.length) return items;
+  const score = (item: T) => {
+    const names = [item.label ?? "", item.title, item.short ?? ""].map(normalizeText);
+    const group = normalizeText(NAV_GROUPS.find((entry) => entry.hrefs.includes(item.href))?.label ?? "");
+    if (!words.every((word) => names.some((name) => name.includes(word)) || group.includes(word))) return -1;
+    if (names.some((name) => name.startsWith(words.join(" ")))) return 3;
+    return words.every((word) => names.some((name) => name.split(" ").some((part) => part.startsWith(word)))) ? 2 : names.some((name) => name.includes(words[0])) ? 1 : 0;
+  };
+  return items.map((item) => ({ item, rank: score(item) })).filter((entry) => entry.rank >= 0).sort((a, b) => b.rank - a.rank).map((entry) => entry.item);
+}

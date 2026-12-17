@@ -25,7 +25,7 @@ describe("navegação mobile", () => {
 
   it("menu do celular usa a mesma lista da sidebar (mesmo RBAC)", () => {
     expect(read("components/Sidebar.tsx")).toContain("MENU_ITEMS");
-    expect(read("components/MobileNav.tsx")).toContain("<Sidebar mobile />");
+    expect(read("components/MobileNav.tsx")).toContain("<Sidebar mobile onSearch={onSearch} />");
   });
 
   it("gaveta fecha no ESC, no fundo e ao tocar em link; barra some no teclado e na conversa", () => {

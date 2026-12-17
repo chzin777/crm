@@ -67,7 +67,7 @@ export function MobileHeader({ onMenu }: { onMenu: () => void }) {
 }
 
 /** Gaveta lateral com o menu completo (mesmos itens e permissões da sidebar). Fecha no link, fora, no X ou no ESC. */
-export function MobileDrawer({ open, onClose }: { open: boolean; onClose: () => void }) {
+export function MobileDrawer({ open, onClose, onSearch }: { open: boolean; onClose: () => void; onSearch?: () => void }) {
   const mounted = useSyncExternalStore(noop, () => true, () => false);
   const pathname = usePathname();
   const lastPath = useRef(pathname);
@@ -100,12 +100,12 @@ export function MobileDrawer({ open, onClose }: { open: boolean; onClose: () => 
         aria-label="Menu principal"
         // Toque em qualquer link do menu (inclusive o da página atual) fecha a gaveta.
         onClickCapture={(event) => { if ((event.target as HTMLElement).closest("a")) onClose(); }}
-        className="absolute inset-y-0 left-0 flex w-[min(86vw,320px)] animate-[drawer-in_200ms_ease-out] flex-col pb-[env(safe-area-inset-bottom)] pt-[env(safe-area-inset-top)] shadow-2xl"
+        className="absolute inset-y-0 left-0 flex w-[min(86vw,320px)] animate-[drawer-in_200ms_ease-out] flex-col bg-[#051647] pb-[env(safe-area-inset-bottom)] pt-[env(safe-area-inset-top)] shadow-2xl"
       >
-        <button type="button" onClick={onClose} aria-label="Fechar menu" className="absolute right-2 top-2 z-10 grid h-11 w-11 cursor-pointer place-items-center rounded-xl text-slate-500 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-white/10">
+        <button type="button" onClick={onClose} aria-label="Fechar menu" className="absolute right-2 top-2 z-10 grid h-11 w-11 cursor-pointer place-items-center rounded-xl text-white/80 hover:bg-white/10 hover:text-white">
           <X className="h-5 w-5" />
         </button>
-        <Sidebar mobile />
+        <Sidebar mobile onSearch={onSearch} />
       </div>
     </div>,
     document.body,
