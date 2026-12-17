@@ -6,6 +6,7 @@ const state = vi.hoisted(() => ({
   status: "in_progress",
   closedAt: null as Date | null,
   lastMessageAt: new Date("2026-11-19T16:00:00Z"),
+  attended: true,
 }));
 const sendAutomaticMessage = vi.hoisted(() => vi.fn(async () => ({ delivery: "sent" })));
 
@@ -22,6 +23,7 @@ vi.mock("@/lib/prisma", () => ({
         return { count: 1 };
       },
     },
+    chatMessage: { findFirst: async () => (state.attended ? { id: "m1" } : null) },
     contact: { findUnique: async () => ({ name: "Cliente" }) },
   },
 }));
@@ -61,6 +63,17 @@ beforeEach(() => {
 });
 
 describe("encerramento idempotente", () => {
+  it("sem ninguém ter respondido, encerra sem mandar a despedida padrão; com atendimento, manda", async () => {
+    const actor = { id: "u1", name: "Atendente" } as Parameters<typeof closeConversation>[1];
+    state.attended = false;
+    await closeConversation(conversation, actor, "Encerrado");
+    expect(state.status).toBe("closed");
+    expect(sendAutomaticMessage).not.toHaveBeenCalled();
+    Object.assign(state, { attended: true, status: "in_progress", closedAt: null });
+    await closeConversation(conversation, actor, "Encerrado");
+    expect(sendAutomaticMessage).toHaveBeenCalledTimes(1);
+  });
+
   it("três tentativas concorrentes encerram e enviam a despedida uma única vez", async () => {
     const results = await Promise.allSettled(
       Array.from({ length: 3 }, () => closeConversation(conversation, null, "Encerrado", "Até breve")),

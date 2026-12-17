@@ -8,7 +8,7 @@ import { firstActiveQueue, isWindowOpen } from "@/lib/chat/conversation";
 import { DISPATCH_TAG } from "@/lib/chat/dispatch-history";
 import { ChatRuleError, sendAgentMessage } from "@/lib/chat/outbound";
 import { consolidateByContact, firstPerContact, isSession } from "@/lib/chat/consolidate";
-import { conversationIdsMatching } from "@/lib/chat/search-db";
+import { searchConversationIds } from "@/lib/chat/search-db";
 import { regionFilters } from "@/lib/chat/region-filter";
 import { conversationInclude, serializeConversation } from "@/lib/chat/serialize";
 import { RECENT_CLOSED_DAYS, SLA_BREACH_MINUTES, type ChatCounts } from "@/lib/chat/types";
@@ -41,23 +41,8 @@ const slaBreachedWhere = (): Prisma.ChatConversationWhereInput => ({
  * ou número da OS do VMSet; ou então assunto, etiqueta e texto das mensagens. Todos os termos precisam bater.
  */
 async function searchWhere(search: string): Promise<Prisma.ChatConversationWhereInput[]> {
-  const tokens = search.split(/\s+/).filter(Boolean);
-  if (!tokens.length) return [];
-  const ids = await conversationIdsMatching(search);
-  return [{
-    OR: [
-      ...(ids.length ? [{ id: { in: ids } }] : []),
-      {
-        AND: tokens.map((token) => ({
-          OR: [
-            { subject: { contains: token, mode: "insensitive" as const } },
-            { tags: { has: token } },
-            { messages: { some: { internal: false, text: { contains: token, mode: "insensitive" as const } } } },
-          ],
-        })),
-      },
-    ],
-  }];
+  if (!search) return [];
+  return [{ id: { in: await searchConversationIds(search) } }];
 }
 
 const newConversationBody = z.object({

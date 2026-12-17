@@ -51,3 +51,27 @@ export async function conversationIdsMatching(search: string): Promise<string[]>
   `);
   return rows.map((row) => row.id);
 }
+
+/** Conversas em que TODOS os termos aparecem no assunto, numa etiqueta ou no texto de alguma mensagem (índice de trigramas em ChatMessage.text). */
+async function conversationIdsByText(search: string): Promise<string[]> {
+  const tokens = search.split(/\s+/).filter(Boolean);
+  if (!tokens.length) return [];
+  const conditions = tokens.map((token) => {
+    const like = `%${likeEscape(token)}%`;
+    return Prisma.sql`(cc.subject ILIKE ${like} OR ${token} = ANY(cc.tags)
+      OR cc.id IN (SELECT m."conversationId" FROM "ChatMessage" m WHERE m.internal = false AND m.text ILIKE ${like}))`;
+  });
+  const rows = await prisma.$queryRaw<{ id: string }[]>(Prisma.sql`
+    SELECT cc.id FROM "ChatConversation" cc
+    WHERE ${Prisma.join(conditions, " AND ")}
+    ORDER BY cc."lastMessageAt" DESC NULLS LAST
+    LIMIT ${MAX_MATCHES}
+  `);
+  return rows.map((row) => row.id);
+}
+
+/** Busca do /chat resolvida uma vez só: a lista e os contadores das abas filtram por estes ids, sem reler as mensagens. */
+export async function searchConversationIds(search: string): Promise<string[]> {
+  const [byCustomer, byText] = await Promise.all([conversationIdsMatching(search), conversationIdsByText(search)]);
+  return [...new Set([...byCustomer, ...byText])];
+}

@@ -92,6 +92,10 @@ export async function assignFromMenu(conversation: ChatConversation, userId: str
   });
 }
 
+/** Alguém da equipe, a IA ou o menu falou com o cliente nesta conversa? Disparos automáticos (campanha, pesquisa) não contam. */
+const wasAttended = (conversationId: string) =>
+  prisma.chatMessage.findFirst({ where: { conversationId, internal: false, OR: [{ author: "bot", OR: [{ authorName: null }, { authorName: { not: "Automação" } }] }, { author: "agent", authorUserId: { not: null } }, { author: "agent", authorName: "WhatsApp do aparelho" }] }, select: { id: true } });
+
 /** Grava o encerramento antes da despedida: falha no envio não deixa a conversa aberta. */
 export async function closeConversation(conversation: ChatConversation, actor: ChatActor | null, systemText: string, farewell?: string, expectedLastMessageAt?: Date | null, auditAfter?: Record<string, unknown>) {
   const updated = await prisma.chatConversation.updateMany({
@@ -107,6 +111,8 @@ export async function closeConversation(conversation: ChatConversation, actor: C
 
   await addSystemMessage(conversation.id, systemText);
   await addAudit({ userId: actor?.id ?? null, action: "conversation.close", targetId: conversation.id, before: { status: conversation.status }, ...(auditAfter ? { after: auditAfter } : {}) });
+  // Encerrou sem ninguém ter respondido (ex.: cliente só respondeu a uma pesquisa): a despedida padrão não faz sentido.
+  if (actor && farewell === undefined && !(await wasAttended(conversation.id))) return;
   const text = farewell ?? (await readChatSettings()).farewellText;
   if (text.trim() && isWindowOpen(conversation.lastInboundAt)) {
     const contact = await prisma.contact.findUnique({ where: { id: conversation.contactId }, select: { name: true } });
