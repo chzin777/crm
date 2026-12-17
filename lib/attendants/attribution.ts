@@ -187,3 +187,31 @@ export const attendanceModelSchema = {
   required: ["is_qualified_attendance", "confidence_score", "ai_summary", "target_store_indicated"],
   additionalProperties: false,
 };
+
+type SavedAttribution = {
+  conversationId: string; sourceKey: string | null; attendantId: string | null; attendantName: string | null; orderNumber: string | null; invoiceNumber: string | null;
+  attendanceAt: Date; orderDate: Date | null; saleDate: Date | null; store: string | null; seller: string | null; customerName: string | null; netAmount: unknown; windowDays: number;
+};
+
+/** A venda gravada já é igual ao que seria gravado agora? (evita regravar tudo a cada rodada) */
+export function sameAttribution(
+  saved: SavedAttribution,
+  order: AttributableOrder,
+  conversation: { id: string; attendantId: string | null; attendantName: string | null; attendanceAt: Date },
+  windowDays: number,
+) {
+  return saved.conversationId === conversation.id
+    && saved.attendantId === conversation.attendantId
+    && saved.attendantName === conversation.attendantName
+    && saved.attendanceAt.getTime() === conversation.attendanceAt.getTime()
+    && saved.windowDays === windowDays
+    && saved.sourceKey === order.sourceKey
+    && saved.orderNumber === order.orderNumber
+    && saved.invoiceNumber === (order.invoiceNumber || null)
+    && saved.orderDate?.toISOString().slice(0, 10) === order.orderDay
+    && saved.saleDate?.toISOString().slice(0, 10) === order.invoiceDay
+    && saved.store === order.store
+    && saved.seller === order.seller
+    && saved.customerName === order.customerName
+    && cents(Number(saved.netAmount)) === cents(order.netAmount);
+}

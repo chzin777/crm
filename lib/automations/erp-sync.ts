@@ -32,6 +32,16 @@ async function erpNodes(): Promise<ErpNode[]> {
   return flows.flatMap((flow) => triggerNodes(sanitizeGraph(flow)).filter((node) => isErpTrigger(node.type)).map((node) => ({ flowId: flow.id, activeSince: flow.updatedAt, node, type: node.type as ErpTriggerType })));
 }
 
+/**
+ * Eventos já disparados por este nó, em uma consulta só. Sem isso, cada rodada (1x por minuto) tentava gravar de novo
+ * centenas de eventos repetidos, e cada tentativa recusada pelo banco custava processamento do CRM inteiro.
+ */
+async function firedKeys(item: ErpNode, keys: string[]): Promise<Set<string>> {
+  if (!keys.length) return new Set();
+  const rows = await prisma.automationTriggerEvent.findMany({ where: { flowId: item.flowId, nodeId: item.node.id, eventKey: { in: [...new Set(keys.map((key) => key.slice(0, 300)))] } }, select: { eventKey: true } });
+  return new Set(rows.map((row) => row.eventKey));
+}
+
 /** Reserva o evento e inicia o fluxo pelo nó; sem execução iniciada, libera a reserva para a próxima rodada. */
 async function fire(item: ErpNode, eventKey: string, contactId: string, vars: Record<string, string>, startAt?: Date): Promise<number> {
   const key = eventKey.slice(0, 300);
@@ -53,13 +63,11 @@ const startAtFor = async (item: ErpNode, now: Date) => (item.node.data.config.bu
 
 // ---------------------------------------------------------------- Vendas (espelho local)
 
-type SaleRow = { sourceKey: string; store: string | null; orderNumber: string | null; orderDate: Date; seenAt: Date; total: number; items: string | null; categories: string | null; seller: string | null; priorOrders: number };
+type SaleRow = { sourceKey: string; store: string | null; orderNumber: string | null; orderDate: Date; seenAt: Date; total: number; items: string | null; categories: string | null; seller: string | null };
 
 async function loadSales(type: string, from: string, to: string): Promise<ErpSale[]> {
   const rows = await prisma.$queryRaw<SaleRow[]>`
-    SELECT g."sourceKey", g.store, g."orderNumber", g."orderDate", g."seenAt", g.total, g.items, g.categories, g.seller,
-      (SELECT count(DISTINCT v2.store || '-' || v2."orderNumber") FROM "VmsetSale" v2
-        WHERE v2."sourceKey" = g."sourceKey" AND v2.type = 'Venda' AND v2."orderDate" < g."orderDate")::int AS "priorOrders"
+    SELECT g."sourceKey", g.store, g."orderNumber", g."orderDate", g."seenAt", g.total, g.items, g.categories, g.seller
     FROM (
       SELECT v."sourceKey", v.store, v."orderNumber", min(v."orderDate") AS "orderDate", min(v."syncedAt") AS "seenAt",
         COALESCE(sum(v.amount), 0)::float8 AS total, left(string_agg(DISTINCT NULLIF(btrim(v.description), ''), ' · '), 300) AS items,
@@ -72,8 +80,20 @@ async function loadSales(type: string, from: string, to: string): Promise<ErpSal
     LIMIT 3000`;
   return rows.map((row) => ({
     sourceKey: row.sourceKey, store: row.store ?? "", orderNumber: row.orderNumber ?? "", orderDate: row.orderDate.toISOString().slice(0, 10), seenAt: row.seenAt,
-    total: Number(row.total) || 0, items: row.items ?? "", categories: row.categories ?? "", seller: row.seller ?? "", priorOrders: Number(row.priorOrders) || 0,
+    total: Number(row.total) || 0, items: row.items ?? "", categories: row.categories ?? "", seller: row.seller ?? "", priorOrders: 0,
   }));
+}
+
+/** Pedidos anteriores de cada cliente (primeira compra ou recorrente): só para as vendas que ainda vão ser usadas. */
+async function withPriorOrders<T extends { sale: ErpSale }>(candidates: T[]): Promise<T[]> {
+  if (!candidates.length) return candidates;
+  const input = candidates.map(({ sale }, position) => ({ position, key: sale.sourceKey, day: sale.orderDate }));
+  const rows = await prisma.$queryRaw<{ position: number; total: number }[]>`
+    SELECT i.position, (SELECT count(DISTINCT v.store || '-' || v."orderNumber") FROM "VmsetSale" v
+      WHERE v."sourceKey" = i.key AND v.type = 'Venda' AND v."orderDate" < i.day)::int AS total
+    FROM jsonb_to_recordset(${JSON.stringify(input)}::jsonb) AS i(position int, key text, day date)`;
+  const totals = new Map(rows.map((row) => [row.position, Number(row.total) || 0]));
+  return candidates.map((candidate, position) => ({ ...candidate, sale: { ...candidate.sale, priorOrders: totals.get(position) ?? 0 } }));
 }
 
 async function contactsBySourceKey(keys: string[]) {
@@ -103,7 +123,12 @@ async function runSales(items: ErpNode[], now: Date): Promise<number> {
       const sales = await loadSales("Venda", from, to);
       candidates = sales.map((sale) => ({ sale, at: shiftDate(saleMoment(sale), amount, unit, 1) })).filter(({ at }) => at >= since && at <= now);
     }
+    const byCustomerType = config.customerType === "first" || config.customerType === "repeat";
+    if (byCustomerType) candidates = await withPriorOrders(candidates);
     candidates = candidates.filter(({ sale }) => saleMatches(config, sale)).slice(0, MAX_PER_NODE);
+    const fired = await firedKeys(item, candidates.map(({ sale }) => saleKey(sale)));
+    candidates = candidates.filter(({ sale }) => !fired.has(saleKey(sale).slice(0, 300)));
+    if (!byCustomerType) candidates = await withPriorOrders(candidates);
     if (!candidates.length) continue;
     const contacts = await contactsBySourceKey(candidates.map(({ sale }) => sale.sourceKey));
     const startAt = await startAtFor(item, now);
@@ -201,7 +226,10 @@ async function runFinancial(items: ErpNode[], now: Date): Promise<number> {
         events.push({ key: `os:${order.id}`, person: order, vars: labVars(order) });
       }
     }
-    for (const event of events.slice(0, MAX_PER_NODE)) {
+    const batch = events.slice(0, MAX_PER_NODE);
+    const fired = await firedKeys(item, batch.map((event) => event.key));
+    for (const event of batch) {
+      if (fired.has(event.key.slice(0, 300))) continue;
       const contactId = await resolveContact(event.person);
       if (contactId) started += await fire(item, event.key, contactId, event.vars, startAt);
     }
@@ -222,7 +250,9 @@ async function runLifecycle(items: ErpNode[], now: Date): Promise<number> {
       const patterns = birthdayLikePatterns(target.month, target.day);
       if (target.month === 2 && target.day === 28) patterns.push(...birthdayLikePatterns(2, 29));
       const rows = await prisma.contact.findMany({ where: { marketingOptOut: false, OR: patterns.map((pattern) => ({ birthDate: { contains: pattern.replace(/%/g, "").replace(/_/g, "").trim() } })) }, select: { id: true, birthDate: true }, take: 5000 });
+      const fired = await firedKeys(item, rows.map((row) => `aniversario:${row.id}:${target.year}`));
       for (const row of rows.slice(0, 5000)) {
+        if (fired.has(`aniversario:${row.id}:${target.year}`)) continue;
         const birth = parseBirthDate(row.birthDate);
         if (!birth || !birthdayMatches(birth, target)) continue;
         const vars = { "cliente.aniversario": `${String(birth.day).padStart(2, "0")}/${String(birth.month).padStart(2, "0")}`, "cliente.idade": String(target.year - birth.year) };
@@ -233,7 +263,9 @@ async function runLifecycle(items: ErpNode[], now: Date): Promise<number> {
       if (!(amount > 0)) continue;
       const day = shiftDay(today, amount, unit, -1);
       const rows = await prisma.contact.findMany({ where: { marketingOptOut: false, OR: [{ lastPurchaseDate: { startsWith: day } }, { lastPurchaseDate: { startsWith: brDate(day) } }] }, select: { id: true }, take: 2000 });
+      const fired = await firedKeys(item, rows.map((row) => `semcompra:${row.id}:${day}`));
       for (const row of rows.slice(0, MAX_PER_NODE * 3)) {
+        if (fired.has(`semcompra:${row.id}:${day}`)) continue;
         const vars = { "cliente.ultima_compra": brDate(day), "cliente.dias_sem_comprar": String(daysBetween(day, today)) };
         started += await fire(item, `semcompra:${row.id}:${day}`, row.id, vars, startAt);
       }

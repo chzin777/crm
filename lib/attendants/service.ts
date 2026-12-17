@@ -9,12 +9,14 @@ import {
   matchOrderToConversation,
   normalizeAttributionName,
   parseAttendanceVerdict,
+  sameAttribution,
   type AttendanceCandidate,
   type VmsetLine,
 } from "@/lib/attendants/attribution";
 
 const AI_MODEL = "gpt-4o-mini";
 const SCAN_INTERVAL_MS = 5 * 60_000;
+const UPSERT_BATCH = 500;
 
 export type AttendanceSettings = {
   attributionWindowDays: 7 | 15;
@@ -153,25 +155,46 @@ export async function refreshAttendanceAttributions(fromDay: string, toDay: stri
   const lines = await loadVmsetLines(fromDay, throughDay, sourceKeys, names);
   const orders = buildAttributableOrders(lines);
 
-  for (const conversation of conversations) {
+  // Em lotes e só o que mudou: antes era uma gravação por conversa do mês, a cada 5 minutos, quase sempre idêntica.
+  for (let start = 0; start < conversations.length; start += UPSERT_BATCH) {
+    const batch = conversations.slice(start, start + UPSERT_BATCH).map((row) => ({
+      id: randomUUID(), conversationId: row.id, sourceKey: row.sourceKey, attendantId: row.attendantId, attendantName: row.attendantName, attendanceAt: row.attendanceAt.toISOString(),
+    }));
     await prisma.$executeRaw`
-      INSERT INTO attendance_sale_attributions (
+      INSERT INTO attendance_sale_attributions AS current (
         id, "conversationId", "sourceKey", "attendantId", "attendantName", "attendanceAt", "windowDays", "aiStatus", "createdAt", "updatedAt"
-      ) VALUES (
-        ${randomUUID()}, ${conversation.id}, ${conversation.sourceKey}, ${conversation.attendantId}, ${conversation.attendantName}, ${conversation.attendanceAt},
-        ${windowDays}, 'pending', now(), now()
       )
+      SELECT i.id, i."conversationId", i."sourceKey", i."attendantId", i."attendantName", i."attendanceAt", ${windowDays}::int, 'pending', now(), now()
+      FROM jsonb_to_recordset(${JSON.stringify(batch)}::jsonb)
+        AS i(id text, "conversationId" text, "sourceKey" text, "attendantId" text, "attendantName" text, "attendanceAt" timestamptz)
       ON CONFLICT ("conversationId") WHERE "saleKey" IS NULL
       DO UPDATE SET "sourceKey" = EXCLUDED."sourceKey", "attendantId" = EXCLUDED."attendantId",
         "attendantName" = EXCLUDED."attendantName", "attendanceAt" = EXCLUDED."attendanceAt",
         "windowDays" = EXCLUDED."windowDays", "updatedAt" = now()
+      WHERE (current."sourceKey", current."attendantId", current."attendantName", current."attendanceAt", current."windowDays")
+        IS DISTINCT FROM (EXCLUDED."sourceKey", EXCLUDED."attendantId", EXCLUDED."attendantName", EXCLUDED."attendanceAt", EXCLUDED."windowDays")
     `;
   }
 
-  let linkedSales = 0;
-  for (const order of orders) {
+  const matches = orders.flatMap((order) => {
     const conversation = matchOrderToConversation(order, conversations, windowDays, uniqueNames);
-    if (!conversation) continue;
+    return conversation ? [{ order, conversation }] : [];
+  });
+  const [saved, audits] = await Promise.all([
+    prisma.attendanceSaleAttribution.findMany({ where: { saleKey: { in: matches.map(({ order }) => order.saleKey) } } }),
+    prisma.attendanceSaleAttribution.findMany({ where: { conversationId: { in: matches.map(({ conversation }) => conversation.id) }, saleKey: null, aiStatus: "completed" }, select: { conversationId: true } }),
+  ]);
+  const savedByKey = new Map(saved.map((row) => [row.saleKey, row]));
+  const audited = new Set(audits.map((row) => row.conversationId));
+
+  let linkedSales = 0;
+  for (const { order, conversation } of matches) {
+    // Venda já gravada igual e sem análise nova para copiar: nada a fazer.
+    const previous = savedByKey.get(order.saleKey);
+    if (previous && previous.manualDecision === null && sameAttribution(previous, order, conversation, windowDays) && !(previous.aiStatus === "pending" && audited.has(conversation.id))) {
+      linkedSales += 1;
+      continue;
+    }
     const existing = await prisma.attendanceSaleAttribution.findUnique({ where: { saleKey: order.saleKey } });
     if (existing?.manualDecision !== null && existing?.manualDecision !== undefined) continue;
     const conversationAudit = await prisma.attendanceSaleAttribution.findFirst({

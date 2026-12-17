@@ -4,6 +4,7 @@ import {
   buildAttributableOrders,
   matchOrderToConversation,
   parseAttendanceVerdict,
+  sameAttribution,
   type AttendanceCandidate,
   type VmsetLine,
 } from "@/lib/attendants/attribution";
@@ -116,5 +117,20 @@ describe("KPIs e previsão de premiação", () => {
 
   it("calcula comissão percentual sobre o líquido elegível", () => {
     expect(attendantKpis(records, { mode: "percentage", value: 5 }).commissionForecast).toBe(100.03);
+  });
+});
+
+describe("venda já gravada", () => {
+  const [order] = buildAttributableOrders([line({})]);
+  const conversation = { id: "conv-1", attendantId: "u1", attendantName: "Ana", attendanceAt: attendance.attendanceAt };
+  const saved = {
+    conversationId: "conv-1", sourceKey: order.sourceKey, attendantId: "u1", attendantName: "Ana", orderNumber: "456", invoiceNumber: "NF-99", attendanceAt: new Date(attendance.attendanceAt),
+    orderDate: new Date("2026-11-05T00:00:00.000Z"), saleDate: new Date("2026-11-05T00:00:00.000Z"), store: "13", seller: "Vendedor VMSET", customerName: "Ana Maria Silva", netAmount: "800.00", windowDays: 7,
+  };
+  it("não regrava quando nada mudou e regrava quando muda valor, atendente ou janela", () => {
+    expect(sameAttribution(saved, order, conversation, 7)).toBe(true);
+    expect(sameAttribution({ ...saved, netAmount: "799.99" }, order, conversation, 7)).toBe(false);
+    expect(sameAttribution(saved, order, { ...conversation, attendantId: "u2" }, 7)).toBe(false);
+    expect(sameAttribution(saved, order, conversation, 15)).toBe(false);
   });
 });
