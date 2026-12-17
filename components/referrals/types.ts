@@ -1,3 +1,9 @@
+import { campaignIsLive } from "@/lib/referrals/shared";
+
+/** Abas da Indicação Premiada e o atalho para trocar de aba (opcionalmente já abrindo uma nova campanha). */
+export type ReferralTab = "inicio" | "campanhas" | "links" | "premios";
+export type GoToTab = (tab: ReferralTab, newCampaign?: boolean) => void;
+
 /** Formatos devolvidos pelas APIs de /api/indicacoes (datas em ISO; Decimal vem como texto). */
 export type Campaign = {
   id: string; name: string; description: string; isActive: boolean; startsAt: string | null; endsAt: string | null;
@@ -21,6 +27,10 @@ export type ReferralItem = {
   referrer: { name: string; phone: string | null } | null; referred: { name: string; phone: string | null } | null;
   referrerPrize: string; referredPrize: string; autoRelease: boolean;
 };
+
+/** Campanha no ar hoje (ligada e dentro das datas), pelo horário de Brasília. */
+export const isLiveNow = (campaign: { isActive: boolean; startsAt: string | null; endsAt: string | null }) =>
+  campaignIsLive({ isActive: campaign.isActive, startsAt: campaign.startsAt?.slice(0, 10) || null, endsAt: campaign.endsAt?.slice(0, 10) || null }, new Date().toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" }));
 
 export const fmtDate = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString("pt-BR", { timeZone: "UTC" }) : "—");
 export const fmtDateTime = (iso: string | null) => (iso ? new Date(iso).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", year: "2-digit", hour: "2-digit", minute: "2-digit" }) : "—");

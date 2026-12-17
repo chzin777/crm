@@ -9,7 +9,7 @@ import { EmptyState, cardClass } from "@/components/dashboard/DashboardKit";
 import { CustomSelect } from "@/components/CustomSelect";
 import { api, ghostButton, inputClass, labelClass, primaryButton } from "@/components/brasil-points/shared";
 import { usePhoneDisplay } from "@/hooks/usePhoneDisplay";
-import { fmtDateTime, type Campaign } from "@/components/referrals/types";
+import { fmtDateTime, isLiveNow, type Campaign, type GoToTab } from "@/components/referrals/types";
 
 type ContactHit = { id: string; name: string; phone: string | null; cpf: string | null; store: string | null; purchases: number; marketingOptOut: boolean };
 type Generated = { id: string; code: string; link: string; message: string; windowOpen: boolean; campaignName: string; contact: { id: string; name: string; phone: string | null } };
@@ -23,10 +23,10 @@ const waLink = (phone: string | null, text: string) => {
 };
 
 /** Gerador de link por cliente: busca, gera/copia o link curto e envia pelo WhatsApp. */
-export function LinkGeneratorTab({ campaigns }: { campaigns: Campaign[] }) {
+export function LinkGeneratorTab({ campaigns, go }: { campaigns: Campaign[] | null; go: GoToTab }) {
   const toast = useToast();
   const phoneDisplay = usePhoneDisplay();
-  const live = campaigns.filter((item) => item.isActive);
+  const live = (campaigns ?? []).filter(isLiveNow);
   const [campaignId, setCampaignId] = useState("");
   const [search, setSearch] = useState("");
   const [hits, setHits] = useState<ContactHit[] | null>(null);
@@ -61,7 +61,7 @@ export function LinkGeneratorTab({ campaigns }: { campaigns: Campaign[] }) {
   }, [search]);
 
   const generate = async (contact: ContactHit) => {
-    if (!campaignId) { toast.error("Escolha a campanha", "Crie ou ative uma campanha na aba Regras & Campanhas."); return; }
+    if (!campaignId) { toast.error("Escolha a campanha", "Crie ou ative uma na aba Campanhas."); return; }
     setBusy(true);
     try {
       const data = await api<Generated>("/api/indicacoes/codes", { method: "POST", body: JSON.stringify({ campaignId, contactId: contact.id }) });
@@ -101,20 +101,30 @@ export function LinkGeneratorTab({ campaigns }: { campaigns: Campaign[] }) {
     }
   };
 
+  if (!campaigns) return <div className="flex justify-center py-12"><LoadingSpinner label="Carregando..." size={28} /></div>;
+
   return (
     <div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-      <section className={`${cardClass} min-w-0 space-y-3 p-4`}>
-        <h2 className="flex items-center gap-2 text-sm font-bold text-[#051647] dark:text-white"><Link2 className="h-4 w-4 text-[#F7915E]" />Gerar link de indicação</h2>
-        {live.length === 0 ? <p className="rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-700 dark:bg-amber-500/10 dark:text-amber-300">Nenhuma campanha ativa. Crie ou ative uma em Regras & Campanhas.</p> : (
-          <div className="space-y-1"><span className={labelClass}>Campanha</span><CustomSelect value={campaignId} onChange={setCampaignId} options={live.map((item) => ({ value: item.id, label: item.name }))} /></div>
+      <section className={`${cardClass} min-w-0 space-y-4 p-4`}>
+        <div>
+          <h2 className="text-base font-bold text-[#051647] dark:text-white">Enviar link para um cliente</h2>
+          <p className="mt-0.5 text-sm text-slate-500 dark:text-slate-400">Cada cliente tem o próprio link e pode repassar para quantos amigos quiser.</p>
+        </div>
+        {live.length === 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:bg-amber-500/10 dark:text-amber-300">
+            <span>Antes de enviar links, é preciso ter uma campanha no ar.</span>
+            <button type="button" onClick={() => go("campanhas")} className={primaryButton}>Ir para Campanhas</button>
+          </div>
         )}
-        <label className="block space-y-1">
-          <span className={labelClass}>Cliente que vai indicar</span>
+        {live.length > 1 && <div className="space-y-1"><span className={labelClass}>Campanha</span><CustomSelect value={campaignId} onChange={setCampaignId} options={live.map((item) => ({ value: item.id, label: item.name }))} /></div>}
+        {live.length === 1 && <p className="text-xs text-slate-500 dark:text-slate-400">Campanha: <b className="text-slate-700 dark:text-slate-200">{live[0].name}</b></p>}
+        {live.length > 0 && <label className="block space-y-1">
+          <span className={labelClass}>Quem vai indicar?</span>
           <span className="relative block">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
             <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Nome, telefone ou CPF" className={`${inputClass} pl-9`} />
           </span>
-        </label>
+        </label>}
         {searching && <div className="flex justify-center py-4"><LoadingSpinner label="Buscando..." size={22} /></div>}
         {!searching && hits && (
           <ul className="max-h-72 divide-y divide-slate-100 overflow-y-auto rounded-xl border border-slate-100 dark:divide-white/5 dark:border-white/10">
@@ -126,7 +136,7 @@ export function LinkGeneratorTab({ campaigns }: { campaigns: Campaign[] }) {
                   <p className="break-words text-sm font-semibold text-slate-800 dark:text-slate-100">{contact.name}</p>
                   <p className="break-words text-[11px] text-slate-500 dark:text-slate-400">{contact.phone ? phoneDisplay.show(contact.phone) : "sem telefone"}{contact.store ? ` · loja ${contact.store}` : ""} · {contact.purchases} compra(s){contact.marketingOptOut ? " · opt-out" : ""}</p>
                 </div>
-                <button type="button" disabled={busy || !campaignId} onClick={() => void generate(contact)} className={ghostButton}>Gerar</button>
+                <button type="button" disabled={busy || !campaignId} onClick={() => void generate(contact)} className={ghostButton}>Pegar link</button>
               </li>
             ))}
           </ul>
@@ -135,7 +145,8 @@ export function LinkGeneratorTab({ campaigns }: { campaigns: Campaign[] }) {
         {generated && (
           <div className="space-y-3 rounded-2xl border border-[#C4D600] bg-[#C4D600]/10 p-3">
             <div className="min-w-0">
-              <p className="break-words text-xs font-semibold text-[#051647] dark:text-white">{generated.contact.name} · {generated.campaignName}</p>
+              <p className="break-words text-sm font-bold text-[#051647] dark:text-white">Link de {generated.contact.name}</p>
+              <p className="break-words text-xs text-slate-500 dark:text-slate-400">Agora envie a mensagem abaixo para esse cliente.</p>
               <div className="mt-1 flex min-w-0 items-center gap-2">
                 <code className="min-w-0 flex-1 truncate rounded-lg bg-white px-2 py-1.5 text-xs text-[#002187] dark:bg-white/10 dark:text-[#C4D600]">{generated.link}</code>
                 <button type="button" onClick={() => void copy(generated.link, "link")} className={ghostButton} aria-label="Copiar link">{copied === "link" ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}</button>
@@ -153,9 +164,9 @@ export function LinkGeneratorTab({ campaigns }: { campaigns: Campaign[] }) {
       </section>
 
       <section className={`${cardClass} min-w-0 overflow-hidden`}>
-        <h2 className="border-b border-slate-100 px-4 py-3 text-sm font-bold text-[#051647] dark:border-white/10 dark:text-white">Links gerados recentemente</h2>
+        <h2 className="border-b border-slate-100 px-4 py-3 text-sm font-bold text-[#051647] dark:border-white/10 dark:text-white">Clientes que já têm link</h2>
         {!recent ? <div className="flex justify-center py-10"><LoadingSpinner label="Carregando..." size={26} /></div> : recent.length === 0 ? (
-          <div className="p-6"><EmptyState icon={Link2} title="Nenhum link ainda" text="Busque um cliente ao lado para gerar o primeiro link." /></div>
+          <div className="p-6"><EmptyState icon={Link2} title="Nenhum cliente com link" text="Busque um cliente e clique em Pegar link. Ele aparece aqui com os cliques e as indicações." /></div>
         ) : (
           <ul className="max-h-[32rem] divide-y divide-slate-100 overflow-y-auto dark:divide-white/5">
             {recent.map((row) => (

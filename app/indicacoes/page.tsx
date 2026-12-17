@@ -8,18 +8,23 @@ import { OverviewTab } from "@/components/referrals/OverviewTab";
 import { ReferralsTab } from "@/components/referrals/ReferralsTab";
 import { LinkGeneratorTab } from "@/components/referrals/LinkGeneratorTab";
 import { CampaignsTab } from "@/components/referrals/CampaignsTab";
-import type { Campaign } from "@/components/referrals/types";
+import type { Campaign, ReferralTab } from "@/components/referrals/types";
 
-type Tab = "visao" | "indicacoes" | "links" | "regras";
-
-/** Indicação Premiada: KPIs, indicações com baixa de prêmio, gerador de link por cliente e regras/campanhas. */
+/** Indicação Premiada: passo a passo com resultados, campanhas, envio do link por cliente e entrega dos prêmios. */
 export default function IndicacoesPage() {
-  const [tab, setTab] = useState<Tab>("visao");
+  const [tab, setTab] = useState<ReferralTab>("inicio");
+  /** Abre a aba Campanhas já com o assistente de nova campanha. */
+  const [startNew, setStartNew] = useState(false);
   const [campaigns, setCampaigns] = useState<Campaign[] | null>(null);
   const loadCampaigns = useCallback(() => api<Campaign[]>("/api/indicacoes/campaigns").then(setCampaigns).catch(() => setCampaigns([])), []);
   useEffect(() => {
     void loadCampaigns();
   }, [loadCampaigns]);
+
+  const go = useCallback((next: ReferralTab, newCampaign = false) => {
+    setStartNew(newCampaign);
+    setTab(next);
+  }, []);
 
   return (
     <main className="w-full min-w-0 space-y-4 px-3 pb-24 pt-4 md:px-6 md:pt-6">
@@ -27,16 +32,18 @@ export default function IndicacoesPage() {
         <div className="flex min-w-0 items-center gap-3">
           <span className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-[#C4D600] text-[#051647]"><Gift className="h-6 w-6" /></span>
           <div className="min-w-0">
-            <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#F7915E]">Relacionamento</p>
             <h1 className="text-2xl font-bold tracking-tight text-[#051647] dark:text-white">Indicação Premiada</h1>
-            <p className="mt-0.5 text-sm text-slate-500 dark:text-slate-400">Cliente indica pelo link, o amigo chega no WhatsApp, a compra é validada no VMSet e os dois ganham.</p>
+            <p className="mt-0.5 text-sm text-slate-500 dark:text-slate-400">Seu cliente indica um amigo. O amigo compra. Os dois ganham prêmio.</p>
           </div>
         </div>
         <div className="max-w-full shrink-0 overflow-x-auto">
-          <SegmentedControl<Tab> label="Seção" value={tab} onChange={setTab} options={[{ value: "visao", label: "Visão geral" }, { value: "indicacoes", label: "Indicações & Prêmios" }, { value: "links", label: "Gerar link" }, { value: "regras", label: "Regras & Campanhas" }]} />
+          <SegmentedControl<ReferralTab> label="Seção" value={tab} onChange={(next) => go(next)} options={[{ value: "inicio", label: "Início" }, { value: "campanhas", label: "1. Campanhas" }, { value: "links", label: "2. Enviar links" }, { value: "premios", label: "3. Entregar prêmios" }]} />
         </div>
       </header>
-      {tab === "visao" ? <OverviewTab campaigns={campaigns ?? []} /> : tab === "indicacoes" ? <ReferralsTab campaigns={campaigns ?? []} /> : tab === "links" ? <LinkGeneratorTab campaigns={campaigns ?? []} /> : <CampaignsTab campaigns={campaigns} reload={loadCampaigns} />}
+      {tab === "inicio" ? <OverviewTab campaigns={campaigns} go={go} />
+        : tab === "campanhas" ? <CampaignsTab campaigns={campaigns} reload={loadCampaigns} startNew={startNew} onCreated={() => go("links")} />
+        : tab === "links" ? <LinkGeneratorTab campaigns={campaigns} go={go} />
+        : <ReferralsTab campaigns={campaigns ?? []} />}
     </main>
   );
 }

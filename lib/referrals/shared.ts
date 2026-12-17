@@ -19,12 +19,12 @@ export type ReferralStatus = (typeof REFERRAL_STATUSES)[number];
 
 export const STATUS_LABELS: Record<ReferralStatus, string> = {
   CLICADO: "Clicou no link",
-  LEAD_ATENDIDO: "Lead no WhatsApp",
+  LEAD_ATENDIDO: "Chamou no WhatsApp",
   AGUARDANDO_COMPRA: "Aguardando compra",
-  CONVERTIDO_VALIDADO: "Compra validada",
+  CONVERTIDO_VALIDADO: "Compra confirmada",
   PREMIO_LIBERADO: "Prêmio liberado",
-  PREMIO_RESGATADO: "Prêmio resgatado",
-  EXPIRADO: "Expirada",
+  PREMIO_RESGATADO: "Prêmio entregue",
+  EXPIRADO: "Passou do prazo",
   CANCELADO: "Cancelada",
 };
 

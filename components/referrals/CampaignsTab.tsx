@@ -13,7 +13,7 @@ import { useCrmTheme } from "@/hooks/useCrmTheme";
 import { EmptyState, cardClass } from "@/components/dashboard/DashboardKit";
 import { api, ghostButton, inputClass, labelClass, primaryButton } from "@/components/brasil-points/shared";
 import { BENEFIT_LABELS, NOTIFY_PARAMS, REFERRED_BENEFITS, REFERRER_BENEFITS, benefitText } from "@/lib/referrals/shared";
-import { brl, fmtDate, type Campaign } from "@/components/referrals/types";
+import { brl, fmtDate, isLiveNow, type Campaign } from "@/components/referrals/types";
 
 type Template = { name: string; language: string; category: string; body: string; variables: number };
 type Draft = {
@@ -82,12 +82,12 @@ function Toggle({ checked, onChange, label, hint }: { checked: boolean; onChange
 }
 
 /** Lista de campanhas/regras e o assistente (dados, escopo, prêmios, critérios) para criar e editar. */
-export function CampaignsTab({ campaigns, reload }: { campaigns: Campaign[] | null; reload: () => Promise<unknown> }) {
+export function CampaignsTab({ campaigns, reload, startNew = false, onCreated }: { campaigns: Campaign[] | null; reload: () => Promise<unknown>; startNew?: boolean; onCreated?: () => void }) {
   const toast = useToast();
   const { can } = usePermissions();
   const { isDark } = useCrmTheme();
   const canEdit = can("indicacoes.regras");
-  const [draft, setDraft] = useState<Draft | null>(null);
+  const [draft, setDraft] = useState<Draft | null>(() => (startNew ? { ...EMPTY } : null));
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const [templates, setTemplates] = useState<Template[] | null>(null);
@@ -120,9 +120,11 @@ export function CampaignsTab({ campaigns, reload }: { campaigns: Campaign[] | nu
     setSaving(true);
     try {
       await api(draft.id ? `/api/indicacoes/campaigns/${draft.id}` : "/api/indicacoes/campaigns", { method: draft.id ? "PUT" : "POST", body: JSON.stringify(toBody(draft)) });
-      toast.success(draft.id ? "Campanha atualizada" : "Campanha criada");
+      const ready = !draft.id && isLiveNow(draft);
+      toast.success(draft.id ? "Campanha atualizada" : "Campanha criada", ready ? "Agora envie o link para os clientes que vão indicar." : undefined);
       setDraft(null);
-      void reload();
+      await reload();
+      if (ready) onCreated?.();
     } catch (failure) {
       setError((failure as Error).message);
     } finally {
@@ -157,11 +159,11 @@ export function CampaignsTab({ campaigns, reload }: { campaigns: Campaign[] | nu
   return (
     <div className="min-w-0 space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-xs text-slate-500 dark:text-slate-400">Cada campanha define o escopo (geral ou por produto), os prêmios de quem indica e de quem compra e as travas antifraude.</p>
+        <p className="text-sm text-slate-500 dark:text-slate-400">A campanha define os prêmios e quais compras valem.</p>
         {canEdit && <button type="button" onClick={() => { setError(""); setDraft({ ...EMPTY }); }} className={primaryButton}><Plus className="h-4 w-4" />Nova campanha</button>}
       </div>
       {!campaigns ? <div className="flex justify-center py-12"><LoadingSpinner label="Carregando..." size={28} /></div> : campaigns.length === 0 ? (
-        <section className={`${cardClass} p-6`}><EmptyState icon={Gift} title="Nenhuma campanha de indicação" text="Crie a primeira: escolha o prêmio de quem indica, o de quem compra e o valor mínimo da compra." /></section>
+        <section className={`${cardClass} p-6`}><EmptyState icon={Gift} title="Nenhuma campanha de indicação" text={canEdit ? "Clique em Nova campanha e escolha o prêmio de quem indica e o do amigo que compra." : "Peça a um gestor para criar a primeira campanha."} /></section>
       ) : (
         <ul className="grid min-w-0 gap-3 lg:grid-cols-2">
           {campaigns.map((campaign) => (
@@ -196,7 +198,7 @@ export function CampaignsTab({ campaigns, reload }: { campaigns: Campaign[] | nu
       )}
 
       {draft && (
-        <EntityDialog titleId="ref-campaign" title={draft.id ? "Editar campanha de indicação" : "Nova campanha de indicação"} description="Dados, escopo, prêmios e critérios de validação." size="campaign-wizard" onClose={() => setDraft(null)}>
+        <EntityDialog titleId="ref-campaign" title={draft.id ? "Editar campanha de indicação" : "Nova campanha de indicação"} description="São 4 etapas rápidas. Dá para editar tudo depois." size="campaign-wizard" onClose={() => setDraft(null)}>
           {error && <p role="alert" className="mb-2 shrink-0 rounded-lg bg-red-50 px-3 py-2 text-xs text-red-700 dark:bg-red-500/10 dark:text-red-300">{error}</p>}
           <Stepper
             initialStep={1}
@@ -212,13 +214,13 @@ export function CampaignsTab({ campaigns, reload }: { campaigns: Campaign[] | nu
             linear
             showFooter
             theme={isDark ? "dark" : "light"}
-            accentColor="#C4D600"
+            accentColor={isDark ? "#C4D600" : "#002187"}
             frame={false}
             radius={16}
             width="100%"
             className="min-h-0 flex-1"
           >
-            <Step title="Dados" description="Nome e vigência">
+            <Step title="Nome e datas" description="Como se chama e quando vale">
               <div className="grid gap-3 sm:grid-cols-2">
                 <label className="block space-y-1 sm:col-span-2"><span className={labelClass}>Nome da campanha</span><input value={draft.name} onChange={(event) => patch({ name: event.target.value })} placeholder="Ex.: Indique um amigo e ganhe" className={inputClass} /></label>
                 <label className="block space-y-1 sm:col-span-2"><span className={labelClass}>Descrição (interna)</span><textarea value={draft.description} onChange={(event) => patch({ description: event.target.value })} rows={2} className={`${inputClass} h-auto py-2`} /></label>
@@ -232,7 +234,7 @@ export function CampaignsTab({ campaigns, reload }: { campaigns: Campaign[] | nu
                 <div className="sm:col-span-2"><Toggle checked={draft.isActive} onChange={(value) => patch({ isActive: value })} label="Campanha ativa" hint="Só campanhas ativas e dentro da vigência geram links e aceitam indicados." /></div>
               </div>
             </Step>
-            <Step title="Escopo" description="Geral ou por produto">
+            <Step title="Compras" description="Quais compras valem">
               <div className="space-y-3">
                 <div className="space-y-1">
                   <span className={labelClass}>Que compras valem</span>
@@ -251,14 +253,14 @@ export function CampaignsTab({ campaigns, reload }: { campaigns: Campaign[] | nu
             <Step title="Prêmios" description="Quem indica e quem compra">
               <div className="grid gap-4 md:grid-cols-2">
                 <fieldset className="min-w-0 space-y-2 rounded-2xl border border-slate-200 p-3 dark:border-white/10">
-                  <legend className="px-1 text-xs font-bold text-[#051647] dark:text-white">Quem indica (indicador)</legend>
+                  <legend className="px-1 text-xs font-bold text-[#051647] dark:text-white">O cliente que indica ganha</legend>
                   <CustomSelect value={draft.referrerBenefitType} onChange={(value) => patch({ referrerBenefitType: value })} options={REFERRER_BENEFITS.map((item) => ({ value: item, label: BENEFIT_LABELS[item] }))} />
                   {NEEDS_VALUE.includes(draft.referrerBenefitType) && <label className="block space-y-1"><span className={labelClass}>{draft.referrerBenefitType === "PERCENTUAL_DESCONTO" ? "Percentual (%)" : "Valor (R$)"}</span><input inputMode="decimal" value={draft.referrerBenefitValue} onChange={(event) => patch({ referrerBenefitValue: event.target.value.replace(/[^\d.,]/g, "") })} className={inputClass} /></label>}
                   <label className="block space-y-1"><span className={labelClass}>{draft.referrerBenefitType === "BRINDE_PRODUTO" ? "Qual brinde" : "Detalhe (opcional)"}</span><input value={draft.referrerBenefitDescription} onChange={(event) => patch({ referrerBenefitDescription: event.target.value })} placeholder={draft.referrerBenefitType === "BRINDE_PRODUTO" ? "Ex.: Kit limpeza de lentes" : "Ex.: na próxima compra"} className={inputClass} /></label>
                   <label className="block space-y-1"><span className={labelClass}>Regras de uso</span><textarea value={draft.referrerBenefitRules} onChange={(event) => patch({ referrerBenefitRules: event.target.value })} rows={2} placeholder="Ex.: válido por 90 dias, não cumulativo" className={`${inputClass} h-auto py-2`} /></label>
                 </fieldset>
                 <fieldset className="min-w-0 space-y-2 rounded-2xl border border-slate-200 p-3 dark:border-white/10">
-                  <legend className="px-1 text-xs font-bold text-[#051647] dark:text-white">Quem compra (indicado)</legend>
+                  <legend className="px-1 text-xs font-bold text-[#051647] dark:text-white">O amigo que compra ganha</legend>
                   <CustomSelect value={draft.referredBenefitType} onChange={(value) => patch({ referredBenefitType: value })} options={REFERRED_BENEFITS.map((item) => ({ value: item, label: BENEFIT_LABELS[item] }))} />
                   {NEEDS_VALUE.includes(draft.referredBenefitType) && <label className="block space-y-1"><span className={labelClass}>{draft.referredBenefitType === "PERCENTUAL_DESCONTO" ? "Percentual (%)" : "Valor (R$)"}</span><input inputMode="decimal" value={draft.referredBenefitValue} onChange={(event) => patch({ referredBenefitValue: event.target.value.replace(/[^\d.,]/g, "") })} className={inputClass} /></label>}
                   <label className="block space-y-1"><span className={labelClass}>{draft.referredBenefitType === "BRINDE_OCULOS" ? "Qual óculos" : "Detalhe (opcional)"}</span><input value={draft.referredBenefitDescription} onChange={(event) => patch({ referredBenefitDescription: event.target.value })} placeholder={draft.referredBenefitType === "BRINDE_OCULOS" ? "Ex.: Óculos de sol linha básica" : "Ex.: na primeira compra"} className={inputClass} /></label>
@@ -266,16 +268,16 @@ export function CampaignsTab({ campaigns, reload }: { campaigns: Campaign[] | nu
                 </fieldset>
               </div>
             </Step>
-            <Step title="Critérios" description="Validação, antifraude e aviso">
+            <Step title="Regras" description="Valor mínimo, prazo e aviso">
               <div className="grid gap-3 sm:grid-cols-2">
-                <label className="block space-y-1"><span className={labelClass}>Compra mínima do indicado (R$)</span><input inputMode="decimal" value={draft.minPurchaseAmount} onChange={(event) => patch({ minPurchaseAmount: event.target.value.replace(/[^\d.,]/g, "") })} placeholder="0 = qualquer valor" className={inputClass} /></label>
-                <div className="space-y-1"><span className={labelClass}>Status exigido no VMSet</span><CustomSelect value={draft.requiredOrderStatus} onChange={(value) => patch({ requiredOrderStatus: value as Draft["requiredOrderStatus"] })} options={[{ value: "faturado", label: "Pedido faturado (nota emitida)" }, { value: "pedido", label: "Pedido lançado" }]} /></div>
-                <label className="block space-y-1"><span className={labelClass}>Prazo da indicação (dias)</span><input inputMode="numeric" value={draft.validityDays} onChange={(event) => patch({ validityDays: event.target.value.replace(/\D/g, "") })} className={inputClass} /></label>
-                <label className="block space-y-1"><span className={labelClass}>Prêmios por indicador (vazio = sem limite)</span><input inputMode="numeric" value={draft.maxRewardsPerReferrer} onChange={(event) => patch({ maxRewardsPerReferrer: event.target.value.replace(/\D/g, "") })} className={inputClass} /></label>
-                <div className="sm:col-span-2"><Toggle checked={draft.blockSelfReferral} onChange={(value) => patch({ blockSelfReferral: value })} label="Bloquear autoindicação" hint="Mesmo telefone ou CPF do indicador não gera prêmio." /></div>
+                <label className="block space-y-1"><span className={labelClass}>Compra mínima do amigo (R$)</span><input inputMode="decimal" value={draft.minPurchaseAmount} onChange={(event) => patch({ minPurchaseAmount: event.target.value.replace(/[^\d.,]/g, "") })} placeholder="0 = qualquer valor" className={inputClass} /></label>
+                <div className="space-y-1"><span className={labelClass}>Quando a compra passa a valer</span><CustomSelect value={draft.requiredOrderStatus} onChange={(value) => patch({ requiredOrderStatus: value as Draft["requiredOrderStatus"] })} options={[{ value: "faturado", label: "Pedido faturado (nota emitida)" }, { value: "pedido", label: "Pedido lançado" }]} /></div>
+                <label className="block space-y-1"><span className={labelClass}>Prazo para o amigo comprar (dias)</span><input inputMode="numeric" value={draft.validityDays} onChange={(event) => patch({ validityDays: event.target.value.replace(/\D/g, "") })} className={inputClass} /></label>
+                <label className="block space-y-1"><span className={labelClass}>Máximo de prêmios para quem indica (vazio = sem limite)</span><input inputMode="numeric" value={draft.maxRewardsPerReferrer} onChange={(event) => patch({ maxRewardsPerReferrer: event.target.value.replace(/\D/g, "") })} className={inputClass} /></label>
+                <div className="sm:col-span-2"><Toggle checked={draft.blockSelfReferral} onChange={(value) => patch({ blockSelfReferral: value })} label="Não deixar o cliente indicar a si mesmo" hint="Se o telefone ou CPF for o mesmo de quem indicou, não gera prêmio." /></div>
                 <div className="sm:col-span-2"><Toggle checked={draft.autoRelease} onChange={(value) => patch({ autoRelease: value })} label="Liberar prêmios automaticamente" hint="Desligado: a compra validada espera alguém clicar em Liberar prêmios." /></div>
                 <div className="space-y-1 sm:col-span-2">
-                  <span className={labelClass}>Aviso ao indicador (modelo aprovado na Meta)</span>
+                  <span className={labelClass}>Avisar no WhatsApp quem indicou quando o prêmio sair (modelo aprovado na Meta)</span>
                   {!templates ? <LoadingSpinner label="Carregando modelos..." size={20} /> : <CustomSelect value={draft.template} onChange={(value) => patch({ template: value })} options={templateOptions} />}
                   <p className="text-[11px] text-slate-500 dark:text-slate-400">Variáveis enviadas na ordem: {NOTIFY_PARAMS.map((item, index) => `{{${index + 1}}} ${item}`).join(", ")}. O envio respeita o opt-out do cliente.</p>
                   {chosenTemplate && <p className="whitespace-pre-wrap break-words rounded-xl bg-slate-50 p-2 text-[11px] text-slate-600 dark:bg-white/[0.04] dark:text-slate-300">{chosenTemplate.body}</p>}

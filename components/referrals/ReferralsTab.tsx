@@ -128,18 +128,19 @@ export function ReferralsTab({ campaigns }: { campaigns: Campaign[] }) {
 
   return (
     <div className="min-w-0 space-y-3">
+      <p className="text-sm text-slate-500 dark:text-slate-400">Cada cartão é um amigo indicado. Quando a compra dele é confirmada, aparecem os dois prêmios: confira o código com o cliente e clique em <b>Dar baixa</b> ao entregar.</p>
       <div className="flex flex-wrap items-center gap-2">
         <label className="relative min-w-0 flex-1 basis-56">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-          <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Indicador, indicado, telefone ou código" aria-label="Buscar indicação" className={`${inputClass} pl-9`} />
+          <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Nome, telefone ou código" aria-label="Buscar indicação" className={`${inputClass} pl-9`} />
         </label>
         <FilterSelect icon={Filter} label="Campanha" allLabel="Todas as campanhas" value={campaignId} onChange={(value) => { setCampaignId(value); setPage(1); }} options={campaigns.map((item) => ({ value: item.id, label: item.name }))} />
-        <FilterSelect icon={ListFilter} label="Etapa" allLabel="Todas as etapas" value={status} onChange={(value) => { setStatus(value); setPage(1); }} options={[{ value: "pendentes", label: "Prêmio a resgatar" }, ...REFERRAL_STATUSES.map((item) => ({ value: item, label: STATUS_LABELS[item] }))]} />
-        {canManage && <button type="button" onClick={() => void syncNow()} disabled={syncing} className={ghostButton} title="Cruza agora as indicações em aberto com as vendas do VMSet"><RefreshCw className={`h-3.5 w-3.5 ${syncing ? "animate-spin" : ""}`} />Validar no VMSet</button>}
+        <FilterSelect icon={ListFilter} label="Etapa" allLabel="Todas as etapas" value={status} onChange={(value) => { setStatus(value); setPage(1); }} options={[{ value: "pendentes", label: "Prêmio para entregar" }, ...REFERRAL_STATUSES.map((item) => ({ value: item, label: STATUS_LABELS[item] }))]} />
+        {canManage && <button type="button" onClick={() => void syncNow()} disabled={syncing} className={ghostButton} title="Cruza agora as indicações em aberto com as vendas do VMSet"><RefreshCw className={`h-3.5 w-3.5 ${syncing ? "animate-spin" : ""}`} />Buscar compras agora</button>}
       </div>
 
       {!data ? <div className="flex justify-center py-12"><LoadingSpinner label="Carregando..." size={28} /></div> : data.items.length === 0 ? (
-        <section className={`${cardClass} p-6`}><EmptyState icon={Gift} title="Nenhuma indicação aqui" text="Gere links na aba Gerar link: quando o indicado chamar no WhatsApp com o código, a indicação aparece aqui." /></section>
+        <section className={`${cardClass} p-6`}><EmptyState icon={Gift} title="Nenhuma indicação aqui" text="Quando um amigo chamar a loja no WhatsApp pelo link, ele aparece aqui." /></section>
       ) : (
         <ul className="grid min-w-0 gap-3 xl:grid-cols-2">
           {data.items.map((item) => {
@@ -165,8 +166,8 @@ export function ReferralsTab({ campaigns }: { campaigns: Campaign[] }) {
                 {item.statusReason && <p className="break-words rounded-lg bg-amber-50 px-3 py-1.5 text-[11px] text-amber-700 dark:bg-amber-500/10 dark:text-amber-300">{item.statusReason}</p>}
                 {showRewards && (
                   <div className="space-y-2">
-                    <RewardLine label="Indicador" prize={item.referrerPrize} code={item.referrerRewardCode} note={item.referrerRewardNote} redeemedAt={item.referrerRedeemedAt} redeemedBy={item.referrerRedeemedBy} canRedeem={canManage} onRedeem={() => setRedeem({ item, side: "referrer" })} />
-                    <RewardLine label="Indicado" prize={item.referredPrize} code={item.referredRewardCode} redeemedAt={item.referredRedeemedAt} redeemedBy={item.referredRedeemedBy} canRedeem={canManage} onRedeem={() => setRedeem({ item, side: "referred" })} />
+                    <RewardLine label="Quem indicou ganha" prize={item.referrerPrize} code={item.referrerRewardCode} note={item.referrerRewardNote} redeemedAt={item.referrerRedeemedAt} redeemedBy={item.referrerRedeemedBy} canRedeem={canManage} onRedeem={() => setRedeem({ item, side: "referrer" })} />
+                    <RewardLine label="O amigo ganha" prize={item.referredPrize} code={item.referredRewardCode} redeemedAt={item.referredRedeemedAt} redeemedBy={item.referredRedeemedBy} canRedeem={canManage} onRedeem={() => setRedeem({ item, side: "referred" })} />
                     {item.notifyStatus && <p className={`text-[11px] ${item.notifyStatus === "enviado" ? "text-emerald-600 dark:text-emerald-400" : "text-amber-600 dark:text-amber-300"}`} title={item.notifyError ?? undefined}>{NOTIFY_LABEL[item.notifyStatus] ?? item.notifyStatus}{item.notifiedAt ? ` em ${fmtDateTime(item.notifiedAt)}` : ""}{item.notifyError && item.notifyStatus !== "enviado" ? `: ${item.notifyError}` : ""}</p>}
                   </div>
                 )}
@@ -174,7 +175,7 @@ export function ReferralsTab({ campaigns }: { campaigns: Campaign[] }) {
                   {item.conversationId && <Link href={`/chat?c=${item.conversationId}`} className={ghostButton}><MessageSquare className="h-3.5 w-3.5" />Conversa</Link>}
                   {canManage && open && item.status !== "CLICADO" && <button type="button" disabled={busy === item.id} onClick={() => void act(item, "validate")} className={ghostButton}><ShieldCheck className="h-3.5 w-3.5" />Validar compra</button>}
                   {canManage && item.status === "CONVERTIDO_VALIDADO" && <button type="button" disabled={busy === item.id} onClick={() => void act(item, "release", {}, "Prêmios liberados")} className={ghostButton}><Ticket className="h-3.5 w-3.5" />Liberar prêmios</button>}
-                  {canManage && item.referrerRewardCode && item.notifyStatus !== "enviado" && <button type="button" disabled={busy === item.id} onClick={() => void act(item, "notify")} className={ghostButton}><Send className="h-3.5 w-3.5" />Avisar indicador</button>}
+                  {canManage && item.referrerRewardCode && item.notifyStatus !== "enviado" && <button type="button" disabled={busy === item.id} onClick={() => void act(item, "notify")} className={ghostButton}><Send className="h-3.5 w-3.5" />Avisar quem indicou</button>}
                   {canManage && !["PREMIO_RESGATADO", "CANCELADO"].includes(item.status) && <button type="button" onClick={() => setCancel(item)} className={ghostButton}><Ban className="h-3.5 w-3.5" />Cancelar</button>}
                 </div>
               </li>
