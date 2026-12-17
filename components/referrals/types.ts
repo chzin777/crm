@@ -1,7 +1,7 @@
 import { campaignIsLive } from "@/lib/referrals/shared";
 
 /** Abas da Indicação Premiada e o atalho para trocar de aba (opcionalmente já abrindo uma nova campanha). */
-export type ReferralTab = "inicio" | "campanhas" | "links" | "premios";
+export type ReferralTab = "inicio" | "campanhas" | "links" | "premios" | "site";
 export type GoToTab = (tab: ReferralTab, newCampaign?: boolean) => void;
 
 /** Formatos devolvidos pelas APIs de /api/indicacoes (datas em ISO; Decimal vem como texto). */

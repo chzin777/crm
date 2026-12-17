@@ -1805,6 +1805,37 @@ model Referral {
   @@map("referrals")
 }
 
+/// Indicação feita na loja virtual (Indique e ganhe), enviada pelo site no evento referral.upsert. Só acompanhamento:
+/// valores e créditos são do site. Tabela aditiva em prisma/ecommerce-referrals.sql.
+model EcommerceReferral {
+  orderId             String    @id @map("order_id")
+  code                String    @default("")
+  /// awaiting_payment | paid | released | used | expired | canceled
+  status              String
+  referrerContactId   String?   @map("referrer_contact_id")
+  referrerName        String    @default("") @map("referrer_name")
+  referredContactId   String?   @map("referred_contact_id")
+  referredName        String    @default("") @map("referred_name")
+  referredPhoneDigits String    @default("") @map("referred_phone_digits")
+  products            String[]  @default([])
+  total               Decimal   @default(0) @db.Decimal(14, 2)
+  discount            Decimal   @default(0) @db.Decimal(14, 2)
+  rewardAmount        Decimal   @default(0) @map("reward_amount") @db.Decimal(14, 2)
+  rewardCode          String?   @map("reward_code")
+  rewardReleasedAt    DateTime? @map("reward_released_at") @db.Timestamptz(6)
+  rewardExpiresAt     DateTime? @map("reward_expires_at") @db.Timestamptz(6)
+  rewardUsedAt        DateTime? @map("reward_used_at") @db.Timestamptz(6)
+  orderedAt           DateTime  @map("ordered_at") @db.Timestamptz(6)
+  paidAt              DateTime? @map("paid_at") @db.Timestamptz(6)
+  sentAt              DateTime  @map("sent_at") @db.Timestamptz(6)
+  updatedAt           DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@index([orderedAt(sort: Desc)])
+  @@index([referredContactId])
+  @@index([referredPhoneDigits])
+  @@map("ecommerce_referrals")
+}
+
 /// E-mail marketing (/campanhas/email): campanha montada no editor (blocos ou HTML) e enviada pelo Resend.
 /// Tabelas aditivas em prisma/email-marketing.sql.
 model EmailCampaign {

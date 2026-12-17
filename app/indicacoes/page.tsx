@@ -6,6 +6,7 @@ import { SegmentedControl } from "@/components/dashboard/DashboardKit";
 import { api } from "@/components/brasil-points/shared";
 import { OverviewTab } from "@/components/referrals/OverviewTab";
 import { ReferralsTab } from "@/components/referrals/ReferralsTab";
+import { SiteReferralsTab } from "@/components/referrals/SiteReferralsTab";
 import { LinkGeneratorTab } from "@/components/referrals/LinkGeneratorTab";
 import { CampaignsTab } from "@/components/referrals/CampaignsTab";
 import type { Campaign, ReferralTab } from "@/components/referrals/types";
@@ -32,12 +33,13 @@ export default function IndicacoesPage() {
     <main className="w-full min-w-0 space-y-4 pb-24">
       <PageHeader title="Indicação Premiada" description="Seu cliente indica um amigo. O amigo compra. Os dois ganham prêmio.">
         <div className="max-w-full shrink-0 overflow-x-auto">
-          <SegmentedControl<ReferralTab> label="Seção" value={tab} onChange={(next) => go(next)} options={[{ value: "inicio", label: "Início" }, { value: "campanhas", label: "1. Campanhas" }, { value: "links", label: "2. Enviar links" }, { value: "premios", label: "3. Entregar prêmios" }]} />
+          <SegmentedControl<ReferralTab> label="Seção" value={tab} onChange={(next) => go(next)} options={[{ value: "inicio", label: "Início" }, { value: "campanhas", label: "1. Campanhas" }, { value: "links", label: "2. Enviar links" }, { value: "premios", label: "3. Entregar prêmios" }, { value: "site", label: "Compras do site" }]} />
         </div>
       </PageHeader>
       {tab === "inicio" ? <OverviewTab campaigns={campaigns} go={go} />
         : tab === "campanhas" ? <CampaignsTab campaigns={campaigns} reload={loadCampaigns} startNew={startNew} onCreated={() => go("links")} />
         : tab === "links" ? <LinkGeneratorTab campaigns={campaigns} go={go} />
+        : tab === "site" ? <SiteReferralsTab />
         : <ReferralsTab campaigns={campaigns ?? []} />}
     </main>
   );

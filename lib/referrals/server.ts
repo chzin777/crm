@@ -11,6 +11,7 @@ import {
   benefitText, campaignIsLive, CONVERTED_STATUSES, eligibleAmount, extractReferralCode, firstName, isSelfReferral, notifyParams,
   OPEN_STATUSES, phoneKey, prefilledMessage, templateVariableCount, type SaleItem,
 } from "@/lib/referrals/shared";
+import { isSiteReferralSale } from "@/lib/referrals/ecommerce";
 
 /**
  * Indicação Premiada: link por cliente (domínio principal em /i/<código> ou subdomínio próprio via REFERRAL_BASE_URL),
@@ -31,6 +32,13 @@ const DAY_MS = 86_400_000;
 const spDay = (date: Date) => date.toLocaleDateString("en-CA", { timeZone: "America/Sao_Paulo" });
 const dateOnly = (date: Date | null) => (date ? date.toISOString().slice(0, 10) : null);
 const num = (value: Prisma.Decimal | number | null | undefined) => (value === null || value === undefined ? null : Number(value));
+
+/** Compras deste comprador que já valeram como indicação no site (o prêmio saiu por lá). */
+const sitePurchases = async (contactIds: string[], phones: string[]) =>
+  prisma.ecommerceReferral.findMany({
+    where: { status: { not: "canceled" }, OR: [{ referredContactId: { in: contactIds } }, { referredPhoneDigits: { in: phones } }] },
+    select: { orderedAt: true, paidAt: true },
+  });
 
 /** Base dos links: subdomínio dedicado (ex.: https://indique.oticasbrasil.com.br) ou o CRM em /i. */
 export const referralBaseUrl = () => (process.env.REFERRAL_BASE_URL || `${publicBaseUrl()}/i`).replace(/\/+$/, "");
@@ -249,8 +257,9 @@ async function purchasesOf(referral: { referredContactId: string | null; referre
   const variants = phone ? phoneVariants(phone).map((item) => item.replace(/\D/g, "")).filter((item) => item.length >= 10) : [];
   const cpf = contact?.cpfDigits && contact.cpfDigits.length === 11 ? contact.cpfDigits : null;
   if (!variants.length && !cpf) return [];
-  const keys = (await prisma.$queryRaw<{ sourceKey: string }[]>`
-    SELECT DISTINCT "sourceKey" FROM "Contact" WHERE "phoneDigits" = ANY(${[...new Set(variants)]}::text[]) OR (${cpf}::text IS NOT NULL AND "cpfDigits" = ${cpf})`).map((row) => row.sourceKey);
+  const owners = await prisma.$queryRaw<{ id: string; sourceKey: string }[]>`
+    SELECT id, "sourceKey" FROM "Contact" WHERE "phoneDigits" = ANY(${[...new Set(variants)]}::text[]) OR (${cpf}::text IS NOT NULL AND "cpfDigits" = ${cpf})`;
+  const keys = owners.map((row) => row.sourceKey);
   if (contact?.sourceKey) keys.push(contact.sourceKey);
   if (!keys.length) return [];
   const from = spDay(referral.leadAt ?? referral.createdAt);
@@ -276,7 +285,9 @@ async function purchasesOf(referral: { referredContactId: string | null; referre
     order.items.push({ productCode: row.productCode, category: row.category, brand: row.brand, amount: row.amount });
     orders.set(reference, order);
   }
-  return [...orders.values()].sort((a, b) => a.day.localeCompare(b.day));
+  // Mesma compra nunca paga prêmio duas vezes: a que já valeu pelo código do site fica de fora
+  const site = await sitePurchases([...owners.map((row) => row.id), ...(referral.referredContactId ? [referral.referredContactId] : [])], variants);
+  return [...orders.values()].filter((order) => !isSiteReferralSale(order.day, site)).sort((a, b) => a.day.localeCompare(b.day));
 }
 
 /** Procura a compra que valida a indicação; validada, libera os prêmios se a campanha for automática. */

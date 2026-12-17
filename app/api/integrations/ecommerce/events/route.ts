@@ -4,6 +4,7 @@ import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import { invalidateCache } from "@/lib/cache";
 import { phoneVariants } from "@/lib/chat/phone";
+import { parseSiteReferral } from "@/lib/referrals/ecommerce";
 import { ensureOrderTemplates, notifyEcommerceOrder, notifyEcommercePixReminder, notifyNewSaleToTeam } from "@/lib/ecommerce-order-notify";
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -159,6 +160,25 @@ async function upsertCustomer(tx: Prisma.TransactionClient, customer: Record<str
   return { contactId: created.id, customerSourceId };
 }
 
+// Indicação do site: o contato é o da conta da loja ou, sem vínculo ainda, o único cadastro com o mesmo telefone.
+async function siteContactId(tx: Prisma.TransactionClient, person: { customerId: string | null; phone: string }) {
+  const linked = person.customerId
+    ? await tx.contact.findUnique({ where: { ecommerceCustomerId: person.customerId }, select: { id: true } })
+    : null;
+  return (linked ?? (person.phone ? await findContactByPhone(tx, person.phone) : null))?.id ?? null;
+}
+
+async function upsertSiteReferral(tx: Prisma.TransactionClient, data: Record<string, unknown>) {
+  const parsed = parseSiteReferral(data);
+  if (!parsed) throw new Error("O evento de indicação é inválido.");
+  const { row } = parsed;
+  // Eventos podem chegar fora de ordem: um aviso antigo não desfaz o mais novo
+  const current = await tx.ecommerceReferral.findUnique({ where: { orderId: row.orderId }, select: { sentAt: true } });
+  if (current && current.sentAt > row.sentAt) return;
+  const values = { ...row, referrerContactId: await siteContactId(tx, parsed.referrer), referredContactId: await siteContactId(tx, parsed.referred) };
+  await tx.ecommerceReferral.upsert({ where: { orderId: row.orderId }, create: values, update: values });
+}
+
 async function updatePurchaseTotals(tx: Prisma.TransactionClient, contactId: string, customerSourceId: string) {
   const [contact, orders] = await Promise.all([
     tx.contact.findUnique({
@@ -231,7 +251,7 @@ export async function POST(request: Request) {
   const data = object(event?.data);
   const eventId = String(event?.eventId || "");
   const type = String(event?.type || "");
-  if (!uuid.test(eventId) || !data || !["customer.upsert", "cart.upsert", "order.upsert", "order.pix_reminder", "promotions.snapshot", "stock.back_in"].includes(type)) {
+  if (!uuid.test(eventId) || !data || !["customer.upsert", "cart.upsert", "order.upsert", "order.pix_reminder", "promotions.snapshot", "stock.back_in", "referral.upsert"].includes(type)) {
     return Response.json({ error: "Evento de integração inválido." }, { status: 400 });
   }
 
@@ -287,6 +307,8 @@ export async function POST(request: Request) {
         }
         const { contactId } = await upsertCustomer(tx, customer);
         return { duplicate: false, notify: null, notifyPixReminder: { contactId, order, reminder: reminder as "before" | "after" } };
+      } else if (type === "referral.upsert") {
+        await upsertSiteReferral(tx, data);
       } else {
         await tx.commerceSyncRecord.upsert({
           where: { recordType_sourceId: { recordType: "promotions", sourceId: "ecommerce:current" } },
@@ -313,7 +335,7 @@ export async function POST(request: Request) {
       // Nova venda (pedido pago): avisa a equipe que direciona os pedidos para as lojas
       void notifyNewSaleToTeam(result.notify.order, result.notify.customer);
     }
-    else if (type !== "order.pix_reminder") {
+    else if (type !== "order.pix_reminder" && type !== "referral.upsert") {
       void ensureOrderTemplates().catch((error: unknown) => console.error("[loja:avisos] modelos:", error instanceof Error ? error.message : error));
     }
     return Response.json({ accepted: true, duplicate: result.duplicate });
