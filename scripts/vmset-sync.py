@@ -281,12 +281,28 @@ def latest_item_id():
     return out.strip() or None
 
 
-def run(days, refresh_daily=False, after=None):
+# Os resumos varrem o espelho inteiro (mais de 1 min de banco ocupado): no serviço contínuo, no máximo um recálculo a cada 15 min.
+SUMMARY_EVERY = 15 * 60
+summaries = {"pending": False, "at": None}
+
+
+def refresh_summaries(every=0):
+    """Recalcula os resumos se houve venda nova e já passou o intervalo; senão, fica pendente para o próximo ciclo."""
+    if not summaries["pending"]:
+        return
+    if every and summaries["at"] is not None and time.monotonic() - summaries["at"] < every:
+        return
+    refresh("VmsetCustomerStats")
+    refresh("VmsetInvoiceOrder")
+    summaries.update(pending=False, at=time.monotonic())
+
+
+def run(days, refresh_daily=False, after=None, summary_every=0):
     started = time.monotonic()
     stats = sync(days, after)
     if stats.get("upserted", 0) or stats.get("removed", 0):
-        refresh("VmsetCustomerStats")
-        refresh("VmsetInvoiceOrder")
+        summaries["pending"] = True
+    refresh_summaries(summary_every)
     if refresh_daily:
         refresh("DailySalesSummary")
     label = "novas" if after is not None else "completo" if days is None else f"{days}d"
@@ -321,12 +337,12 @@ def main():
                 run(None, refresh_daily=True)
                 last_full, last_slow = now.date(), time.monotonic()
             elif time.monotonic() - last_slow >= SLOW_EVERY:
-                run(SLOW_DAYS)
+                run(SLOW_DAYS, summary_every=SUMMARY_EVERY)
                 last_slow = time.monotonic()
             else:
                 after = latest_item_id()
                 if after:
-                    run(None, after=after)
+                    run(None, after=after, summary_every=SUMMARY_EVERY)
         except Exception as error:  # noqa: BLE001 - o serviço não pode parar por uma falha pontual
             log(f"erro: {error}")
         time.sleep(max(5.0, FAST_EVERY - (time.monotonic() - cycle)))
