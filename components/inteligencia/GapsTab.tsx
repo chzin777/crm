@@ -208,35 +208,32 @@ function StoreRow({ store, gaps, onOpenStore }: { store: StoreGaps; gaps: StoreG
   );
 }
 
-/** Gaps de uma loja só, dentro de "Por que aconteceu". */
-export function StoreGapsCard({ filters, store }: { filters: Filters; store: number }) {
+/** Gaps de uma loja só, como um bloco do cartão de fatores em "Por que aconteceu". */
+export function StoreGapsList({ filters, store }: { filters: Filters; store: number }) {
   const { data, error } = useJson<GapReport>(`/api/inteligencia/gaps?${filters.query}`);
   const current = data?.stores.find((s) => s.code === store);
   if (error) return <ErrorBox message={error} />;
-  if (!data) return <Loading text="Calculando os gaps da loja…" />;
+  if (!data) return <p className="text-[13px] text-slate-500">Calculando os gaps da loja…</p>;
+  const item = "min-w-0 rounded-2xl border border-slate-100 bg-slate-50/70 px-3.5 py-3";
   return (
-    <div className="grid gap-5 xl:grid-cols-2">
-      <Panel icon={Target} tone="orange" title="Gaps da loja e como resolver" subtitle="Estimativa do que a loja deixa de vender por mês. Os valores se sobrepõem em parte: não some." bodyClass="space-y-5 px-4 pb-5 sm:px-6">
-        {current?.gaps.length ? (
-          current.gaps.map((gap, i) => (
-            <div key={gap.kind} className={i ? "border-t border-slate-100 pt-4" : ""}>
-              <div className="flex flex-wrap items-center justify-between gap-2 text-[13px]">
-                <span className="flex flex-wrap items-center gap-2 font-semibold text-slate-900">
-                  {GAP_TITLE[gap.kind]} <AreaChip area={GAP_AREA[gap.kind]} />
-                </span>
-                <span className="font-semibold tabular-nums text-[#b8501c]">{perMonth(gap.value)}</span>
-              </div>
-              <p className="mt-1 text-[13px] leading-relaxed text-slate-600">{gap.why}</p>
-              <Steps steps={gap.steps} />
+    <>
+      <ul className="grid gap-2 lg:grid-cols-2">
+        {current?.gaps.map((gap) => (
+          <li key={gap.kind} className={item}>
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[13px]">
+              <span className="font-semibold text-slate-900">{GAP_TITLE[gap.kind]}</span>
+              <span className="font-semibold tabular-nums text-[#b8501c]">{perMonth(gap.value)}</span>
             </div>
-          ))
-        ) : (
-          <p className="text-sm text-slate-500">Nenhum gap relevante no período.</p>
-        )}
-      </Panel>
-      <Panel icon={PackageX} title="Principal gap de estoque da loja" subtitle="Armações e óculos solares." bodyClass="px-4 pb-5 sm:px-6" delay={0.05}>
-        <StockGap shortage={topShortage(current?.shortages ?? [])} idle={current?.idle[0] ?? null} />
-      </Panel>
-    </div>
+            <p className="mt-1 text-[13px] leading-relaxed text-slate-600">{gap.why}</p>
+            <Steps steps={gap.steps} />
+          </li>
+        ))}
+        <li className={item}>
+          <p className="mb-2 text-[13px] font-semibold text-slate-900">Principal gap de estoque</p>
+          <StockGap shortage={topShortage(current?.shortages ?? [])} idle={current?.idle[0] ?? null} />
+        </li>
+      </ul>
+      <p className="mt-2 text-xs text-slate-500">Valores estimados. Eles se sobrepõem em parte, por isso não devem ser somados.</p>
+    </>
   );
 }

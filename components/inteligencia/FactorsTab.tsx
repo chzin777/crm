@@ -5,7 +5,7 @@ import { motion } from "motion/react";
 import { AlertTriangle, BadgeDollarSign, CircleHelp, CreditCard, Glasses, Lightbulb, Repeat2, ScanEye, ShoppingBag, Store, Tags, Target, TrendingUp, Undo2, UserRound, Users, Zap, type LucideIcon } from "lucide-react";
 import type { BrandFactor, FactorReport, Insight, InsightArea, Pair, ProfileFactor, RevenueReport } from "@/lib/inteligencia/types";
 import type { Filters } from "@/components/inteligencia/IntelligenceDashboard";
-import { StoreGapsCard } from "@/components/inteligencia/GapsTab";
+import { StoreGapsList } from "@/components/inteligencia/GapsTab";
 import { FilterSelect } from "@/components/dashboard/DashboardKit";
 import { Bar, catLabel, change, COLORS, dateBR, dec, Delta, DeltaPill, Diverging, EASE, ErrorBox, int, Kpi, Loading, money, Notice, Panel, pct, Seg, th, useJson } from "@/components/inteligencia/kit";
 
@@ -76,33 +76,27 @@ function InsightList({ items, className = "" }: { items: Insight[]; className?: 
   );
 }
 
-type SectionKey = Exclude<InsightArea, "geral"> | "gap";
-const SECTIONS: { value: SectionKey; label: string; icon: LucideIcon }[] = [
-  { value: "venda", label: "Venda", icon: ShoppingBag },
-  { value: "relacionamento", label: "Relacionamento", icon: Users },
-  { value: "estoque", label: "Produtos e estoque", icon: Glasses },
-  { value: "devolucao", label: "Devolução", icon: Undo2 },
-  { value: "gap", label: "Gaps", icon: Target },
+const BLOCKS: { area: Exclude<InsightArea, "geral">; label: string; icon: LucideIcon }[] = [
+  { area: "venda", label: "Venda", icon: ShoppingBag },
+  { area: "relacionamento", label: "Relacionamento", icon: Users },
+  { area: "estoque", label: "Produtos e estoque", icon: Glasses },
+  { area: "devolucao", label: "Devolução", icon: Undo2 },
 ];
 
-/** Bloco de um assunto: a leitura automática dele e, embaixo, os números que a sustentam. */
-function Section({ area, r, children }: { area: SectionKey; r: FactorReport; children: ReactNode }) {
-  const { label, icon: Icon } = SECTIONS.find((x) => x.value === area)!;
+/** Bloco de um assunto dentro do cartão de fatores. */
+function Block({ label, icon: Icon, children }: { label: string; icon: LucideIcon; children: ReactNode }) {
   return (
-    <section className="space-y-4 pt-2">
-      <h3 className="flex items-center gap-2 text-lg font-semibold tracking-tight text-slate-900">
-        <Icon className="h-5 w-5 text-[#002187]" />
+    <section className="relative mt-5 border-t border-slate-100 pt-4">
+      <h3 className="mb-2.5 flex items-center gap-2 text-[15px] font-semibold tracking-tight text-slate-900">
+        <Icon className="h-4 w-4 text-[#002187]" />
         {label}
       </h3>
-      <InsightList items={r.insights.filter((i) => i.area === area)} />
       {children}
     </section>
   );
 }
 
 function Factors({ r, filters }: { r: FactorReport; filters: Filters }) {
-  const [section, setSection] = useState<SectionKey | "todos">("todos");
-  const show = (value: SectionKey) => section === "todos" || section === value;
   const diff = r.revenue.a - r.revenue.b;
   const isDrop = r.trend === "queda";
   const question = isDrop ? "Quais fatores podem explicar a queda?" : r.trend === "crescimento" ? "Quais fatores podem explicar o crescimento?" : "Faturamento estável";
@@ -139,7 +133,19 @@ function Factors({ r, filters }: { r: FactorReport; filters: Filters }) {
           </div>
         </div>
 
+        {/* Todos os fatores ficam aqui, em blocos por assunto; abaixo do cartão ficam só os números de apoio. */}
         <InsightList items={r.insights.filter((i) => i.area === "geral")} className="mt-5" />
+        {BLOCKS.map(({ area, label, icon }) => {
+          const items = r.insights.filter((i) => i.area === area);
+          return items.length ? (
+            <Block key={area} label={label} icon={icon}>
+              <InsightList items={items} />
+            </Block>
+          ) : null;
+        })}
+        <Block label="Gaps e como resolver" icon={Target}>
+          <StoreGapsList filters={filters} store={r.store.code} />
+        </Block>
       </motion.section>
 
       <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
@@ -150,106 +156,83 @@ function Factors({ r, filters }: { r: FactorReport; filters: Filters }) {
         <Compare icon={Glasses} tone="lime" label="Peças vendidas" pair={r.qty} format={int} delay={0.16} />
       </div>
 
-      <div className="flex flex-wrap items-center gap-3">
-        <span className="text-xs font-semibold text-slate-500">Ver fatores de</span>
-        <Seg size="sm" value={section} onChange={setSection} options={[{ value: "todos", label: "Todos" }, ...SECTIONS.map((x) => ({ value: x.value, label: x.label }))]} />
+      <div className="grid gap-5 xl:grid-cols-2">
+        <Panel icon={Zap} title="Volume × ticket médio" subtitle="Quanto da variação veio de vender mais ou menos vezes e quanto do valor de cada venda." bodyClass="space-y-5 px-4 pb-5 sm:px-6" delay={0.1}>
+          <Effect label="Número de vendas" icon={ShoppingBag} value={r.volumeEffect} max={effectMax} />
+          <Effect label="Ticket médio" icon={Tags} value={r.ticketEffect} max={effectMax} />
+          <p className="text-[11px] leading-relaxed text-slate-400">Ticket = venda bruta ÷ pedidos. A soma dos dois efeitos dá a variação da venda bruta (antes das devoluções).</p>
+        </Panel>
+
+        <Panel icon={CreditCard} title="Forma de pagamento" subtitle="Clientes e faturamento por forma de pagamento." delay={0.15}>
+          <Table
+            head={["Perfil", "Clientes", "", "Faturamento", ""]}
+            rows={r.payment.map((p) => [
+              p.profile,
+              <span key="c" className="text-slate-500">
+                {int(p.customers.b)} → <b className="font-semibold text-slate-900">{int(p.customers.a)}</b>
+              </span>,
+              <Delta key="d" value={p.customers.a - p.customers.b} className="text-xs" />,
+              money(p.revenue.a),
+              <Delta key="r" value={p.revenue.a - p.revenue.b} money ratio={change(p.revenue.a, p.revenue.b)} className="text-xs" />,
+            ])}
+          />
+        </Panel>
       </div>
 
-      {show("venda") && (
-        <Section area="venda" r={r}>
-          <div className="grid gap-5 xl:grid-cols-2">
-            <Panel icon={Zap} title="Volume × ticket médio" subtitle="Quanto da variação veio de vender mais ou menos vezes e quanto do valor de cada venda." bodyClass="space-y-5 px-4 pb-5 sm:px-6" delay={0.1}>
-              <Effect label="Número de vendas" icon={ShoppingBag} value={r.volumeEffect} max={effectMax} />
-              <Effect label="Ticket médio" icon={Tags} value={r.ticketEffect} max={effectMax} />
-              <p className="text-[11px] leading-relaxed text-slate-400">Ticket = venda bruta ÷ pedidos. A soma dos dois efeitos dá a variação da venda bruta (antes das devoluções).</p>
-            </Panel>
+      <div className="grid gap-5 xl:grid-cols-2">
+        <Panel icon={Repeat2} tone="orange" title="Clientes novos × recorrentes" subtitle="Recorrente = comprou em qualquer loja nos 12 meses anteriores ao período." delay={0.1}>
+          {r.profileHistoryOk ? <ProfileCards rows={r.newVsReturning} /> : <p className="px-6 pb-5 text-sm text-slate-500">Histórico insuficiente para esse período: são precisos 12 meses de vendas antes da comparação.</p>}
+        </Panel>
 
-            <Panel icon={CreditCard} title="Forma de pagamento" subtitle="Clientes e faturamento por forma de pagamento." delay={0.15}>
-              <Table
-                head={["Perfil", "Clientes", "", "Faturamento", ""]}
-                rows={r.payment.map((p) => [
-                  p.profile,
-                  <span key="c" className="text-slate-500">
-                    {int(p.customers.b)} → <b className="font-semibold text-slate-900">{int(p.customers.a)}</b>
-                  </span>,
-                  <Delta key="d" value={p.customers.a - p.customers.b} className="text-xs" />,
-                  money(p.revenue.a),
-                  <Delta key="r" value={p.revenue.a - p.revenue.b} money ratio={change(p.revenue.a, p.revenue.b)} className="text-xs" />,
-                ])}
-              />
-            </Panel>
-          </div>
-        </Section>
-      )}
+        <Panel icon={Glasses} tone="lime" title="Categorias" subtitle="Peças e faturamento por categoria nos dois períodos." delay={0.15}>
+          <Table
+            head={["Categoria", "Peças", "", "Faturamento", ""]}
+            rows={r.categories.map((c) => [
+              catLabel(c.category),
+              <span key="q" className="text-slate-500">
+                {int(c.qty.b)} → <b className="font-semibold text-slate-900">{int(c.qty.a)}</b>
+              </span>,
+              <Delta key="d" value={c.qty.a - c.qty.b} className="text-xs" />,
+              money(c.revenue.a),
+              <Delta key="r" value={c.revenue.a - c.revenue.b} money ratio={change(c.revenue.a, c.revenue.b)} className="text-xs" />,
+            ])}
+          />
+        </Panel>
+      </div>
 
-      {show("relacionamento") && (
-        <Section area="relacionamento" r={r}>
-          <Panel icon={Repeat2} tone="orange" title="Clientes novos × recorrentes" subtitle="Recorrente = comprou em qualquer loja nos 12 meses anteriores ao período." delay={0.1}>
-            {r.profileHistoryOk ? <ProfileCards rows={r.newVsReturning} /> : <p className="px-6 pb-5 text-sm text-slate-500">Histórico insuficiente para esse período: são precisos 12 meses de vendas antes da comparação.</p>}
-          </Panel>
-        </Section>
-      )}
+      <BrandsCard r={r} isDrop={isDrop} />
 
-      {show("estoque") && (
-        <Section area="estoque" r={r}>
-          <Panel icon={Glasses} tone="lime" title="Categorias" subtitle="Peças e faturamento por categoria nos dois períodos." delay={0.15}>
-            <Table
-              head={["Categoria", "Peças", "", "Faturamento", ""]}
-              rows={r.categories.map((c) => [
-                catLabel(c.category),
-                <span key="q" className="text-slate-500">
-                  {int(c.qty.b)} → <b className="font-semibold text-slate-900">{int(c.qty.a)}</b>
-                </span>,
-                <Delta key="d" value={c.qty.a - c.qty.b} className="text-xs" />,
-                money(c.revenue.a),
-                <Delta key="r" value={c.revenue.a - c.revenue.b} money ratio={change(c.revenue.a, c.revenue.b)} className="text-xs" />,
-              ])}
-            />
-          </Panel>
-          <BrandsCard r={r} isDrop={isDrop} />
-          {r.substitutions.length > 0 && (
-            <Panel icon={Repeat2} tone="orange" title="Substituição de marcas" subtitle="Na mesma categoria: marcas que perderam 3 p.p. ou mais de participação enquanto outras ganharam." bodyClass="grid gap-3 px-4 pb-5 sm:grid-cols-2 sm:px-6 xl:grid-cols-3" delay={0.1}>
-              {r.substitutions.map((s) => (
-                <div key={s.category} className="rounded-2xl border border-slate-100 bg-slate-50/60 p-4">
-                  <div className="text-sm font-semibold text-slate-900">{catLabel(s.category)}</div>
-                  <div className="mt-3 grid grid-cols-2 gap-4 text-xs">
-                    <div>
-                      <div className="mb-1.5 font-semibold text-[#c85a22]">Perderam espaço</div>
-                      {s.lost.map((x) => (
-                        <div key={x.brand} className="flex justify-between gap-2 py-0.5">
-                          <span className="truncate text-slate-700">{x.brand}</span>
-                          <span className="tabular-nums text-slate-500">{dec(x.pp)} p.p.</span>
-                        </div>
-                      ))}
+      {r.substitutions.length > 0 && (
+        <Panel icon={Repeat2} tone="orange" title="Substituição de marcas" subtitle="Na mesma categoria: marcas que perderam 3 p.p. ou mais de participação enquanto outras ganharam." bodyClass="grid gap-3 px-4 pb-5 sm:grid-cols-2 sm:px-6 xl:grid-cols-3" delay={0.1}>
+          {r.substitutions.map((s) => (
+            <div key={s.category} className="rounded-2xl border border-slate-100 bg-slate-50/60 p-4">
+              <div className="text-sm font-semibold text-slate-900">{catLabel(s.category)}</div>
+              <div className="mt-3 grid grid-cols-2 gap-4 text-xs">
+                <div>
+                  <div className="mb-1.5 font-semibold text-[#c85a22]">Perderam espaço</div>
+                  {s.lost.map((x) => (
+                    <div key={x.brand} className="flex justify-between gap-2 py-0.5">
+                      <span className="truncate text-slate-700">{x.brand}</span>
+                      <span className="tabular-nums text-slate-500">{dec(x.pp)} p.p.</span>
                     </div>
-                    <div>
-                      <div className="mb-1.5 font-semibold text-intel-up">Ganharam espaço</div>
-                      {s.gained.map((x) => (
-                        <div key={x.brand} className="flex justify-between gap-2 py-0.5">
-                          <span className="truncate text-slate-700">{x.brand}</span>
-                          <span className="tabular-nums text-slate-500">+{dec(x.pp)} p.p.</span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
+                  ))}
                 </div>
-              ))}
-            </Panel>
-          )}
-        </Section>
+                <div>
+                  <div className="mb-1.5 font-semibold text-intel-up">Ganharam espaço</div>
+                  {s.gained.map((x) => (
+                    <div key={x.brand} className="flex justify-between gap-2 py-0.5">
+                      <span className="truncate text-slate-700">{x.brand}</span>
+                      <span className="tabular-nums text-slate-500">+{dec(x.pp)} p.p.</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          ))}
+        </Panel>
       )}
 
-      {show("devolucao") && (
-        <Section area="devolucao" r={r}>
-          <ReturnsCard r={r} />
-        </Section>
-      )}
-
-      {show("gap") && (
-        <Section area="gap" r={r}>
-          <StoreGapsCard filters={filters} store={r.store.code} />
-        </Section>
-      )}
+      <ReturnsCard r={r} />
     </div>
   );
 }
