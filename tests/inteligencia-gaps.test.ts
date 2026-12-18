@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildGaps, idleStep, median, networkGaps, shortagesOf, shortageStep, type StoreInput } from "@/lib/inteligencia/gaps";
+import { buildGaps, idleSteps, networkGaps, shortagesOf, shortageSteps, type StoreInput } from "@/lib/inteligencia/gaps";
 
 const store = (code: number, over: Partial<StoreInput> = {}): StoreInput => ({
   store: { code, label: `Loja ${code}`, sub: "", region: "GO" },
@@ -7,19 +7,16 @@ const store = (code: number, over: Partial<StoreInput> = {}): StoreInput => ({
 });
 
 describe("gaps das lojas em /inteligencia", () => {
-  it("mediana de lista par, ímpar e vazia", () => {
-    expect([median([3, 1, 2]), median([4, 1, 3, 2]), median([])]).toEqual([2, 2.5, 0]);
-  });
-
-  it("mede cada gap por mês contra a referência da rede", () => {
-    const weak = store(3, { gross: 80_000, recurring: 20, recurringRevenue: 16_000, returned: 8_000, reasons: [{ reason: "ARREPENDIMENTO", value: 6_000 }, { reason: null, value: 2_000 }] });
-    const { stores, ticketRef } = buildGaps([store(1), store(2), weak], 30, 30, true);
-    expect(ticketRef).toBe(1000);
+  it("mede cada gap por mês contra a média global (todas as lojas somadas)", () => {
+    const weak = store(3, { gross: 70_000, recurring: 10, recurringRevenue: 7_000, returned: 8_500, reasons: [{ reason: "ARREPENDIMENTO", value: 6_000 }, { reason: null, value: 8_000 }] });
+    const { stores, refs } = buildGaps([store(1), store(2), weak], 30, 30, true);
+    expect(refs.ticket).toBe(900);
+    expect(refs.recurring).toBeCloseTo(0.3);
+    expect(refs.returns).toBeCloseTo(18_500 / 270_000);
     expect(stores[0].gaps).toEqual([]);
-    const value = Object.fromEntries(stores[2].gaps.map((gap) => [gap.kind, Math.round(gap.value)]));
-    expect(value).toEqual({ ticket: 20_000, recorrencia: 16_000, devolucao: 4_000 });
-    expect(stores[2].gaps[0].kind).toBe("ticket");
-    expect(stores[2].gaps.find((gap) => gap.kind === "devolucao")?.why).toContain("arrependimento do cliente");
+    expect(stores[2].gaps.map((gap) => [gap.kind, Math.round(gap.value)])).toEqual([["ticket", 20_000], ["recorrencia", 14_000], ["devolucao", 3_704]]);
+    expect(stores[2].gaps[0]).toMatchObject({ current: 700, target: 900 });
+    expect(stores[2].gaps[2].cause).toBe("Arrependimento do cliente");
   });
 
   it("queda no número de vendas considera períodos de tamanhos diferentes", () => {
@@ -29,9 +26,8 @@ describe("gaps das lojas em /inteligencia", () => {
     expect(Math.round(drop.gaps.find((gap) => gap.kind === "volume")!.value)).toBe(20_000);
   });
 
-  it("loja com poucas vendas não vira referência nem conclusão de ticket", () => {
-    const { stores, ticketRef } = buildGaps([store(1), store(2, { gross: 1_000, orders: 10, ordersCmp: 12 })], 30, 30, true);
-    expect(ticketRef).toBe(1000);
+  it("loja com poucas vendas não vira conclusão de ticket", () => {
+    const { stores } = buildGaps([store(1), store(2, { gross: 1_000, orders: 10, ordersCmp: 12 })], 30, 30, true);
     expect(stores[1].gaps).toEqual([]);
   });
 
@@ -49,17 +45,17 @@ describe("gaps das lojas em /inteligencia", () => {
     expect(result.has(4)).toBe(false);
   });
 
-  it("gap da rede soma o mesmo tipo e começa pelo maior", () => {
-    const { stores, ...refs } = buildGaps([store(1), store(2), store(3, { gross: 80_000, returned: 4_000 }), store(4, { gross: 90_000, returned: 9_000 }), store(5)], 30, 30, true);
-    const network = networkGaps(stores, refs);
-    expect(network[0]).toMatchObject({ kind: "ticket", value: 30_000 });
-    expect(network[0].stores.map((item) => item.code)).toEqual([3, 4]);
+  it("gap global soma o mesmo tipo nas lojas afetadas e começa pelo maior", () => {
+    const { stores, refs } = buildGaps([store(1, { gross: 130_000 }), store(2), store(3, { gross: 80_000 }), store(4, { gross: 90_000 })], 30, 30, true);
+    const [main] = networkGaps(stores, refs);
+    expect(main).toMatchObject({ kind: "ticket", value: 30_000, current: 850, target: 1000 });
+    expect(main.stores.map((item) => item.store.code)).toEqual([3, 4]);
     expect(networkGaps([], refs)).toEqual([]);
   });
 
   it("solução de estoque diz quanto remanejar, comprar e promover", () => {
-    expect(shortageStep({ missing: 12, transfer: 8 })).toBe("Trazer 8 peças de lojas da região que têm sobra e comprar 4 peças.");
-    expect(shortageStep({ missing: 1, transfer: 0 })).toBe("Comprar 1 peça: nenhuma loja da região tem sobra.");
-    expect(idleStep({ pieces: 5, elsewhere: 5 })).toBe("Mandar 5 peças para lojas da região onde o mesmo modelo vende.");
+    expect(shortageSteps({ missing: 12, transfer: 8 })).toEqual(["Trazer 8 peças de lojas da mesma região que têm sobra.", "Comprar 4 peças: não há sobra na região."]);
+    expect(shortageSteps({ missing: 1, transfer: 0 })).toEqual(["Comprar 1 peça: não há sobra na região."]);
+    expect(idleSteps({ pieces: 5, elsewhere: 5 })).toEqual(["Mandar 5 peças para lojas da região onde o mesmo modelo vende."]);
   });
 });

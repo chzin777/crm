@@ -9,7 +9,7 @@ const DISPLAY_CATEGORIES = ["ARMACAO", "OCULOS SOLAR"];
 /** "Parado" olha sempre 90 dias, para não mudar com o período escolhido na tela. */
 const IDLE_DAYS = 90;
 
-/** Gaps de venda, relacionamento, devolução e estoque de cada loja, com a referência da rede. */
+/** Gaps de venda, relacionamento, devolução e estoque de cada loja, com a média global. */
 export async function gapReport(p: Periods): Promise<GapReport> {
   const yearBefore = addDays(p.from, -365);
   const profileOk = yearBefore >= historyStart();

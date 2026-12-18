@@ -1,6 +1,7 @@
 /**
- * Gaps das lojas (puro, sem banco): quanto cada loja deixa na mesa por mês em relação a uma referência da própria rede,
- * e o que fazer. Valores em R$ por 30 dias, sempre estimativa. Os gaps se sobrepõem em parte: nunca são somados entre si.
+ * Gaps das lojas (puro, sem banco): quanto cada loja deixa na mesa por mês em relação à média global (todas as lojas)
+ * ou ao período de comparação, e o que fazer. Valores em R$ por 30 dias, sempre estimativa. Os gaps se sobrepõem em
+ * parte: nunca são somados entre si.
  */
 import type { DataStatus, StoreRef } from "@/lib/inteligencia/types";
 import { NO_REASON, reasonLabel } from "@/lib/inteligencia/return-reasons";
@@ -9,28 +10,32 @@ export type GapKind = "ticket" | "volume" | "recorrencia" | "devolucao" | "falta
 export type GapArea = "venda" | "relacionamento" | "devolucao" | "estoque";
 export const GAP_AREA: Record<GapKind, GapArea> = { ticket: "venda", volume: "venda", recorrencia: "relacionamento", devolucao: "devolucao", falta: "estoque" };
 export const GAP_TITLE: Record<GapKind, string> = {
-  ticket: "Ticket médio abaixo da rede",
+  ticket: "Ticket médio abaixo da média",
   volume: "Menos vendas que antes",
   recorrencia: "Poucos clientes voltando",
-  devolucao: "Devoluções acima da rede",
+  devolucao: "Devoluções acima da média",
   falta: "Falta de produto que vende",
 };
 
-/** value: R$ por mês; why: o número que mostra o problema; steps: como resolver. */
-export type Gap = { kind: GapKind; value: number; why: string; steps: string[] };
+/** value: R$ por mês; current × target: os dois números que mostram o problema; cause: o que mais pesa; steps: como resolver. */
+export type Gap = { kind: GapKind; value: number; current: number; target: number; cause: string | null; steps: string[] };
 /** Marca/categoria sem peças para os próximos 30 dias no ritmo atual. transfer: peças que sobram em lojas da mesma região. */
 export type Shortage = { brand: string; category: string; missing: number; value: number; transfer: number };
 /** Peças sem venda na loja em 90 dias, a preço de venda. elsewhere: peças de modelos que vendem em outra loja da região. */
 export type Idle = { brand: string; category: string; pieces: number; value: number; elsewhere: number };
-export type StoreGaps = StoreRef & { measurable: boolean; reason: { label: string; value: number } | null; gaps: Gap[]; shortages: Shortage[]; idle: Idle[] };
-export type GapReport = { from: string; to: string; cmpFrom: string; cmpTo: string; data: DataStatus; profileOk: boolean; ticketRef: number; returnRef: number; recurringRef: number; stores: StoreGaps[] };
+/** Somas do período (orders e ordersCmp já em vendas por mês ficam em perMonth e perMonthCmp). */
+export type StoreTotals = { gross: number; orders: number; perMonth: number; perMonthCmp: number; customers: number; recurring: number; returned: number };
+export type StoreGaps = StoreRef & { measurable: boolean; reason: { label: string; value: number } | null; totals: StoreTotals; gaps: Gap[]; shortages: Shortage[]; idle: Idle[] };
+/** Médias globais: todas as lojas somadas, as mesmas para qualquer região filtrada. */
+export type GapRefs = { ticket: number; returns: number; recurring: number };
+export type GapReport = { from: string; to: string; cmpFrom: string; cmpTo: string; data: DataStatus; profileOk: boolean; refs: GapRefs; stores: StoreGaps[] };
 
 export type StoreInput = {
   store: StoreRef;
   gross: number;
   orders: number;
   ordersCmp: number;
-  /** Clientes identificados do período e quantos já tinham comprado na rede nos 12 meses anteriores. */
+  /** Clientes identificados do período e quantos já tinham comprado em qualquer loja nos 12 meses anteriores. */
   customers: number;
   recurring: number;
   recurringRevenue: number;
@@ -40,18 +45,13 @@ export type StoreInput = {
   idle: Idle[];
 };
 
-/** Com menos vendas que isso, médias da loja variam demais para virar referência ou conclusão. */
+/** Com menos vendas que isso, as médias da loja variam demais para virar conclusão. */
 export const MIN_ORDERS = 30;
+/** Diferença menor que 1% do faturamento da loja é ruído, não problema. */
+const MIN_SHARE = 0.01;
 
-export function median(values: number[]) {
-  if (!values.length) return 0;
-  const sorted = [...values].sort((a, b) => a - b);
-  const half = Math.floor(sorted.length / 2);
-  return sorted.length % 2 ? sorted[half] : (sorted[half - 1] + sorted[half]) / 2;
-}
-
-const brl = (n: number) => n.toLocaleString("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 });
-const pct = (n: number) => `${(n * 100).toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%`;
+export const ratio = (a: number, b: number) => (b > 0 ? a / b : 0);
+const sum = <T,>(items: T[], pick: (item: T) => number) => items.reduce((total, item) => total + pick(item), 0);
 const int = (n: number) => Math.round(n).toLocaleString("pt-BR");
 const pieces = (n: number) => `${int(n)} ${Math.round(n) === 1 ? "peça" : "peças"}`;
 
@@ -66,107 +66,96 @@ const RETURN_STEP: Record<string, string> = {
   "Falta de produto na Unilentes": "Confirmar a disponibilidade da lente com a Unilentes antes de fechar a venda.",
   "Erro na montagem local": "Conferir centralização e grau depois da montagem, antes da entrega.",
 };
-const returnStep = (label: string | undefined) => (label && RETURN_STEP[label]) || "Registrar o motivo em toda devolução e revisar os casos da semana com a equipe.";
+const returnSteps = (label: string | null) => {
+  const own = label ? RETURN_STEP[label] : undefined;
+  return [...(own ? [own] : []), "Registrar o motivo em toda devolução e revisar os casos da semana com a equipe."];
+};
+const TICKET_STEPS = ["Oferecer lente com tratamento em todo atendimento.", "Oferecer o segundo par: solar ou reserva.", "Acompanhar o ticket de cada vendedor toda semana."];
+const VOLUME_STEPS = ["Retomar os orçamentos que não fecharam.", "Avisar a base da loja no WhatsApp com uma campanha."];
+const RECURRING_STEPS = ["Fazer o pós-venda de toda compra e já combinar a próxima revisão dos óculos."];
 
 export function topShortage(list: Shortage[]) {
   return [...list].sort((a, b) => b.value - a.value)[0] ?? null;
 }
 
-/** "Trazer 8 peças de lojas da região e comprar 4." */
-export function shortageStep(item: Pick<Shortage, "missing" | "transfer">) {
+/** O que trazer de outras lojas e o que comprar, um passo para cada. */
+export function shortageSteps(item: Pick<Shortage, "missing" | "transfer">): string[] {
   const buy = Math.max(0, item.missing - item.transfer);
-  if (item.transfer <= 0) return `Comprar ${pieces(buy)}: nenhuma loja da região tem sobra.`;
-  return buy > 0 ? `Trazer ${pieces(item.transfer)} de lojas da região que têm sobra e comprar ${pieces(buy)}.` : `Trazer ${pieces(item.transfer)} de lojas da região que têm sobra, sem precisar comprar.`;
+  return [...(item.transfer > 0 ? [`Trazer ${pieces(item.transfer)} de lojas da mesma região que têm sobra.`] : []), ...(buy > 0 ? [`Comprar ${pieces(buy)}: não há sobra na região.`] : [])];
 }
 
-export function idleStep(item: Pick<Idle, "pieces" | "elsewhere">) {
+export function idleSteps(item: Pick<Idle, "pieces" | "elsewhere">): string[] {
   const rest = Math.max(0, item.pieces - item.elsewhere);
-  const move = item.elsewhere > 0 ? `Mandar ${pieces(item.elsewhere)} para lojas da região onde o mesmo modelo vende` : "";
-  if (!rest) return `${move}.`;
-  return move ? `${move} e colocar ${pieces(rest)} em promoção ou vitrine.` : `Colocar ${pieces(rest)} em promoção ou vitrine: o modelo não vendeu em nenhuma loja da região.`;
+  return [...(item.elsewhere > 0 ? [`Mandar ${pieces(item.elsewhere)} para lojas da região onde o mesmo modelo vende.`] : []), ...(rest > 0 ? [`Colocar ${pieces(rest)} em promoção ou vitrine: o modelo não vendeu na região.`] : [])];
 }
 
-export function buildGaps(inputs: StoreInput[], days: number, cmpDays: number, profileOk: boolean) {
-  const base = inputs.filter((s) => s.orders >= MIN_ORDERS);
-  const ticketOf = (s: StoreInput) => s.gross / s.orders;
-  const ticketRef = median(base.map(ticketOf));
-  const returnRef = median(base.map((s) => (s.gross > 0 ? s.returned / s.gross : 0)));
-  const recurringRef = profileOk ? median(base.filter((s) => s.customers > 0).map((s) => s.recurring / s.customers)) : 0;
-  const best = [...base].sort((a, b) => ticketOf(b) - ticketOf(a))[0];
+export function buildGaps(inputs: StoreInput[], days: number, cmpDays: number, profileOk: boolean): { refs: GapRefs; stores: StoreGaps[] } {
+  const refs: GapRefs = {
+    ticket: ratio(sum(inputs, (s) => s.gross), sum(inputs, (s) => s.orders)),
+    returns: ratio(sum(inputs, (s) => s.returned), sum(inputs, (s) => s.gross)),
+    recurring: profileOk ? ratio(sum(inputs, (s) => s.recurring), sum(inputs, (s) => s.customers)) : 0,
+  };
   const month = 30 / days;
 
-  const stores: StoreGaps[] = inputs.map((s) => {
+  const stores = inputs.map((s): StoreGaps => {
     const gaps: Gap[] = [];
-    const add = (kind: GapKind, value: number, why: string, steps: string[]) => {
-      if (value >= 1) gaps.push({ kind, value, why, steps });
+    const add = (kind: GapKind, value: number, current: number, target: number, steps: string[], cause: string | null = null) => {
+      if (value >= (kind === "falta" ? 1 : Math.max(1, s.gross * month * MIN_SHARE))) gaps.push({ kind, value, current, target, cause, steps });
     };
     const measurable = s.orders >= MIN_ORDERS;
-    const reasons = [...s.reasons].sort((a, b) => b.value - a.value).map((r) => ({ label: reasonLabel(r.reason), value: r.value }));
-    const mainReason = reasons.find((r) => r.label !== NO_REASON) ?? null;
+    const perMonth = s.orders * month;
+    const perMonthCmp = (s.ordersCmp / cmpDays) * 30;
+    const reason = [...s.reasons].sort((a, b) => b.value - a.value).map((r) => ({ label: reasonLabel(r.reason), value: r.value })).find((r) => r.label !== NO_REASON) ?? null;
     if (measurable) {
-      const ticket = ticketOf(s);
-      add("ticket", (ticketRef - ticket) * s.orders * month, `Cada venda sai em média por ${brl(ticket)}; metade das lojas da rede passa de ${brl(ticketRef)}.`, [
-        "Oferecer em todo atendimento a lente com tratamento e o segundo par (solar ou reserva).",
-        best && best.store.code !== s.store.code ? `Copiar a abordagem da ${best.store.label}, que tem o maior ticket da rede (${brl(ticketOf(best))}).` : "Acompanhar o ticket de cada vendedor toda semana.",
-      ]);
-      if (profileOk && s.customers > 0) {
-        const share = s.recurring / s.customers;
-        const missing = (recurringRef - share) * s.customers * month;
-        add("recorrencia", s.recurring > 0 ? missing * (s.recurringRevenue / s.recurring) : 0, `${pct(share)} dos clientes já tinham comprado no último ano; na rede o normal é ${pct(recurringRef)}.`, [
-          `Trazer de volta cerca de ${int(Math.max(1, missing))} clientes a mais por mês com campanha no WhatsApp para quem comprou há mais de 1 ano.`,
-          "Fazer o pós-venda de toda compra e já combinar a próxima revisão dos óculos.",
-        ]);
+      const ticket = ratio(s.gross, s.orders);
+      add("ticket", (refs.ticket - ticket) * perMonth, ticket, refs.ticket, TICKET_STEPS);
+      if (profileOk && s.recurring > 0) {
+        const share = ratio(s.recurring, s.customers);
+        const missing = (refs.recurring - share) * s.customers * month;
+        const clients = Math.max(1, Math.round(missing));
+        add("recorrencia", missing * (s.recurringRevenue / s.recurring), share, refs.recurring, [`Trazer de volta ${int(clients)} ${clients === 1 ? "cliente" : "clientes"} a mais por mês, com campanha para quem comprou há mais de 1 ano.`, ...RECURRING_STEPS]);
       }
-      const rate = s.gross > 0 ? s.returned / s.gross : 0;
-      add("devolucao", (rate - returnRef) * s.gross * month, `${pct(rate)} das vendas voltaram; na rede o normal é ${pct(returnRef)}.${mainReason ? ` Motivo que mais pesa: ${mainReason.label.toLowerCase()}.` : ""}`, [returnStep(mainReason?.label)]);
+      const rate = ratio(s.returned, s.gross);
+      add("devolucao", (rate - refs.returns) * s.gross * month, rate, refs.returns, returnSteps(reason?.label ?? null), reason?.label ?? null);
     }
-    if (measurable || s.ordersCmp >= MIN_ORDERS) {
-      const lost = s.ordersCmp >= MIN_ORDERS ? (s.ordersCmp / cmpDays - s.orders / days) * 30 : 0;
-      const ticket = s.orders > 0 ? s.gross / s.orders : ticketRef;
-      add("volume", lost * ticket, `A loja faz cerca de ${int(lost)} vendas a menos por mês que no período de comparação.`, [
-        "Retomar os orçamentos que não fecharam e avisar a base da loja no WhatsApp.",
-        "Abrir a loja em \"Por que aconteceu\" para ver quais marcas e categorias puxaram a queda.",
-      ]);
-    }
+    if (s.ordersCmp >= MIN_ORDERS) add("volume", (perMonthCmp - perMonth) * (s.orders > 0 ? s.gross / s.orders : refs.ticket), perMonth, perMonthCmp, VOLUME_STEPS);
     const top = topShortage(s.shortages);
     if (top) {
-      const missing = s.shortages.reduce((sum, x) => sum + x.missing, 0);
-      const transfer = s.shortages.reduce((sum, x) => sum + x.transfer, 0);
-      add("falta", s.shortages.reduce((sum, x) => sum + x.value, 0), `Faltam ${pieces(missing)} para os próximos 30 dias no ritmo atual; a mais urgente é ${top.brand}.`, [shortageStep({ missing, transfer }), "Ver a lista por modelo em \"Comprar e remanejar\"."]);
+      const item = { missing: sum(s.shortages, (x) => x.missing), transfer: sum(s.shortages, (x) => x.transfer) };
+      add("falta", sum(s.shortages, (x) => x.value), item.missing, item.transfer, shortageSteps(item), top.brand);
     }
     gaps.sort((a, b) => b.value - a.value);
-    return { ...s.store, measurable, reason: mainReason, gaps, shortages: s.shortages, idle: s.idle };
+    const totals = { gross: s.gross, orders: s.orders, perMonth, perMonthCmp, customers: s.customers, recurring: s.recurring, returned: s.returned };
+    return { ...s.store, measurable, reason, totals, gaps, shortages: s.shortages, idle: s.idle };
   });
-  return { stores, ticketRef, returnRef, recurringRef };
+  return { refs, stores };
 }
 
-export type NetworkGap = { kind: GapKind; value: number; why: string; steps: string[]; stores: { code: number; label: string; value: number }[] };
+export type NetworkGap = Gap & { stores: { store: StoreGaps; gap: Gap }[] };
 
-/** Gap de toda a rede (ou da região): soma o mesmo tipo de gap nas lojas, do maior para o menor. */
-export function networkGaps(stores: StoreGaps[], refs: Pick<GapReport, "ticketRef" | "returnRef" | "recurringRef">): NetworkGap[] {
+/** Gap global (ou da região): soma o mesmo tipo de gap nas lojas afetadas, do maior para o menor. */
+export function networkGaps(stores: StoreGaps[], refs: GapRefs): NetworkGap[] {
   const result: NetworkGap[] = [];
   for (const kind of Object.keys(GAP_AREA) as GapKind[]) {
-    const list = stores.flatMap((s) => s.gaps.filter((g) => g.kind === kind).map((g) => ({ code: s.code, label: s.label, value: g.value }))).sort((a, b) => b.value - a.value);
+    const list = stores.flatMap((store) => store.gaps.filter((g) => g.kind === kind).map((gap) => ({ store, gap }))).sort((a, b) => b.gap.value - a.gap.value);
     if (!list.length) continue;
-    const count = `${list.length} de ${stores.length} lojas`;
-    const first = `Começar por ${list.slice(0, 3).map((s) => s.label).join(", ")}: ${list.length > 3 ? "são as que mais pesam" : "concentram o gap"}.`;
-    const text: Record<GapKind, () => { why: string; steps: string[] }> = {
-      ticket: () => ({ why: `${count} vendem com ticket abaixo de ${brl(refs.ticketRef)}, o meio da rede.`, steps: [first, "Padronizar a oferta de lente com tratamento e segundo par e acompanhar o ticket por vendedor."] }),
-      volume: () => ({ why: `${count} estão vendendo menos vezes que no período de comparação.`, steps: [first, "Disparar campanha para a base dessas lojas e retomar os orçamentos abertos."] }),
-      recorrencia: () => ({ why: `${count} têm menos clientes voltando que o normal da rede (${pct(refs.recurringRef)}).`, steps: [first, "Criar uma campanha fixa no WhatsApp para quem comprou há mais de 1 ano e não voltou."] }),
+    const total = (pick: (t: StoreTotals) => number) => sum(list, (x) => pick(x.store.totals));
+    const detail: Record<GapKind, () => Omit<Gap, "kind" | "value">> = {
+      ticket: () => ({ current: ratio(total((t) => t.gross), total((t) => t.orders)), target: refs.ticket, cause: null, steps: TICKET_STEPS }),
+      volume: () => ({ current: total((t) => t.perMonth), target: total((t) => t.perMonthCmp), cause: null, steps: VOLUME_STEPS }),
+      recorrencia: () => ({ current: ratio(total((t) => t.recurring), total((t) => t.customers)), target: refs.recurring, cause: null, steps: ["Criar uma campanha fixa no WhatsApp para quem comprou há mais de 1 ano e não voltou.", ...RECURRING_STEPS] }),
       devolucao: () => {
         const reasons = new Map<string, number>();
-        for (const s of stores) if (s.reason && s.gaps.some((g) => g.kind === "devolucao")) reasons.set(s.reason.label, (reasons.get(s.reason.label) ?? 0) + s.reason.value);
-        const main = [...reasons].sort((a, b) => b[1] - a[1])[0]?.[0];
-        return { why: `${count} devolvem mais que o normal da rede (${pct(refs.returnRef)}).${main ? ` Motivo que mais pesa nelas: ${main.toLowerCase()}.` : ""}`, steps: [first, returnStep(main)] };
+        for (const { store } of list) if (store.reason) reasons.set(store.reason.label, (reasons.get(store.reason.label) ?? 0) + store.reason.value);
+        const cause = [...reasons].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+        return { current: ratio(total((t) => t.returned), total((t) => t.gross)), target: refs.returns, cause, steps: returnSteps(cause) };
       },
       falta: () => {
-        const all = stores.flatMap((s) => s.shortages);
-        const missing = all.reduce((sum, x) => sum + x.missing, 0);
-        return { why: `${count} não têm peças para os próximos 30 dias em alguma marca que vende (faltam ${pieces(missing)}).`, steps: [shortageStep({ missing, transfer: all.reduce((sum, x) => sum + x.transfer, 0) }), first] };
+        const item = { missing: sum(list, (x) => x.gap.current), transfer: sum(list, (x) => x.gap.target) };
+        return { current: item.missing, target: item.transfer, cause: networkShortages(stores)[0]?.brand ?? null, steps: shortageSteps(item) };
       },
     };
-    result.push({ kind, value: list.reduce((sum, s) => sum + s.value, 0), ...text[kind](), stores: list });
+    result.push({ kind, value: sum(list, (x) => x.gap.value), ...detail[kind](), stores: list });
   }
   return result.sort((a, b) => b.value - a.value);
 }
@@ -186,7 +175,7 @@ function groupBy<T extends Group>(items: T[], merge: (into: T, item: T) => void)
   return [...map.values()].sort((a, b) => b.value - a.value);
 }
 
-/** Estoque da rede por marca e categoria: o que falta e o que está parado, do maior para o menor valor. */
+/** Estoque global por marca e categoria: o que falta e o que está parado, do maior para o menor valor. */
 export const networkShortages = (stores: StoreGaps[]) => groupBy(stores.flatMap((s) => s.shortages), (a, b) => { a.missing += b.missing; a.transfer += b.transfer; });
 export const networkIdle = (stores: StoreGaps[]) => groupBy(stores.flatMap((s) => s.idle), (a, b) => { a.pieces += b.pieces; a.elsewhere += b.elsewhere; });
 
