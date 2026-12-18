@@ -6,7 +6,7 @@ import { Bar, CartesianGrid, ComposedChart, ResponsiveContainer, Tooltip, XAxis,
 import { ChartTooltip, cardClass, chartTheme } from "@/components/dashboard/DashboardKit";
 import { LeaderboardCard } from "@/components/sales-live/LeaderboardCard";
 import { SourceCards } from "@/components/sales-live/SourceCards";
-import { formatMoney, type SaleSource } from "@/lib/sales-live/feed";
+import { formatMoney, returnRate, type SaleSource } from "@/lib/sales-live/feed";
 import { changeLabel, summarizeYear, yearSellerLeaders, yearStoreLeaders, type YearPoint, type YearResponse, type YearSnapshot, type yearStores } from "@/lib/sales-live/year";
 import { formatPct, monthReachPct, yoyChange } from "@/lib/sales-live/yoy";
 
@@ -151,7 +151,18 @@ export const YearView = memo(function YearView({ state, stores, codes, selectedS
           <div className="@container min-w-0">
             <p className="flex min-w-0 items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-white/70"><BadgeDollarSign className="h-4 w-4 shrink-0 text-[#C4D600]" /><span className="truncate">Faturamento {scopeLabel}de {year}</span></p>
             <p className="mt-1 whitespace-nowrap text-[length:clamp(1.25rem,9.5cqw,3.5rem)] font-extrabold leading-none tabular-nums tracking-tight">{formatMoney(summary.revenue)}</p>
-            {summary.returns > 0 && <p className="mt-1.5 text-[11px] tabular-nums text-white/75">Vendas {formatMoney(summary.sales)} <span className="font-semibold text-[#F7915E]">− {formatMoney(summary.returns)} em devoluções</span></p>}
+            {summary.returns > 0 && (
+              <div className="mt-1.5 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[11px] tabular-nums text-white/75">
+                <span className="whitespace-nowrap">Vendas {formatMoney(summary.sales)}</span>
+                <span className="whitespace-nowrap font-semibold text-[#F7915E]">− {formatMoney(summary.returns)} em devoluções</span>
+                {returnRate(summary.sales, summary.returns) && (
+                  <span className="inline-flex items-baseline gap-1 whitespace-nowrap rounded-lg bg-[#F7915E]/15 px-2 py-1 text-[#F7915E] ring-1 ring-[#F7915E]/40" title="Devoluções divididas pelas vendas do período (antes de descontar as devoluções).">
+                    <strong className="text-xl font-extrabold leading-none sm:text-2xl">{returnRate(summary.sales, summary.returns)}</strong>
+                    <span className="text-[11px] font-semibold">de devolução</span>
+                  </span>
+                )}
+              </div>
+            )}
             <p className="mt-1.5 text-xs tabular-nums text-white/70">01/01/{year} a {until}/{year}</p>
 
             <div className="mt-3 flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-2xl bg-white/[0.07] px-3 py-2 ring-1 ring-white/10">

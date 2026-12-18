@@ -24,7 +24,7 @@ import { ordersInStores, placeLabel, placeOptions, scopeStores, searchOrders, st
 import { LeaderboardCard } from "@/components/sales-live/LeaderboardCard";
 import { sellerKey, sellerLeaders, storeLeaders } from "@/lib/sales-live/leaderboard";
 import {
-  KIND_LABEL, MAX_PERIOD_DAYS, crmShare, dailySeries, dayKpis, dayOfInstant, formatMoney, hourlySeries, isNewSale, mergeOrders, mixByKind, mixByPayment, ordersOfSource, paginate, periodRange, returnsByStore, saleWhen, validPeriod,
+  KIND_LABEL, MAX_PERIOD_DAYS, crmShare, dailySeries, dayKpis, dayOfInstant, formatMoney, hourlySeries, isNewSale, mergeOrders, mixByKind, mixByPayment, ordersOfSource, paginate, periodRange, returnRate, returnsByStore, saleWhen, validPeriod,
   type CategoryKind, type HourPoint, type LiveEvent, type LiveOrder, type LiveSnapshot, type PeriodPreset, type SaleSource, type SalesGoal, type StoreReturn,
 } from "@/lib/sales-live/feed";
 
@@ -1140,6 +1140,12 @@ export default function LiveSalesPage() {
                 <summary className="flex cursor-pointer list-none flex-wrap items-center gap-x-1.5 gap-y-0.5 tabular-nums [&::-webkit-details-marker]:hidden" title="Faturamento líquido, como no relatório do VMSET: vendas menos devoluções de clientes do período (a devolução de um pedido de outro dia abate no dia em que foi devolvida).">
                   <span className="whitespace-nowrap">Vendas {formatMoney(kpis.revenue + kpis.returns)}</span>
                   <span className="whitespace-nowrap font-semibold text-[#F7915E]">− {formatMoney(kpis.returns)} em devoluções</span>
+                  {returnRate(kpis.revenue + kpis.returns, kpis.returns) && (
+                    <span className="inline-flex items-baseline gap-1 whitespace-nowrap rounded-lg bg-[#F7915E]/15 px-2 py-1 text-[#F7915E] ring-1 ring-[#F7915E]/40" title="Devoluções divididas pelas vendas do período (antes de descontar as devoluções).">
+                      <strong className="text-xl font-extrabold leading-none sm:text-2xl">{returnRate(kpis.revenue + kpis.returns, kpis.returns)}</strong>
+                      <span className="text-[11px] font-semibold">de devolução</span>
+                    </span>
+                  )}
                   <ChevronDown className="h-3.5 w-3.5 shrink-0 transition-transform group-open:rotate-180" />
                 </summary>
                 <ul className="mt-1.5 max-h-40 space-y-1 overflow-y-auto rounded-xl bg-white/5 p-2 ring-1 ring-white/10">

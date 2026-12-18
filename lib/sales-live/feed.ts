@@ -278,6 +278,12 @@ export function dayKpis(orders: LiveOrder[], returns: StoreReturn[] = []): LiveK
   };
 }
 
+/** "3,2%": devoluções sobre as vendas brutas (antes de descontar); null sem devolução ou sem venda no período. */
+export function returnRate(sales: number, returns: number) {
+  if (!(returns > 0) || !(sales > 0)) return null;
+  return `${((returns / sales) * 100).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`;
+}
+
 /**
  * Mescla uma atualização no feed do navegador: entra quem é novo, atualiza quem mudou (mesma chave), nunca duplica.
  * Devolve também as chaves realmente novas (para o destaque "NOVA VENDA" e o alerta).
