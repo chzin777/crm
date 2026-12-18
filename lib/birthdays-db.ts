@@ -46,17 +46,26 @@ async function birthdayContacts(today: BirthParts, period?: BirthdayPeriod | nul
 export async function recentBirthdaySends(contactIds?: string[]): Promise<Map<string, string>> {
   const since = new Date(Date.now() - BIRTHDAY_COOLDOWN_DAYS * 86_400_000).toISOString();
   const rows = await prisma.$queryRaw<{ contactId: string; at: string }[]>`
-    SELECT item->>'contactId' AS "contactId", max(job.value->>'createdAt') AS at
-    FROM "CrmWorkspaceData" job, jsonb_array_elements(job.value->'items') item
-    WHERE job.key LIKE 'bulk-job:%'
-      AND job.value->>'stageName' LIKE ${`${BIRTHDAY_DISPATCH_PREFIX}%`}
-      AND job.value->>'createdAt' >= ${since}
-      AND item->>'status' IN ('PENDING', 'SENDING', 'SENT')
+    -- Cada lote é lido uma vez só (o JSON inteiro era reaberto para cada contato) e as falhas saem numa consulta única.
+    WITH jobs AS MATERIALIZED (
+      SELECT 'bulk:' || substr(job.key, 10) AS campaign, job.value->>'createdAt' AS at, job.value->'items' AS items
+      FROM "CrmWorkspaceData" job
+      WHERE job.key LIKE 'bulk-job:%'
+        AND job.value->>'stageName' LIKE ${`${BIRTHDAY_DISPATCH_PREFIX}%`}
+        AND job.value->>'createdAt' >= ${since}
+    ), sent AS MATERIALIZED (
+      SELECT jobs.campaign, jobs.at, item->>'contactId' AS contact
+      FROM jobs, jsonb_array_elements(jobs.items) item
+      WHERE item->>'status' IN ('PENDING', 'SENDING', 'SENT')
+    ), failed AS MATERIALIZED (
       -- Recusado pela Meta depois de aceito (ex.: 131047 fora da janela de 24 h): não conta como parabenizado.
-      AND NOT EXISTS (
-        SELECT 1 FROM "CampaignMessage" cm
-        WHERE cm."campaignId" = 'bulk:' || substr(job.key, 10) AND cm.status = 'failed' AND cm."contactId" = item->>'contactId'
-      )
+      SELECT DISTINCT cm."campaignId" AS campaign, cm."contactId" AS contact
+      FROM "CampaignMessage" cm
+      WHERE cm.status = 'failed' AND cm."campaignId" IN (SELECT campaign FROM jobs)
+    )
+    SELECT sent.contact AS "contactId", max(sent.at) AS at
+    FROM sent LEFT JOIN failed ON failed.campaign = sent.campaign AND failed.contact = sent.contact
+    WHERE failed.campaign IS NULL
     GROUP BY 1`;
   const wanted = contactIds ? new Set(contactIds) : null;
   return new Map(rows.filter((row) => row.contactId && (!wanted || wanted.has(row.contactId))).map((row) => [row.contactId, row.at]));

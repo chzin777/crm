@@ -129,7 +129,18 @@ export function returnsByStore(returns: StoreReturn[]) {
 
 const BRAND_WORDS: Record<string, string> = { "RAY BAN": "Ray-Ban", RAYBAN: "Ray-Ban", "MIU MIU": "Miu Miu", MIUMIU: "Miu Miu", ZEISS: "Zeiss", "D&G": "D&G", "DOLCE & GABBANA": "Dolce & Gabbana" };
 
-const titleCase = (value: string) => value.toLowerCase().replace(/(^|[\s/-])(\p{L})/gu, (_, space: string, letter: string) => `${space}${letter.toUpperCase()}`);
+const TITLE_MEMO_MAX = 20_000;
+const titleMemo = new Map<string, string>();
+/** Marcas, categorias, produtos e nomes se repetem em milhares de itens a cada ciclo: o texto pronto é reaproveitado. */
+const titleCase = (value: string) => {
+  let text = titleMemo.get(value);
+  if (text === undefined) {
+    text = value.toLowerCase().replace(/(^|[\s/-])(\p{L})/gu, (_, space: string, letter: string) => `${space}${letter.toUpperCase()}`);
+    if (titleMemo.size >= TITLE_MEMO_MAX) titleMemo.clear();
+    titleMemo.set(value, text);
+  }
+  return text;
+};
 
 /** Marca legível para o resumo ("RAY BAN" → "Ray-Ban"); sem marca, a categoria ("LENTES" → "Lentes"). */
 export function brandLabel(item: Pick<SaleItem, "brand" | "category">) {
@@ -193,7 +204,9 @@ export function buildOrders(items: SaleItem[], day: string, input: { storeLabel:
   for (const item of unique.values()) {
     if (!item.store || !item.order) continue;
     const key = `${item.store}-${item.order}`;
-    groups.set(key, [...(groups.get(key) ?? []), item]);
+    const group = groups.get(key);
+    if (group) group.push(item);
+    else groups.set(key, [item]);
   }
   const orders: LiveOrder[] = [];
   for (const [key, group] of groups) {
@@ -234,7 +247,8 @@ export function buildOrders(items: SaleItem[], day: string, input: { storeLabel:
       campaign: input.campaignOf?.(key) ?? null,
     });
   }
-  return orders.sort((a, b) => b.at.localeCompare(a.at) || b.key.localeCompare(a.key));
+  // Instante ISO: comparação direta dá a mesma ordem e é bem mais rápida que localeCompare.
+  return orders.sort((a, b) => (a.at === b.at ? b.key.localeCompare(a.key) : a.at < b.at ? 1 : -1));
 }
 
 /**

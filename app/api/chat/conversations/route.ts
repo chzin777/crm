@@ -220,8 +220,10 @@ export async function GET(request: Request) {
 /** Conversas que passam nos filtros, consolidadas por contato para "Todas" e "Encerradas". */
 async function loadByContact(filters: Prisma.ChatConversationWhereInput[], recentOnly = false) {
   const [rows, open] = await Promise.all([
+    // Envio de campanha sem resposta (encerrado) nunca entra na lista e é mais de 90% da tabela: fica no banco, senão
+    // cada atualização do /chat traria dezenas de milhares de linhas só para descartar.
     prisma.chatConversation.findMany({
-      where: { AND: filters },
+      where: { AND: [...filters, { OR: [{ closedAt: null }, { NOT: { tags: { has: DISPATCH_TAG } } }] }] },
       select: { id: true, contactId: true, status: true, tags: true, closedAt: true, lastMessageAt: true, createdAt: true },
     }),
     // Aberta em qualquer fila (mesmo fora do escopo do atendente) tira o cliente das encerradas.

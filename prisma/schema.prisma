@@ -868,6 +868,7 @@ model VmsetSale {
 
   @@index([orderDate])
   @@index([sourceKey])
+  @@index([syncedAt])
 }
 
 /// Consumo da IA (OpenAI): uma linha por chamada, base do painel de gastos em Configurações.
