@@ -30,10 +30,12 @@ export type SaleItem = {
   amount: number;
   payment: string | null;
 };
-export type ReturnItem = { store: string | null; order: string | null; date: string | null; amount: number; brand: string | null; category: string | null; description: string | null; quantity: number };
+export type ReturnItem = { store: string | null; order: string | null; date: string | null; amount: number; brand: string | null; category: string | null; description: string | null; quantity: number; /** Motivo informado na nota de devolução (cadastro do VMSet). */ reason?: string | null };
 
 export const fetchProducts = () => get<{ at: number; items: ProductRow[] }>("/catalog/products", 180_000);
 export const fetchStock = () => get<{ at: number; items: StockRow[] }>("/catalog/stock", 120_000);
+/** Só as devoluções do intervalo, com o motivo (completa o histórico espelhado sem reler as vendas). */
+export const fetchReturns = (from: string, to: string) => get<{ items: ReturnItem[] }>(`/returns/range?from=${from}&to=${to}`, 120_000);
 /** Vendas e devoluções de um intervalo fechado de datas (YYYY-MM-DD, inclusivo). */
 export const fetchSales = (from: string, to: string) =>
   get<{ at: number; items: SaleItem[]; returns?: ReturnItem[] }>(`/sales/range?from=${from}&to=${to}`, 300_000);

@@ -2,7 +2,7 @@
 
 import { useMemo, useState, type ReactNode } from "react";
 import { motion } from "motion/react";
-import { AlertTriangle, BadgeDollarSign, CircleHelp, CreditCard, Glasses, Lightbulb, Repeat2, ScanEye, ShoppingBag, Store, Tags, TrendingUp, UserRound, Users, Zap, type LucideIcon } from "lucide-react";
+import { AlertTriangle, BadgeDollarSign, CircleHelp, CreditCard, Glasses, Lightbulb, Repeat2, ScanEye, ShoppingBag, Store, Tags, TrendingUp, Undo2, UserRound, Users, Zap, type LucideIcon } from "lucide-react";
 import type { BrandFactor, FactorReport, Insight, Pair, ProfileFactor, RevenueReport } from "@/lib/inteligencia/types";
 import type { Filters } from "@/components/inteligencia/IntelligenceDashboard";
 import { FilterSelect } from "@/components/dashboard/DashboardKit";
@@ -159,6 +159,8 @@ function Factors({ r }: { r: FactorReport }) {
         </Panel>
       </div>
 
+      <ReturnsCard r={r} />
+
       <BrandsCard r={r} isDrop={isDrop} />
 
       {r.substitutions.length > 0 && (
@@ -268,6 +270,69 @@ function ProfileCards({ rows }: { rows: ProfileFactor[] }) {
         </div>
       ))}
     </div>
+  );
+}
+
+/** Por que os clientes devolveram: motivo informado na nota de devolução do VMSet, do que mais pesou ao que menos. */
+function ReturnsCard({ r }: { r: FactorReport }) {
+  const { value, orders, rate, reasons, comparable } = r.returns;
+  const max = Math.max(1, ...reasons.map((x) => x.value.a));
+  return (
+    <Panel icon={Undo2} tone="orange" title="Por que houve devoluções" subtitle="Motivo informado pela loja na nota de devolução do VMSet. O percentual do topo é sobre a venda bruta do período." delay={0.1}>
+      {reasons.length === 0 ? (
+        <p className="px-6 pb-5 text-sm text-slate-500">Nenhuma devolução no período.</p>
+      ) : (
+        <>
+          <div className="flex flex-wrap items-baseline gap-x-6 gap-y-2 px-4 pb-4 sm:px-6">
+            <p className="text-sm text-slate-500">
+              <span className="mr-1.5 text-2xl font-semibold tabular-nums text-[#b8501c]">{pct(rate.a)}</span>
+              das vendas devolvidas <span className="text-xs text-slate-400">(antes {pct(rate.b)})</span>
+            </p>
+            <p className="text-sm text-slate-500">
+              <b className="font-semibold tabular-nums text-slate-900">{money(value.a)}</b> em {int(orders.a)} {orders.a === 1 ? "pedido" : "pedidos"}{" "}
+              <span className="text-xs text-slate-400">
+                (antes {money(value.b)} em {int(orders.b)})
+              </span>
+            </p>
+          </div>
+          <div className="overflow-x-auto pb-2">
+            <table className="w-full min-w-[680px] text-[13px]">
+              <thead>
+                <tr className="border-y border-slate-100 bg-slate-50/60 text-left">
+                  <th className={`${th} pl-6`}>Motivo</th>
+                  <th className={`${th} w-[24%]`}>Peso no total</th>
+                  <th className={`${th} text-right`}>Valor devolvido</th>
+                  <th className={`${th} text-right`}>Pedidos</th>
+                  <th className={`${th} pr-6 text-right`}>Mais devolvido</th>
+                </tr>
+              </thead>
+              <tbody className="tabular-nums">
+                {reasons.map((x) => (
+                  <tr key={x.reason} className="border-b border-slate-100 last:border-0 hover:bg-slate-50/60">
+                    <td className="py-2.5 pl-6 pr-3 font-semibold text-slate-900">{x.reason}</td>
+                    <td className="px-3 py-2.5">
+                      <div className="flex items-center gap-2">
+                        <Bar value={x.value.a} max={max} color="#F7915E" />
+                        <span className="w-10 shrink-0 text-right text-xs font-semibold text-slate-700">{pct(value.a > 0 ? x.value.a / value.a : 0)}</span>
+                      </div>
+                    </td>
+                    <td className="px-3 py-2.5 text-right">
+                      <span className="font-semibold text-slate-900">{money(x.value.a)}</span>
+                      {comparable && <div className="text-[11px] text-slate-400">antes {money(x.value.b)}</div>}
+                    </td>
+                    <td className="px-3 py-2.5 text-right text-slate-600">
+                      {comparable && <>{int(x.orders.b)} → </>}<b className="font-semibold text-slate-900">{int(x.orders.a)}</b>
+                    </td>
+                    <td className="py-2.5 pl-3 pr-6 text-right text-slate-600">{x.topCategory ? catLabel(x.topCategory) : "—"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {!comparable && <p className="px-4 pb-5 pt-2 text-[11px] leading-relaxed text-slate-400 sm:px-6">O VMSet só tem o motivo das devoluções a partir de fevereiro de 2026, por isso não há comparação motivo a motivo com o período anterior.</p>}
+        </>
+      )}
+    </Panel>
   );
 }
 

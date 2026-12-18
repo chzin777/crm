@@ -54,6 +54,10 @@ export type BrandFactor = {
 export type Substitution = { category: string; lost: { brand: string; pp: number }[]; gained: { brand: string; pp: number }[] };
 export type Insight = { kind: "fator" | "oportunidade" | "alerta" | "sem-dados"; text: string };
 
+/** Devoluções do período por motivo informado na nota (valor, pedidos e peças) e a categoria mais devolvida por ele. */
+export type ReturnReason = { reason: string; value: Pair; orders: Pair; qty: Pair; topCategory: string | null };
+export type ReturnsFactor = { value: Pair; orders: Pair; /** Devoluções ÷ vendas brutas (0–1). */ rate: Pair; reasons: ReturnReason[]; /** Falso quando a maior parte da comparação não tem motivo no VMSet (antes de fev/2026): não dá para comparar motivo a motivo. */ comparable: boolean };
+
 export type FactorReport = {
   store: StoreRef;
   from: string;
@@ -77,6 +81,7 @@ export type FactorReport = {
   profileHistoryOk: boolean;
   brands: BrandFactor[];
   substitutions: Substitution[];
+  returns: ReturnsFactor;
   stockAsOf: string | null;
   insights: Insight[];
 };

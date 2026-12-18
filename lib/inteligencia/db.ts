@@ -89,6 +89,7 @@ CREATE TABLE IF NOT EXISTS inteligencia.devolucao (
   id text PRIMARY KEY, dia date NOT NULL, loja int NOT NULL, pedido text NOT NULL,
   marca text NOT NULL, categoria text NOT NULL, produto text, qtd numeric NOT NULL, valor numeric NOT NULL
 );
+ALTER TABLE inteligencia.devolucao ADD COLUMN IF NOT EXISTS motivo text;
 CREATE INDEX IF NOT EXISTS devolucao_dia_loja ON inteligencia.devolucao (dia, loja);
 CREATE TABLE IF NOT EXISTS inteligencia.sync_dia (
   dia date PRIMARY KEY, itens int NOT NULL, devolucoes int NOT NULL, sincronizado_em timestamptz NOT NULL DEFAULT now()

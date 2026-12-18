@@ -38,6 +38,7 @@ GET /sellers/active?days=60  (cabeçalho x-api-key)  ->  {"at", "days", "items":
   - vendedores ativos com venda no período (cadastro de vendedores e metas do CRM); loja principal = a que mais vendeu;
 GET /orders/credit/customer?order=PEDIDO_SAIDA_ID  (cabeçalho x-api-key)  ->  {"customer", "order", "receivables", "purchases", "requests"}
   - ficha do cliente para decidir o crédito: situação/SPC, plano do pedido, parcelas em aberto/atrasadas, pontualidade, compras;
+GET /returns/range?from=YYYY-MM-DD&to=YYYY-MM-DD  (cabeçalho x-api-key)  ->  {"items"}: só as devoluções, com o motivo ("reason")
 GET /franchise/sales/range?from=YYYY-MM-DD&to=YYYY-MM-DD  (cabeçalho x-api-key)  ->  {"at", "from", "to", "items", "returns", "stores"}
   - vendas faturadas das FRANQUIAS (banco próprio delas, mesma estrutura do VMSet), mesma regra do /sales/range;
     "stores" = {código: razão social}; 503 "franchise_not_configured" sem o banco das franquias configurado.
@@ -744,12 +745,18 @@ def br_today():
 # Devoluções de cliente pela DATA_NOTA (BI do VMSet, VALOR_TOTAL negativo por item): abatidas do faturamento para
 # chegar ao líquido do BI (loja 4, 01-27/11/2026: R$ 91.708,57).
 RETURNS_SQL = """
-SELECT T.LOJA, T.NUM_PEDIDO, T.DATA_NOTA, SUM(T.VALOR_TOTAL), T.MARCA, T.NOME_CATEGORIA, T.DESCRICAO, SUM(T.QTDE_ITEM_VENDA)
+SELECT T.LOJA, T.NUM_PEDIDO, T.DATA_NOTA, SUM(T.VALOR_TOTAL), T.MARCA, T.NOME_CATEGORIA, T.DESCRICAO, SUM(T.QTDE_ITEM_VENDA),
+       NVL(MI.MTDV_DESCRICAO, MN.MTDV_DESCRICAO)
 FROM tab_dados_dinamicos T
+LEFT JOIN ITEM_MOVI_ESTOQUE I ON I.ITEM_MOVI_ESTOQUE_ID = T.ITEM_MOVI_ESTOQUE_ID
+LEFT JOIN MOVIMENTO_ESTOQUE M ON M.MOVIMENTO_ESTOQUE_ID = I.MOVIMENTO_ESTOQUE_ID
+LEFT JOIN MOTIVO_DEVOLCANC MI ON MI.MOTIVO_DEVOLCANC_ID = I.MOTIVO_DEVOLCANC_ID
+LEFT JOIN MOTIVO_DEVOLCANC MN ON MN.MOTIVO_DEVOLCANC_ID = M.MOTIVO_DEVOLCANC_ID
 WHERE T.TIPO = 'Devolucao Cliente' AND T.DATA_NOTA >= :a AND T.DATA_NOTA < :b
   AND T.LOJA NOT BETWEEN 100 AND 199 AND T.LOJA NOT BETWEEN 1000 AND 2999
-GROUP BY T.LOJA, T.NUM_PEDIDO, T.DATA_NOTA, T.MARCA, T.NOME_CATEGORIA, T.DESCRICAO
+GROUP BY T.LOJA, T.NUM_PEDIDO, T.DATA_NOTA, T.MARCA, T.NOME_CATEGORIA, T.DESCRICAO, NVL(MI.MTDV_DESCRICAO, MN.MTDV_DESCRICAO)
 """
+# Motivo: o do item da nota de devolução; sem ele, o da nota (mesma regra da BI_DEVOLUCAO do VMSet).
 # Por item (marca, categoria, produto e quantidade): o total segue igual ao do BI; os filtros de produto/marca/
 # categoria do painel abatem só a devolução do recorte.
 
@@ -803,8 +810,8 @@ def returns_between(start, end, source=None):
         rows = cur.fetchall()
     return [
         {"store": text(store), "order": text(order), "date": day.strftime("%Y-%m-%d") if day else None, "amount": round(-float(total or 0), 2),
-         "brand": text(brand), "category": text(category), "description": text(description), "quantity": abs(float(quantity or 0))}
-        for store, order, day, total, brand, category, description, quantity in rows
+         "brand": text(brand), "category": text(category), "description": text(description), "quantity": abs(float(quantity or 0)), "reason": text(reason)}
+        for store, order, day, total, brand, category, description, quantity, reason in rows
         if store is not None and total
     ]
 
@@ -930,7 +937,7 @@ class Handler(BaseHTTPRequestHandler):
         if url.path == "/health":
             return self._send(200, {"ok": True, "service": "vmset-stock"})
         if url.path not in ("/stock", "/installments", "/events", "/punctuality", "/orders/pending", "/orders/credit",
-                            "/orders/credit/history", "/orders/credit/customer", "/sales/today", "/sales/range", "/sellers/active",
+                            "/orders/credit/history", "/orders/credit/customer", "/sales/today", "/sales/range", "/returns/range", "/sellers/active",
                             "/receivables", "/lab/customer", "/franchise/lab/customer", "/franchise/sales/range", *catalog_cache):
             return self._send(404, {"error": "not_found"})
         if not TOKEN or not hmac.compare_digest(self.headers.get("x-api-key", ""), TOKEN):
@@ -953,7 +960,7 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as error:
                 log(f"ERRO vendas do dia: {str(error)[:200]}")
                 return self._send(503, {"error": "oracle_unavailable"})
-        if url.path in ("/sales/range", "/franchise/sales/range"):
+        if url.path in ("/sales/range", "/returns/range", "/franchise/sales/range"):
             franchise = url.path == "/franchise/sales/range"
             query = parse_qs(url.query)
             try:
@@ -963,6 +970,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(400, {"error": "from e to precisam ser YYYY-MM-DD"})
             if last < start or (last - start).days >= MAX_SALES_DAYS:
                 return self._send(400, {"error": f"período inválido (até {MAX_SALES_DAYS} dias)"})
+            if url.path == "/returns/range":
+                try:
+                    return self._send(200, {"items": returns_between(start, last + datetime.timedelta(days=1))})
+                except Exception as error:
+                    log(f"ERRO devoluções do período: {str(error)[:200]}")
+                    return self._send(503, {"error": "oracle_unavailable"})
             try:
                 entry = (franchise_sales_cache if franchise else sales_cache).get(start, last + datetime.timedelta(days=1))
                 payload = {"at": int(entry["at"] * 1000), "from": start.isoformat(), "to": last.isoformat(), "items": entry["items"], "returns": entry["returns"]}

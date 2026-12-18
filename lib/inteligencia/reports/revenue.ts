@@ -2,6 +2,7 @@ import { query } from "@/lib/inteligencia/db";
 import type { Periods } from "@/lib/inteligencia/periods";
 import { dateBR } from "@/lib/inteligencia/periods";
 import { historyStart } from "@/lib/inteligencia/sync";
+import { returnsFactor } from "@/lib/inteligencia/return-reasons";
 import type { BrandFactor, CategoryFactor, FactorReport, Insight, Pair, ProfileFactor, RevenueReport, StoreRevenue, Substitution } from "@/lib/inteligencia/types";
 import { dataStatus, num, stockAsOf, storeRefs } from "@/lib/inteligencia/reports/common";
 
@@ -78,7 +79,7 @@ export async function factorReport(p: Periods, storeCode: number): Promise<Facto
   const A = "dia BETWEEN $2 AND $3";
   const B = "dia BETWEEN $4 AND $5";
 
-  const [totals, returns, categories, payments, brands, data, asOf, recurrentA, recurrentB] = await Promise.all([
+  const [totals, returns, returnOrders, returnTotals, categories, payments, brands, data, asOf, recurrentA, recurrentB] = await Promise.all([
     query<{ ra: string; rb: string; oa: string; ob: string; ca: string; cb: string; qa: string; qb: string }>(
       `SELECT SUM(valor) FILTER (WHERE ${A}) ra, SUM(valor) FILTER (WHERE ${B}) rb,
               COUNT(DISTINCT pedido) FILTER (WHERE ${A}) oa, COUNT(DISTINCT pedido) FILTER (WHERE ${B}) ob,
@@ -87,7 +88,16 @@ export async function factorReport(p: Periods, storeCode: number): Promise<Facto
        FROM inteligencia.venda_item WHERE ${inPeriods}`,
       args,
     ),
-    query<{ ra: string; rb: string }>(`SELECT SUM(valor) FILTER (WHERE ${A}) ra, SUM(valor) FILTER (WHERE ${B}) rb FROM inteligencia.devolucao WHERE ${inPeriods}`, args),
+    query<{ motivo: string | null; categoria: string; va: string; vb: string; qa: string; qb: string }>(
+      `SELECT motivo, categoria, SUM(valor) FILTER (WHERE ${A}) va, SUM(valor) FILTER (WHERE ${B}) vb, SUM(qtd) FILTER (WHERE ${A}) qa, SUM(qtd) FILTER (WHERE ${B}) qb
+       FROM inteligencia.devolucao WHERE ${inPeriods} GROUP BY motivo, categoria`,
+      args,
+    ),
+    query<{ motivo: string | null; oa: string; ob: string }>(
+      `SELECT motivo, COUNT(DISTINCT pedido) FILTER (WHERE ${A}) oa, COUNT(DISTINCT pedido) FILTER (WHERE ${B}) ob FROM inteligencia.devolucao WHERE ${inPeriods} GROUP BY motivo`,
+      args,
+    ),
+    query<{ oa: string; ob: string }>(`SELECT COUNT(DISTINCT pedido) FILTER (WHERE ${A}) oa, COUNT(DISTINCT pedido) FILTER (WHERE ${B}) ob FROM inteligencia.devolucao WHERE ${inPeriods}`, args),
     query<{ categoria: string; qa: string; qb: string; ra: string; rb: string }>(
       `SELECT categoria, SUM(qtd) FILTER (WHERE ${A}) qa, SUM(qtd) FILTER (WHERE ${B}) qb, SUM(valor) FILTER (WHERE ${A}) ra, SUM(valor) FILTER (WHERE ${B}) rb
        FROM inteligencia.venda_item WHERE ${inPeriods} GROUP BY categoria`,
@@ -115,9 +125,14 @@ export async function factorReport(p: Periods, storeCode: number): Promise<Facto
   ]);
 
   const t = totals[0];
-  const ret = returns[0];
   const gross = pair(t.ra, t.rb);
-  const revenue = { a: gross.a - num(ret.ra), b: gross.b - num(ret.rb) };
+  const returned = returnsFactor(
+    returns.map((r) => ({ motivo: r.motivo, categoria: r.categoria, va: num(r.va), vb: num(r.vb), qa: num(r.qa), qb: num(r.qb) })),
+    returnOrders.map((r) => ({ motivo: r.motivo, oa: num(r.oa), ob: num(r.ob) })),
+    pair(returnTotals[0]?.oa, returnTotals[0]?.ob),
+    gross,
+  );
+  const revenue = { a: gross.a - returned.value.a, b: gross.b - returned.value.b };
   const orders = pair(t.oa, t.ob);
   const ticket = { a: orders.a ? gross.a / orders.a : 0, b: orders.b ? gross.b / orders.b : 0 };
   const customers = pair(t.ca, t.cb);
@@ -183,6 +198,7 @@ export async function factorReport(p: Periods, storeCode: number): Promise<Facto
     profileHistoryOk,
     brands: brandFactors,
     substitutions,
+    returns: returned,
     stockAsOf: asOf,
     insights: [],
   };
@@ -361,5 +377,15 @@ function insights(r: FactorReport, p: Periods): Insight[] {
     if (growing.length) out.push({ kind: "oportunidade", text: `Para manter o ritmo, mantenha bem expostos e com estoque: ${capital(growing.slice(0, 3).join(", "))}.` });
   }
   if (out.filter((x) => x.kind === "fator").length <= 2) out.push({ kind: "sem-dados", text: "Pelas vendas não aparece outro motivo claro. Coisas fora do sistema (equipe, movimento da rua, obras, campanhas) podem ter influenciado." });
+
+  // Devoluções: quanto pesaram e o motivo que mais apareceu
+  const ret = r.returns;
+  if (ret.value.a > 0) {
+    const main = ret.reasons[0];
+    out.push({
+      kind: ret.rate.a - ret.rate.b >= 0.01 ? "alerta" : "fator",
+      text: `As devoluções somaram ${brl(ret.value.a)}, ${pctAbs(ret.rate.a)} das vendas (antes ${pctAbs(ret.rate.b)}). O motivo que mais pesou foi "${main.reason}": ${brl(main.value.a)} em ${intBR(main.orders.a)} pedido${main.orders.a === 1 ? "" : "s"}.`,
+    });
+  }
   return out;
 }

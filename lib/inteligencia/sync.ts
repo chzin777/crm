@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { bumpDataVersion, withLock } from "@/lib/inteligencia/cache";
 import { insertBatches, query, transaction } from "@/lib/inteligencia/db";
 import { cleanBrand, NON_RETAIL, normalize, paymentGroup, regionOf, storeCode, storeLabels } from "@/lib/inteligencia/stores";
-import { fetchProducts, fetchSales, fetchStock } from "@/lib/inteligencia/vmset";
+import { fetchProducts, fetchReturns, fetchSales, fetchStock, type ReturnItem } from "@/lib/inteligencia/vmset";
 import { closedStoreCodes } from "@/lib/sales-live/live-db";
 
 /**
@@ -191,6 +191,34 @@ async function pendingPages(): Promise<[string, string][]> {
   return pages;
 }
 
+/** Identidade da devolução no espelho: um registro por loja, pedido, dia, marca e produto. */
+const returnId = (store: number, r: ReturnItem) => `${store}|${r.order}|${r.date}|${normalize(r.brand)}|${normalize(r.description)}`;
+
+const REASONS_STATE = "devolucoes-motivo";
+
+/**
+ * Motivo das devoluções já espelhadas antes de o campo existir: relê só as devoluções (consulta leve), mês a mês, e
+ * preenche o que está vazio. As notas anteriores a fev/2026 não têm motivo no VMSet e ficam sem. Roda até completar uma vez; depois o motivo já vem na sincronização normal.
+ */
+async function fillReturnReasons(): Promise<boolean> {
+  if (await getState(REASONS_STATE)) return false;
+  const [span] = await query<{ de: string | null; ate: string | null }>(
+    "SELECT to_char(MIN(dia), 'YYYY-MM-DD') de, to_char(MAX(dia), 'YYYY-MM-DD') ate FROM inteligencia.devolucao WHERE motivo IS NULL",
+  );
+  for (let from = span?.de; from && span?.ate && from <= span.ate; from = addDays(from, 31)) {
+    const { items } = await fetchReturns(from, addDays(from, 30));
+    if (items.length && !("reason" in items[0])) throw new Error("a API do VMSet ainda não manda o motivo");
+    const reasons = new Map(items.flatMap((r) => (r.reason ? [[returnId(Number(r.store), r), normalize(r.reason)] as const] : [])));
+    await query(
+      "UPDATE inteligencia.devolucao d SET motivo = x.motivo FROM unnest($1::text[], $2::text[]) AS x(id, motivo) WHERE d.id = x.id AND d.motivo IS NULL",
+      [[...reasons.keys()], [...reasons.values()]],
+    );
+    await sleep(PAUSE_MS);
+  }
+  await setState(REASONS_STATE, "ok");
+  return true;
+}
+
 export async function syncSalesPage(from: string, to: string, productByDescription: Map<string, { code: string; brand: string }>) {
   const { items, returns = [] } = await fetchSales(from, to);
   const sales = new Map<string, unknown[]>();
@@ -218,14 +246,14 @@ export async function syncSalesPage(from: string, to: string, productByDescripti
     const store = Number(r.store);
     if (!r.date || !Number.isFinite(store) || r.date < from || r.date > to || isClosed(store)) continue;
     const product = productByDescription.get(normalize(r.description));
-    const id = `${store}|${r.order}|${r.date}|${normalize(r.brand)}|${normalize(r.description)}`;
+    const id = returnId(store, r);
     const prev = devolutions.get(id);
     if (prev) {
       prev[7] = (prev[7] as number) + Math.abs(r.quantity || 0);
       prev[8] = (prev[8] as number) + Math.abs(r.amount || 0);
       continue;
     }
-    devolutions.set(id, [id, r.date, store, r.order ?? "", product?.brand ?? cleanBrand(r.brand), normalize(r.category) || "OUTROS", product?.code ?? null, Math.abs(r.quantity || 0), Math.abs(r.amount || 0)]);
+    devolutions.set(id, [id, r.date, store, r.order ?? "", product?.brand ?? cleanBrand(r.brand), normalize(r.category) || "OUTROS", product?.code ?? null, Math.abs(r.quantity || 0), Math.abs(r.amount || 0), normalize(r.reason) || null]);
   }
 
   const days: string[] = [];
@@ -268,9 +296,9 @@ async function writePage(
     await insertBatches(
       c,
       "inteligencia.devolucao",
-      ["id", "dia", "loja", "pedido", "marca", "categoria", "produto", "qtd", "valor"].map((name, i) => ({
+      ["id", "dia", "loja", "pedido", "marca", "categoria", "produto", "qtd", "valor", "motivo"].map((name, i) => ({
         name,
-        type: ["text", "date", "int", "text", "text", "text", "text", "numeric", "numeric"][i],
+        type: ["text", "date", "int", "text", "text", "text", "text", "numeric", "numeric", "text"][i],
       })),
       [...devolutions.values()],
     );
@@ -344,6 +372,11 @@ export async function runSync(options: { maxPages?: number } = {}): Promise<Sync
       result.pendingPages = Math.max(0, pages.length - result.pages);
     } catch (error) {
       result.errors.push(`vendas: ${(error as Error).message}`);
+    }
+    try {
+      if (await fillReturnReasons()) changed = true;
+    } catch (error) {
+      result.errors.push(`motivos das devoluções: ${(error as Error).message}`);
     }
     if (changed) await bumpDataVersion();
     if (result.errors.length) console.error("[sync]", result.errors.join(" | "));
