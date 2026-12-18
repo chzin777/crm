@@ -52,7 +52,9 @@ export type BrandFactor = {
   coverDays: number | null;
 };
 export type Substitution = { category: string; lost: { brand: string; pp: number }[]; gained: { brand: string; pp: number }[] };
-export type Insight = { kind: "fator" | "oportunidade" | "alerta" | "sem-dados"; text: string };
+/** Assunto do fator: separa a leitura em blocos na tela ("geral" fica no resumo do topo). */
+export type InsightArea = "geral" | "venda" | "relacionamento" | "estoque" | "devolucao";
+export type Insight = { area: InsightArea; kind: "fator" | "oportunidade" | "alerta" | "sem-dados"; text: string };
 
 /** Devoluções do período por motivo informado na nota (valor, pedidos e peças) e a categoria mais devolvida por ele. */
 export type ReturnReason = { reason: string; value: Pair; orders: Pair; qty: Pair; topCategory: string | null };

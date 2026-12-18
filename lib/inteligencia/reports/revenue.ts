@@ -267,9 +267,9 @@ function insights(r: FactorReport, p: Periods): Insight[] {
   const out: Insight[] = [];
   const cmpLabel = `${dateBR(p.cmpFrom)} a ${dateBR(p.cmpTo)}`;
   const before = `no período de comparação (${cmpLabel})`;
-  if (!r.data.complete) out.push({ kind: "sem-dados", text: `Ainda faltam ${r.data.missing + r.data.missingCmp} dia(s) de vendas chegarem do VMSet, então os números podem mudar um pouco.` });
+  if (!r.data.complete) out.push({ area: "geral", kind: "sem-dados", text: `Ainda faltam ${r.data.missing + r.data.missingCmp} dia(s) de vendas chegarem do VMSet, então os números podem mudar um pouco.` });
   if (r.revenue.b <= 0) {
-    out.push({ kind: "sem-dados", text: `A loja não vendeu nada ${before}, então não dá para comparar.` });
+    out.push({ area: "geral", kind: "sem-dados", text: `A loja não vendeu nada ${before}, então não dá para comparar.` });
     return out;
   }
   const diff = r.revenue.a - r.revenue.b;
@@ -278,11 +278,11 @@ function insights(r: FactorReport, p: Periods): Insight[] {
   const upDown = isDrop ? "caiu" : "subiu";
 
   if (Math.abs(pct) < 0.02) {
-    out.push({ kind: "sem-dados", text: `O faturamento ficou praticamente igual ao ${before.replace(/^no /, "")}: ${brl(r.revenue.a)}, variação de só ${pctText(pct)}. Não há um motivo forte para apontar.` });
+    out.push({ area: "geral", kind: "sem-dados", text: `O faturamento ficou praticamente igual ao ${before.replace(/^no /, "")}: ${brl(r.revenue.a)}, variação de só ${pctText(pct)}. Não há um motivo forte para apontar.` });
   } else {
-    out.push({ kind: "fator", text: `O faturamento ${upDown} ${pctAbs(pct)}: foram ${brl(r.revenue.a)}, ${brl(Math.abs(diff))} a ${isDrop ? "menos" : "mais"} que ${before}.` });
+    out.push({ area: "geral", kind: "fator", text: `O faturamento ${upDown} ${pctAbs(pct)}: foram ${brl(r.revenue.a)}, ${brl(Math.abs(diff))} a ${isDrop ? "menos" : "mais"} que ${before}.` });
   }
-  if (r.orders.b < 30) out.push({ kind: "alerta", text: `Atenção: o período de comparação teve só ${r.orders.b} venda(s). Com tão pouco movimento, a diferença pode ser coincidência.` });
+  if (r.orders.b < 30) out.push({ area: "geral", kind: "alerta", text: `Atenção: o período de comparação teve só ${r.orders.b} venda(s). Com tão pouco movimento, a diferença pode ser coincidência.` });
 
   // Principal motivo: mais/menos vendas ou vendas mais caras/baratas
   const vol = r.volumeEffect;
@@ -291,45 +291,45 @@ function insights(r: FactorReport, p: Periods): Insight[] {
   const ticketLine = `Cada venda saiu em média por ${brl(r.ticket.a)} (antes ${brl(r.ticket.b)}${ticketPct === null ? "" : `, ${pctText(ticketPct)}`}).`;
   if (Math.abs(vol) >= Math.abs(tic)) {
     out.push({
-      kind: "fator",
+      area: "venda", kind: "fator",
       text: `O principal motivo foi o número de vendas: foram ${intBR(r.orders.a)} vendas, ${moreLess(r.orders.a, r.orders.b)} que ${before}. ${ticketLine}`,
     });
   } else {
     out.push({
-      kind: "fator",
+      area: "venda", kind: "fator",
       text: `O principal motivo foi o valor de cada venda (ticket médio): em média ${brl(r.ticket.a)} por venda, contra ${brl(r.ticket.b)} antes${ticketPct === null ? "" : ` (${pctText(ticketPct)})`}. O número de vendas foi ${intBR(r.orders.a)}, ${moreLess(r.orders.a, r.orders.b)}.`,
     });
   }
 
   // Clientes e perfil (novos x recorrentes)
   const custPct = pctChange(r.customers);
-  if (custPct !== null && Math.abs(custPct) >= 0.05) out.push({ kind: "fator", text: `A loja atendeu ${intBR(r.customers.a)} clientes, ${moreLess(r.customers.a, r.customers.b)} que ${before}.` });
+  if (custPct !== null && Math.abs(custPct) >= 0.05) out.push({ area: "relacionamento", kind: "fator", text: `A loja atendeu ${intBR(r.customers.a)} clientes, ${moreLess(r.customers.a, r.customers.b)} que ${before}.` });
   if (r.profileHistoryOk) {
     const moved = [...r.newVsReturning].sort((x, y) => (isDrop ? x.revenue.a - x.revenue.b - (y.revenue.a - y.revenue.b) : y.revenue.a - y.revenue.b - (x.revenue.a - x.revenue.b)))[0];
     if (moved && Math.abs(moved.revenue.a - moved.revenue.b) > Math.abs(diff) * 0.3) {
       const who = moved.profile.toLowerCase().startsWith("clientes novos") ? "clientes novos" : "clientes que já compravam na loja (recorrentes)";
       const d = moved.revenue.a - moved.revenue.b;
       out.push({
-        kind: "fator",
+        area: "relacionamento", kind: "fator",
         text: `Os ${who} foram o perfil que mais ${isDrop ? "caiu" : "cresceu"}: ${intBR(moved.customers.a)} clientes, ${moreLess(moved.customers.a, moved.customers.b)}. Só eles ${isDrop ? "compraram" : "trouxeram"} ${brl(moved.revenue.a)} em vendas (${moneyMove(d)} em relação a antes).`,
       });
     }
   } else {
-    out.push({ kind: "sem-dados", text: "Ainda não dá para separar clientes novos de clientes que já compravam: para isso é preciso ter 12 meses de histórico antes do período de comparação." });
+    out.push({ area: "relacionamento", kind: "sem-dados", text: "Ainda não dá para separar clientes novos de clientes que já compravam: para isso é preciso ter 12 meses de histórico antes do período de comparação." });
   }
 
   // O que mais vendeu
   const top = [...r.categories].filter((c) => c.category !== "SERVICOS").sort((x, y) => y.revenue.a - x.revenue.a)[0];
   if (top && top.revenue.a > 0) {
     const share = r.revenue.a > 0 ? ` (${pctAbs(top.revenue.a / r.revenue.a)} do faturamento)` : "";
-    out.push({ kind: "fator", text: `O que mais vendeu foram ${cat(top.category)}: ${brl(top.revenue.a)}${share}, com ${intBR(top.qty.a)} peças vendidas.` });
+    out.push({ area: "estoque", kind: "fator", text: `O que mais vendeu foram ${cat(top.category)}: ${brl(top.revenue.a)}${share}, com ${intBR(top.qty.a)} peças vendidas.` });
   }
 
   // Forma de pagamento
   const pay = [...r.payment].sort((x, y) => (isDrop ? x.revenue.a - x.revenue.b - (y.revenue.a - y.revenue.b) : y.revenue.a - y.revenue.b - (x.revenue.a - x.revenue.b)))[0];
   if (pay && Math.abs(pay.revenue.a - pay.revenue.b) > Math.abs(diff) * 0.4 && Math.sign(pay.revenue.a - pay.revenue.b) === Math.sign(diff)) {
     out.push({
-      kind: "fator",
+      area: "venda", kind: "fator",
       text: `Quem pagou com ${pay.profile.toLowerCase()} ${isDrop ? "comprou bem menos" : "puxou o crescimento"}: ${moneyMove(pay.revenue.a - pay.revenue.b)} em relação a antes.${isDrop && pay.profile.startsWith("Crediário") ? " Vale conferir se houve mais crédito recusado no período." : ""}`,
     });
   }
@@ -338,7 +338,7 @@ function insights(r: FactorReport, p: Periods): Insight[] {
   const cats = r.categories.filter((c) => Math.sign(c.revenue.a - c.revenue.b) === Math.sign(diff) && Math.abs(c.revenue.a - c.revenue.b) > Math.abs(diff) * 0.15).slice(0, 2);
   for (const c of cats) {
     const d = c.revenue.a - c.revenue.b;
-    out.push({ kind: "fator", text: `As vendas de ${cat(c.category)} ${d < 0 ? "caíram" : "subiram"} ${brl(Math.abs(d))}: foram ${intBR(c.qty.a)} peças, contra ${intBR(c.qty.b)} antes.` });
+    out.push({ area: "estoque", kind: "fator", text: `As vendas de ${cat(c.category)} ${d < 0 ? "caíram" : "subiram"} ${brl(Math.abs(d))}: foram ${intBR(c.qty.a)} peças, contra ${intBR(c.qty.b)} antes.` });
   }
 
   // Marcas + estoque
@@ -349,17 +349,17 @@ function insights(r: FactorReport, p: Periods): Insight[] {
     const name = `${b.brand} (${cat(b.category)})`;
     const days = b.coverDays === null ? null : Math.round(b.coverDays);
     if (isDrop && b.stock <= 2) {
-      out.push({ kind: "fator", text: `${name} vendeu ${brl(-delta)} a menos e a loja está praticamente sem essa marca no estoque (${b.stock} peça${b.stock === 1 ? "" : "s"}). Provavelmente faltou produto.` });
+      out.push({ area: "estoque", kind: "fator", text: `${name} vendeu ${brl(-delta)} a menos e a loja está praticamente sem essa marca no estoque (${b.stock} peça${b.stock === 1 ? "" : "s"}). Provavelmente faltou produto.` });
     } else if (isDrop && days !== null && days < 60) {
-      out.push({ kind: "fator", text: `${name} vendeu ${brl(-delta)} a menos. O estoque dela dá para só ${days} dias (${b.stock} peças), pouco produto pode ter atrapalhado.` });
+      out.push({ area: "estoque", kind: "fator", text: `${name} vendeu ${brl(-delta)} a menos. O estoque dela dá para só ${days} dias (${b.stock} peças), pouco produto pode ter atrapalhado.` });
     } else if (isDrop && days === null) {
-      out.push({ kind: "fator", text: `${name} vendeu ${brl(-delta)} a menos e não teve nenhuma venda no período, mesmo com ${b.stock} peças na loja.` });
+      out.push({ area: "estoque", kind: "fator", text: `${name} vendeu ${brl(-delta)} a menos e não teve nenhuma venda no período, mesmo com ${b.stock} peças na loja.` });
     } else if (isDrop) {
-      out.push({ kind: "fator", text: `${name} vendeu ${brl(-delta)} a menos, mesmo com estoque para ${days} dias (${b.stock} peças). Não foi falta de produto.` });
+      out.push({ area: "estoque", kind: "fator", text: `${name} vendeu ${brl(-delta)} a menos, mesmo com estoque para ${days} dias (${b.stock} peças). Não foi falta de produto.` });
     } else if (days !== null && days < 120) {
-      out.push({ kind: "oportunidade", text: `${name} vendeu ${brl(delta)} a mais, mas o estoque dá para só ${days} dias (${b.stock} peças). Vale repor para não perder venda.` });
+      out.push({ area: "estoque", kind: "oportunidade", text: `${name} vendeu ${brl(delta)} a mais, mas o estoque dá para só ${days} dias (${b.stock} peças). Vale repor para não perder venda.` });
     } else {
-      out.push({ kind: "fator", text: `${name} vendeu ${brl(delta)} a mais${days !== null ? ` e tem estoque para ${days} dias` : ""}.` });
+      out.push({ area: "estoque", kind: "fator", text: `${name} vendeu ${brl(delta)} a mais${days !== null ? ` e tem estoque para ${days} dias` : ""}.` });
     }
   }
 
@@ -369,21 +369,21 @@ function insights(r: FactorReport, p: Periods): Insight[] {
     return all.length > 1 ? `${all.slice(0, -1).join(", ")} e ${all[all.length - 1]}` : all[0];
   };
   for (const s of r.substitutions.slice(0, 2)) {
-    out.push({ kind: "fator", text: `Em ${cat(s.category)}, os clientes trocaram de marca: ${names(s.lost)} ${s.lost.length > 1 ? "perderam" : "perdeu"} espaço e ${names(s.gained)} ${s.gained.length > 1 ? "ganharam" : "ganhou"}.` });
+    out.push({ area: "estoque", kind: "fator", text: `Em ${cat(s.category)}, os clientes trocaram de marca: ${names(s.lost)} ${s.lost.length > 1 ? "perderam" : "perdeu"} espaço e ${names(s.gained)} ${s.gained.length > 1 ? "ganharam" : "ganhou"}.` });
   }
 
   if (!isDrop) {
     const growing = r.categories.filter((c) => c.revenue.a > c.revenue.b).map((c) => cat(c.category));
-    if (growing.length) out.push({ kind: "oportunidade", text: `Para manter o ritmo, mantenha bem expostos e com estoque: ${capital(growing.slice(0, 3).join(", "))}.` });
+    if (growing.length) out.push({ area: "estoque", kind: "oportunidade", text: `Para manter o ritmo, mantenha bem expostos e com estoque: ${capital(growing.slice(0, 3).join(", "))}.` });
   }
-  if (out.filter((x) => x.kind === "fator").length <= 2) out.push({ kind: "sem-dados", text: "Pelas vendas não aparece outro motivo claro. Coisas fora do sistema (equipe, movimento da rua, obras, campanhas) podem ter influenciado." });
+  if (out.filter((x) => x.kind === "fator").length <= 2) out.push({ area: "geral", kind: "sem-dados", text: "Pelas vendas não aparece outro motivo claro. Coisas fora do sistema (equipe, movimento da rua, obras, campanhas) podem ter influenciado." });
 
   // Devoluções: quanto pesaram e o motivo que mais apareceu
   const ret = r.returns;
   if (ret.value.a > 0) {
     const main = ret.reasons[0];
     out.push({
-      kind: ret.rate.a - ret.rate.b >= 0.01 ? "alerta" : "fator",
+      area: "devolucao", kind: ret.rate.a - ret.rate.b >= 0.01 ? "alerta" : "fator",
       text: `As devoluções somaram ${brl(ret.value.a)}, ${pctAbs(ret.rate.a)} das vendas (antes ${pctAbs(ret.rate.b)}). O motivo que mais pesou foi "${main.reason}": ${brl(main.value.a)} em ${intBR(main.orders.a)} pedido${main.orders.a === 1 ? "" : "s"}.`,
     });
   }

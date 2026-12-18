@@ -2,13 +2,14 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { motion } from "motion/react";
-import { ArrowLeftRight, CalendarRange, ChartNoAxesCombined, Clock3, Database, LayoutDashboard, MapPinned, MessageCircle, Radar, RefreshCw, Rocket, ScanEye, Warehouse, type LucideIcon } from "lucide-react";
+import { ArrowLeftRight, CalendarRange, ChartNoAxesCombined, Clock3, Database, LayoutDashboard, MapPinned, MessageCircle, Radar, RefreshCw, Rocket, ScanEye, Target, Warehouse, type LucideIcon } from "lucide-react";
 import { addDays, COMPARISONS, comparisonRange, presetRange, PRESETS, todayBR, type Comparison, type Preset } from "@/lib/inteligencia/periods";
 import type { Region } from "@/lib/inteligencia/types";
 import { useToast } from "@/components/ToastProvider";
 import { dateBR, EASE, Seg, Skel, useJson } from "@/components/inteligencia/kit";
 import { OverviewTab } from "@/components/inteligencia/OverviewTab";
 import { RevenueTab } from "@/components/inteligencia/RevenueTab";
+import { GapsTab } from "@/components/inteligencia/GapsTab";
 import { FactorsTab } from "@/components/inteligencia/FactorsTab";
 import { ReplenishTab } from "@/components/inteligencia/ReplenishTab";
 import { StockTab } from "@/components/inteligencia/StockTab";
@@ -16,12 +17,13 @@ import { CrmPotentialTab } from "@/components/inteligencia/CrmPotentialTab";
 import { SummaryDialog } from "@/components/inteligencia/SummaryDialog";
 
 export type Filters = { from: string; to: string; cmpFrom: string; cmpTo: string; comparison: Comparison; region: Region | "Todas"; query: string };
-export type Tab = "visao" | "faturamento" | "motivos" | "reposicao" | "estoque" | "crm";
+export type Tab = "visao" | "faturamento" | "motivos" | "gaps" | "reposicao" | "estoque" | "crm";
 
 const TABS: { value: Tab; label: string; short: string; icon: LucideIcon }[] = [
   { value: "visao", label: "Visão geral", short: "Geral", icon: LayoutDashboard },
   { value: "faturamento", label: "Faturamento das lojas", short: "Faturamento", icon: ChartNoAxesCombined },
   { value: "motivos", label: "Por que aconteceu", short: "Motivos", icon: ScanEye },
+  { value: "gaps", label: "Gaps e soluções", short: "Gaps", icon: Target },
   { value: "reposicao", label: "Comprar e remanejar", short: "Reposição", icon: ArrowLeftRight },
   { value: "estoque", label: "Estoque das lojas", short: "Estoque", icon: Warehouse },
   { value: "crm", label: "Potencial do CRM", short: "CRM", icon: Rocket },
@@ -161,6 +163,7 @@ function Panel() {
           {tab === "visao" && <OverviewTab filters={filters} onOpenStore={openStore} onGo={setTab} />}
           {tab === "faturamento" && <RevenueTab filters={filters} onOpenStore={openStore} />}
           {tab === "motivos" && <FactorsTab filters={filters} store={focusStore} onStore={setFocusStore} />}
+          {tab === "gaps" && <GapsTab filters={filters} onOpenStore={openStore} />}
           {tab === "reposicao" && <ReplenishTab filters={filters} />}
           {tab === "estoque" && <StockTab filters={filters} />}
           {tab === "crm" && <CrmPotentialTab reload={reload} />}
