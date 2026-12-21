@@ -5,7 +5,6 @@ import { isWindowOpen } from "@/lib/chat/conversation";
 import { chatPhone, recordDispatchInChat } from "@/lib/chat/dispatch-history";
 import { attachSurveyConversation, releaseAutomationSurvey, reserveAutomationSurvey, sendNpsList } from "@/lib/chat/nps";
 import { recordNpsDispatch } from "@/lib/nps-dispatch";
-import { openPurchaseDenial } from "@/lib/purchase-denial-db";
 import { NPS_COMPANY, NPS_SUBJECT, NPS_TEMPLATE, NPS_TEMPLATES, buildNpsList, npsFirstName } from "@/lib/nps-scale";
 
 /**
@@ -102,8 +101,6 @@ async function sendOne(item: Candidate, chosen: ReturnType<typeof pickTemplate>)
     select: { id: true },
   });
   if (recent) return void await save("repetido");
-
-  if (await openPurchaseDenial(phone)) return void await save("compra_nao_reconhecida");
 
   const orderKey = `site-${item.orderId.slice(0, 8).toUpperCase()}`;
   const survey = await reserveAutomationSurvey({ contactId: item.contactId, phone, surveyType: "ECOMMERCE", orderKey, store: AUTHOR });

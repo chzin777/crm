@@ -20,7 +20,6 @@ import { applyNpsDispatchStatus } from "@/lib/nps-dispatch";
 import { applyBillingDispatchStatus } from "@/lib/billing/service";
 import { attachReferralFromMessage } from "@/lib/referrals/server";
 import { sendEcommerceIntegrationEvent } from "@/lib/ecommerce-integration";
-import { trackPurchaseDenial } from "@/lib/purchase-denial-db";
 
 /** Descadastro/reativação de campanhas pedido pelo próprio cliente. */
 async function handleOptOutCommand(conversationId: string, phone: string, command: OptOutCommand, text: string) {
@@ -28,12 +27,6 @@ async function handleOptOutCommand(conversationId: string, phone: string, comman
   console.log(`[whatsapp/webhook] ${command === "opt_out" ? "opt-out" : "reativação"} de campanhas para ${phone} (${updated} cadastro(s))`);
   await sendAutomaticMessage({ id: conversationId, phone }, command === "opt_out" ? OPT_OUT_REPLY : OPT_IN_REPLY);
   return true;
-}
-
-/** Cliente nega a compra da pesquisa: pausa os próximos envios. */
-async function handlePurchaseDenial(conversationId: string, text: string) {
-  const conversation = await prisma.chatConversation.findUnique({ where: { id: conversationId }, select: { id: true, contactId: true, phone: true } });
-  if (conversation) await trackPurchaseDenial(conversation, text);
 }
 
 // Verificação do webhook (a Meta chama via GET ao cadastrar a URL).
@@ -316,8 +309,6 @@ export async function POST(request: Request) {
                 .catch((failure) => { void reportError("whatsapp.opt-out", failure, { phone: msg.from }); return false; });
               if (handled) { notifyChatChange(); continue; }
             }
-            // Antes da IA: ela responde à negativa já com as pesquisas pausadas.
-            if (!recorded.autoReply && recorded.text) await handlePurchaseDenial(recorded.conversationId, recorded.text).catch((failure) => void reportError("whatsapp.purchase-denial", failure, { conversationId: recorded.conversationId }));
             // Indicação Premiada: [REF:CÓDIGO] na mensagem vincula o lead ao cliente que indicou (selo no /chat).
             if (!recorded.autoReply) await attachReferralFromMessage(recorded.conversationId, recorded.text).catch((failure) => void reportError("whatsapp.indicacao", failure, { conversationId: recorded.conversationId }));
             // Automações (/automacoes) com gatilho "Mensagem recebida": rodam em segundo plano, sem atrasar o atendimento.

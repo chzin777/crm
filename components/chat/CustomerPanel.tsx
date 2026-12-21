@@ -4,7 +4,6 @@ import Link from "next/link";
 import { AlertTriangle, CalendarClock, Check, Database, Glasses, Megaphone, Plus, ShoppingBag, Sparkles, UserRound, X } from "lucide-react";
 import { LoadingSpinner } from "@/components/LoadingSpinner";
 import { useToast } from "@/components/ToastProvider";
-import { PurchaseDenialCard } from "@/components/chat/PurchaseDenialCard";
 import type { CustomerHistory, FollowUpItem } from "@/lib/chat/types";
 
 const money = (value: number) => value.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
@@ -33,8 +32,6 @@ type Props = {
   canWrite: boolean;
   /** Muda quando um lembrete é criado fora do painel, para recarregar a lista. */
   refreshKey: number;
-  /** Pulso do chat: atualiza o aviso de compra não reconhecida. */
-  tick: number;
   onNewFollowUp: () => void;
   onChanged: () => void;
   onClose: () => void;
@@ -52,7 +49,7 @@ type Props = {
 export type CustomerPanelTab = "cliente" | "ia";
 
 /** Painel direito do /chat: lembretes de retorno e visão do cliente no ERP. */
-export function CustomerPanel({ conversationId, canWrite, refreshKey, tick, onNewFollowUp, onChanged, onClose, tab = "cliente", onTab, campaign, aiSlot, onOpenVmset }: Props) {
+export function CustomerPanel({ conversationId, canWrite, refreshKey, onNewFollowUp, onChanged, onClose, tab = "cliente", onTab, campaign, aiSlot, onOpenVmset }: Props) {
   const toast = useToast();
   const [history, setHistory] = useState<CustomerHistory | null>(null);
   const [historyError, setHistoryError] = useState(false);
@@ -134,7 +131,6 @@ export function CustomerPanel({ conversationId, canWrite, refreshKey, tick, onNe
         </div>
       ) : (
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <PurchaseDenialCard conversationId={conversationId} canWrite={canWrite} tick={tick} />
         {(campaign || onOpenVmset) && (
           <section className="space-y-2 border-b border-slate-200 px-4 py-3 dark:border-slate-800">
             {campaign && (

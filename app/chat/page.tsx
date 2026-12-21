@@ -847,7 +847,6 @@ function ChatWorkspace() {
             conversationId={open.id}
             canWrite={canWrite}
             refreshKey={followUpKey}
-            tick={tick}
             onNewFollowUp={() => setShowFollowUp(true)}
             onChanged={() => void loadList()}
             onClose={togglePanel}
