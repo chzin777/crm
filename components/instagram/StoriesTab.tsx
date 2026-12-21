@@ -6,7 +6,8 @@ import { api } from "@/components/brasil-points/shared";
 import { EmptyState } from "@/components/dashboard/DashboardKit";
 import { EntityDialog } from "@/components/EntityDialog";
 import { PostThumb } from "@/components/instagram/CommentsTab";
-import { InsightsNotice, Metric, metricRows } from "@/components/instagram/MediaKit";
+import { StoriesDashboard } from "@/components/instagram/Dashboards";
+import { Metric, metricRows } from "@/components/instagram/MediaKit";
 import { compact, dateTime, errorText, type StoryItem } from "@/components/instagram/types";
 import { LoadingSpinner } from "@/components/LoadingSpinner";
 
@@ -30,7 +31,7 @@ export function StoriesTab({ refreshKey }: { refreshKey: number }) {
         {error && data && <p role="alert" className="text-xs text-red-600 dark:text-red-400">{error}</p>}
         {!data ? (error ? <EmptyState icon={CircleDashed} title="Não foi possível carregar os stories" text={error} /> : <div className="py-16"><LoadingSpinner label="Carregando stories..." /></div>) : (
           <>
-            {!data.insights && <InsightsNotice />}
+            <StoriesDashboard refreshKey={refreshKey} insights={data.insights} />
             <Section title="No ar agora" items={live} empty="Nenhum story no ar." onOpen={setOpen} />
             {ended.length > 0 && <Section title="Encerrados" items={ended} empty="" onOpen={setOpen} />}
           </>

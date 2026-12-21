@@ -104,6 +104,8 @@ export type ContactProfile = {
   birthDate: string | null;
   city: string | null;
   cpf: string | null;
+  /** @ do Instagram, sem o @. */
+  instagram: string | null;
   avatarUrl: string | null;
   createdAt: string;
   origin: string;

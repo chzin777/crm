@@ -135,6 +135,8 @@ export async function GET(request: Request) {
     andConditions.push({
       OR: [
         { name: { contains: token, mode: "insensitive" } },
+        // "@maria.silva" acha o cliente pelo Instagram.
+        { instagram: { contains: token.replace(/^@/, "").toLowerCase() } },
         { phone: { contains: token, mode: "insensitive" } },
         { segment: { contains: token, mode: "insensitive" } },
       ],

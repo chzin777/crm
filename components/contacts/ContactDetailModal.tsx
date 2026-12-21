@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ArrowUpRight, Check, Lock, Paperclip } from "lucide-react";
+import { ArrowUpRight, AtSign, Check, ExternalLink, Lock, Paperclip } from "lucide-react";
 import { usePhoneDisplay } from "@/hooks/usePhoneDisplay";
 import { EntityDialog } from "@/components/EntityDialog";
 import { ContactPrescriptionsTab } from "@/components/ContactPrescriptionsTab";
@@ -63,7 +63,7 @@ export const formatBrazilianPhone = (value: string) => {
   return `(${digits.slice(0, 2)}) ${subscriber.slice(0, splitAt)}-${subscriber.slice(splitAt)}`;
 };
 
-export type ContactForm = { nome: string; telefone: string; email: string; dataNascimento: string; categoria: ContactCategory; segmento: string[]; cpf: string };
+export type ContactForm = { nome: string; telefone: string; email: string; dataNascimento: string; categoria: ContactCategory; segmento: string[]; cpf: string; instagram: string };
 
 /**
  * PATCH da ficha do contato (/contatos e /clientes-vip). CPF já usado em outro cadastro: a API devolve 409 e o
@@ -88,6 +88,7 @@ export const formFromContact = (contact: Contact): ContactForm => ({
   nome: contact.nome,
   telefone: contact.telefone,
   email: contact.email,
+  instagram: contact.instagram ? `@${contact.instagram}` : "",
   dataNascimento: toDateInput(contact.dataNascimento),
   categoria: contact.categoria,
   segmento: contact.segmento ? contact.segmento.split(",").map((s) => s.trim()).filter(Boolean) : [],
@@ -134,7 +135,7 @@ export function ContactEditTabs({
   const initialFormRef = useRef(form);
   const [saving, setSaving] = useState(false);
   const cpfError = cpfProblem(form.cpf);
-  const hasChanges = form.cpf !== initialFormRef.current.cpf || form.nome !== initialFormRef.current.nome || form.telefone !== initialFormRef.current.telefone || form.email !== initialFormRef.current.email || form.dataNascimento !== initialFormRef.current.dataNascimento || form.categoria !== initialFormRef.current.categoria || JSON.stringify(form.segmento) !== JSON.stringify(initialFormRef.current.segmento);
+  const hasChanges = form.cpf !== initialFormRef.current.cpf || form.nome !== initialFormRef.current.nome || form.telefone !== initialFormRef.current.telefone || form.email !== initialFormRef.current.email || form.instagram !== initialFormRef.current.instagram || form.dataNascimento !== initialFormRef.current.dataNascimento || form.categoria !== initialFormRef.current.categoria || JSON.stringify(form.segmento) !== JSON.stringify(initialFormRef.current.segmento);
   const [communications, setCommunications] = useState<{
     whatsapp: { id: string; campaignName: string | null; status: string; sentAt: string | null; deliveredAt: string | null; readAt: string | null; repliedAt: string | null; failedAt: string | null; failureReason: string | null; createdAt: string }[];
     inbound: { id: string; text: string; mediaType: string | null; receivedAt: string }[];
@@ -263,6 +264,15 @@ export function ContactEditTabs({
                 {cpfError && form.cpf !== initialFormRef.current.cpf && form.cpf.replace(/\D/g, "").length === 11 && <span className="block text-[11px] font-medium text-[#9a3d12] dark:text-[#F7915E]">{cpfError}</span>}
               </label>
             </div>
+            <label className={labelClass}>
+              <span className="inline-flex items-center gap-1.5"><AtSign className="h-3.5 w-3.5" aria-hidden />Instagram</span>
+              <span className="flex min-w-0 items-center gap-2">
+                <input type="text" value={form.instagram} onChange={(event) => { setForm({ ...form, instagram: event.target.value }); setFormError(""); }} placeholder="@usuario" autoComplete="off" autoCapitalize="none" spellCheck={false} maxLength={120} className={infoFieldClass} />
+                {form.instagram.trim() && form.instagram === initialFormRef.current.instagram && (
+                  <a href={`https://www.instagram.com/${encodeURIComponent(form.instagram.replace(/^@/, ""))}/`} target="_blank" rel="noreferrer" title="Abrir perfil no Instagram" aria-label="Abrir perfil no Instagram" className="grid h-10 w-10 shrink-0 cursor-pointer place-items-center rounded-lg border border-slate-200 text-slate-500 hover:border-[#002187] hover:text-[#002187] dark:border-slate-700 dark:text-slate-300 dark:hover:border-[#C4D600] dark:hover:text-[#C4D600]"><ExternalLink className="h-4 w-4" /></a>
+                )}
+              </span>
+            </label>
             <div className="grid gap-4 sm:grid-cols-2">
               <label className={labelClass}>
                 Gênero
@@ -538,7 +548,7 @@ export function ContactDetailModal({ contactId, initialTab = "dados", onClose, o
     // E-mail legado do ERP ("NAO@TEM") só é cobrado quando alguém mexe nele.
     if (email !== contact.email.trim() && !isValidEmail(email)) { setFormError("Informe um e-mail válido."); return false; }
     try {
-      const saved = await patchContact(contact.id, { nome, telefone, email, cpf: form.cpf, dataNascimento: fromDateInput(form.dataNascimento), categoria: form.categoria, segmento: form.segmento.join(", ") || contactCategoryNames[form.categoria] });
+      const saved = await patchContact(contact.id, { nome, telefone, email, cpf: form.cpf, dataNascimento: fromDateInput(form.dataNascimento), categoria: form.categoria, segmento: form.segmento.join(", ") || contactCategoryNames[form.categoria], instagram: form.instagram });
       setContact(saved);
       setFormError("");
       toast.success("Contato atualizado", `${saved.nome} foi salvo.`);

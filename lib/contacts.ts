@@ -9,6 +9,8 @@ export interface Contact {
   /** Número como está no bloqueio (para desbloquear). */
   telefoneBloqueado?: string | null;
   email: string;
+  /** @ do Instagram, sem o @. */
+  instagram?: string;
   dataNascimento: string;
   categoria: ContactCategory;
   segmento: string;

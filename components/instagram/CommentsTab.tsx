@@ -2,8 +2,10 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Check, CheckCircle2, CornerDownRight, ExternalLink, Eye, EyeOff, ImageIcon, Images, Loader2, MessageCircle, MessageSquareReply, RotateCcw, Search, Send, X } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { api } from "@/components/brasil-points/shared";
 import { EmptyState, Pagination } from "@/components/dashboard/DashboardKit";
+import { CommentsDashboard } from "@/components/instagram/Dashboards";
 import { LoadingSpinner } from "@/components/LoadingSpinner";
 import { useToast } from "@/components/ToastProvider";
 import { dateTime, errorText, REFRESH_MS, type Comment, type CommentFilter, type Post } from "@/components/instagram/types";
@@ -22,6 +24,7 @@ const avatarTone = (name: string) => AVATARS[[...name].reduce((sum, char) => sum
 /** Comentários dos posts: posts à esquerda, conversa do post escolhido à direita. */
 export function CommentsTab({ refreshKey, onChange }: { refreshKey: number; onChange: () => void }) {
   const [filter, setFilter] = useState<CommentFilter>("all");
+  const router = useRouter();
   const [postId, setPostId] = useState("");
   const [search, setSearch] = useState("");
   const [term, setTerm] = useState("");
@@ -97,6 +100,8 @@ export function CommentsTab({ refreshKey, onChange }: { refreshKey: number; onCh
           </div>
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto px-3 py-4 xl:px-6">
+          {/* Painel geral só sem post ou busca escolhidos: com filtro, a lista é o que importa. */}
+          {!postId && !term && <div className="mx-auto mb-6 w-full max-w-6xl"><CommentsDashboard refreshKey={refreshKey} onOpenPost={(id) => router.push(`/instagram?aba=posts&post=${id}`)} /></div>}
           <div className="mx-auto w-full max-w-3xl space-y-3">
             {!current ? (failed ? <EmptyState icon={MessageCircle} title="Não foi possível carregar" text="Tentando de novo em instantes." /> : <div className="py-16"><LoadingSpinner label="Carregando comentários..." /></div>)
               : current.items.length === 0 ? <EmptyState icon={filter === "pending" && !term ? CheckCircle2 : MessageCircle} title={term ? "Nada encontrado" : filter === "pending" ? "Tudo respondido" : "Nenhum comentário"} text={term ? "Tente outra palavra ou outro filtro." : filter === "pending" ? "Comentários novos aparecem aqui sozinhos." : "Nada para mostrar neste filtro."} />

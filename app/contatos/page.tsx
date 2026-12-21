@@ -110,7 +110,7 @@ export default function ContatosPage() {
   const [selectedContact, setSelectedContact] = useState<Contact | null>(null);
   const [isCreateOpen, setIsCreateOpen] = useState(false);
   const [formError, setFormError] = useState("");
-  const [form, setForm] = useState({ nome: "", telefone: "", email: "", dataNascimento: "", categoria: "lead" as ContactCategory, segmento: [] as string[], cpf: "" });
+  const [form, setForm] = useState({ nome: "", telefone: "", email: "", dataNascimento: "", categoria: "lead" as ContactCategory, segmento: [] as string[], cpf: "", instagram: "" });
   const [sortConfig, setSortConfig] = useState<{ field: string; order: "asc" | "desc" }>({ field: "ultimoContato", order: "desc" });
 
   const handleSort = useCallback((field: string) => {
@@ -258,7 +258,7 @@ export default function ContatosPage() {
     }
     setActiveFilter("Todos");
     setSearchTerm("");
-    setForm({ nome: "", telefone: "", email: "", dataNascimento: "", categoria: "lead", segmento: [], cpf: "" });
+    setForm({ nome: "", telefone: "", email: "", dataNascimento: "", categoria: "lead", segmento: [], cpf: "", instagram: "" });
     setFormError("");
     setIsCreateOpen(false);
   };
@@ -273,6 +273,7 @@ export default function ContatosPage() {
       categoria: contact.categoria,
       segmento: contact.segmento ? contact.segmento.split(",").map((s) => s.trim()).filter(Boolean) : [],
       cpf: contact.cpf ? maskCpf(contact.cpf) : "",
+      instagram: contact.instagram ? `@${contact.instagram}` : "",
     });
     setFormError("");
   };
@@ -300,6 +301,7 @@ export default function ContatosPage() {
         dataNascimento: fromDateInput(form.dataNascimento),
         categoria: form.categoria,
         segmento: form.segmento.join(", ") || contactCategoryNames[form.categoria],
+        instagram: form.instagram,
       });
       setContacts((current) => current.map((contact) => contact.id === savedContact.id ? savedContact : contact));
       setSelectedContact(savedContact);
@@ -336,7 +338,7 @@ export default function ContatosPage() {
                 <Cake className="h-4 w-4" />
                 Aniversariantes
               </Link>
-              <button type="button" onClick={() => { setForm({ nome: "", telefone: "", email: "", dataNascimento: "", categoria: "lead", segmento: [], cpf: "" }); setFormError(""); setIsCreateOpen(true); }} className={pagePrimaryButton}>
+              <button type="button" onClick={() => { setForm({ nome: "", telefone: "", email: "", dataNascimento: "", categoria: "lead", segmento: [], cpf: "", instagram: "" }); setFormError(""); setIsCreateOpen(true); }} className={pagePrimaryButton}>
                 <Plus className="h-4 w-4" />
                 Novo contato
               </button>

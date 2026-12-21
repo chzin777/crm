@@ -99,6 +99,10 @@ model Contact {
   /// Só dígitos do CPF (11, com zeros à esquerda) e do telefone: preenchidos pelo gatilho contact_digits (prisma/contact-search.sql), nunca pelo app.
   cpfDigits                 String?
   phoneDigits               String?
+  /// @ do Instagram (sem o @, minúsculo), digitado pela equipe ou vindo do direct vinculado.
+  instagram                 String?
+  /// Id da pessoa no Instagram (IGSID), gravado quando um direct é ligado a este cadastro.
+  instagramId               String?
   email                     String?
   birthDate                 String?
   gender                    String?
@@ -2011,6 +2015,9 @@ model InstagramComment {
   replyText        String?
   privateReplyText String?
   createdAt        DateTime
+  /// positivo, neutro ou negativo, pela IA; null = ainda não analisado.
+  sentiment        String?
+  sentimentAt      DateTime?
 
   @@index([handledAt, createdAt(sort: Desc)])
   @@index([createdAt(sort: Desc)])

@@ -6,7 +6,7 @@ const db = vi.hoisted(() => {
   chatMessage: { findUnique: vi.fn(), findFirst: vi.fn(), create: vi.fn(), update: vi.fn(), updateMany: vi.fn(), findMany: vi.fn() },
   chatConversation: { findFirst: vi.fn(), findUnique: vi.fn(), create: vi.fn(), update: vi.fn(), updateMany: vi.fn() },
   chatQueue: { findFirst: vi.fn(), findMany: vi.fn() }, chatSettings: { findUnique: vi.fn() },
-  contact: { upsert: vi.fn() }, instagramAccount: { findUnique: vi.fn(), updateMany: vi.fn() },
+  contact: { upsert: vi.fn(), findFirst: vi.fn(), findMany: vi.fn(), findUnique: vi.fn(), update: vi.fn() }, instagramAccount: { findUnique: vi.fn(), updateMany: vi.fn() },
   };
 });
 vi.mock("server-only", () => ({}));
@@ -36,6 +36,15 @@ describe("directs no atendimento", () => {
     await applyEvents([event]);
     expect(db.chatConversation.create.mock.calls[0][0].data).toMatchObject({ channel: "instagram", phone: "ig:123456789012345", openKey: "ig:123456789012345", status: "waiting", queueId: "fila", contactId: "c1" });
     expect(db.chatMessage.create.mock.calls[0][0].data).toMatchObject({ author: "customer", text: "oi", externalId: "m1" });
+  });
+
+  it("direct novo de quem já é cliente do CRM cai no cadastro dele", async () => {
+    db.chatSettings.findUnique.mockResolvedValue(null);
+    db.contact.findFirst.mockResolvedValue({ id: "cliente" });
+    await applyEvents([event]);
+    expect(db.contact.upsert).not.toHaveBeenCalled();
+    expect(db.contact.update).toHaveBeenCalledWith({ where: { id: "cliente" }, data: { instagramId: "123456789012345" } });
+    expect(db.chatConversation.create.mock.calls[0][0].data).toMatchObject({ channel: "instagram", contactId: "cliente" });
   });
 
   it("aviso repetido não grava de novo", async () => {

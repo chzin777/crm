@@ -4,6 +4,8 @@ import { prisma } from "@/lib/prisma";
 import { chatError, conversationNotFound, findScopedConversation, requireChatActor } from "@/lib/chat/access";
 import { addAudit } from "@/lib/chat/conversation";
 import { startOfBrazilDay } from "@/lib/chat/format";
+import { attachDirectsByHandle } from "@/lib/instagram/link";
+import { INSTAGRAM_HANDLE_ERROR, normalizeInstagramHandle } from "@/lib/instagram/handle";
 import { cpfProblem, displayBirthDate, normalizeBirthInput, onlyDigits } from "@/lib/contact-form";
 
 type Context = { params: Promise<{ id: string }> };
@@ -41,6 +43,7 @@ export async function GET(_request: Request, context: Context) {
         birthDate: true,
         city: true,
         cpf: true,
+        instagram: true,
         avatarUrl: true,
         createdAt: true,
         sourceKey: true,
@@ -85,6 +88,8 @@ const contactBody = z.object({
   email: z.string().trim().max(200, "E-mail muito longo.").default(""),
   birthDate: z.string().trim().max(80).default(""),
   city: z.string().trim().max(120, "Cidade com no máximo 120 letras.").default(""),
+  /** Ausente = não mexe no Instagram. */
+  instagram: z.string().trim().max(120).optional(),
   /** O operador já viu o aviso de CPF em outro cadastro e quer salvar mesmo assim. */
   confirmDuplicate: z.boolean().optional(),
 });
@@ -105,7 +110,7 @@ export async function PATCH(request: Request, context: Context) {
   const parsed = contactBody.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return chatError(parsed.error.issues[0]?.message ?? "Revise os dados do cliente.", 400);
   const values = parsed.data;
-  const before = await prisma.contact.findUnique({ where: { id: conversation.contactId }, select: { name: true, cpf: true, email: true, birthDate: true, city: true } });
+  const before = await prisma.contact.findUnique({ where: { id: conversation.contactId }, select: { name: true, cpf: true, email: true, birthDate: true, city: true, instagram: true } });
   if (!before) return conversationNotFound();
 
   const cpf = onlyDigits(values.cpf);
@@ -127,6 +132,10 @@ export async function PATCH(request: Request, context: Context) {
     }
   }
 
+  const instagram = values.instagram === undefined ? undefined : normalizeInstagramHandle(values.instagram);
+  if (instagram === null) return chatError(INSTAGRAM_HANDLE_ERROR, 400);
+  const instagramChanged = instagram !== undefined && instagram !== (before.instagram ?? "");
+
   if (cpfChanged && cpf && !values.confirmDuplicate) {
     const others = await prisma.contact.findMany({ where: { cpfDigits: cpf, id: { not: conversation.contactId } }, select: { name: true }, take: 3 });
     if (others.length) {
@@ -141,8 +150,10 @@ export async function PATCH(request: Request, context: Context) {
     email: emailChanged ? values.email || null : before.email,
     birthDate,
     city: values.city || null,
+    ...(instagramChanged ? { instagram: instagram || null } : {}),
   };
   await prisma.contact.update({ where: { id: conversation.contactId }, data: after });
+  if (instagramChanged && instagram) await attachDirectsByHandle(conversation.contactId, instagram);
   await addAudit({ userId: guard.actor.id, action: "contact.update", targetId: conversation.contactId, before, after });
   return NextResponse.json(after);
 }

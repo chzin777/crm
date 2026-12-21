@@ -7,6 +7,8 @@ import { forbidUnless } from "@/lib/api-auth";
 import { formatCpf } from "@/lib/contact-search";
 import { ownContactIds } from "@/lib/own-clients";
 import { cpfProblem, onlyDigits } from "@/lib/contact-form";
+import { attachDirectsByHandle } from "@/lib/instagram/link";
+import { INSTAGRAM_HANDLE_ERROR, normalizeInstagramHandle } from "@/lib/instagram/handle";
 
 const contactSchema = z.object({
   nome: z.string({ message: "Informe o nome." }).trim().min(1, "Informe o nome.").max(200, "Nome com no máximo 200 letras."),
@@ -20,6 +22,8 @@ const contactSchema = z.object({
   cpf: z.string().trim().max(20, "CPF deve ter 11 números.").optional(),
   /** O operador já viu o aviso de CPF em outro cadastro e quer salvar mesmo assim. */
   confirmDuplicate: z.boolean().optional(),
+  /** @ do Instagram; ausente = não mexe. */
+  instagram: z.string().trim().max(120).optional(),
 });
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -28,6 +32,7 @@ const CONTACT_SELECT = {
   name: true,
   phone: true,
   email: true,
+  instagram: true,
   birthDate: true,
   category: true,
   segment: true,
@@ -53,6 +58,7 @@ function toContact(contact: Prisma.ContactGetPayload<{ select: typeof CONTACT_SE
     nome: contact.name,
     telefone: contact.phone ?? "",
     email: contact.email ?? "",
+    instagram: contact.instagram ?? "",
     dataNascimento: contact.birthDate ?? "",
     categoria: contact.category,
     segmento: contact.segment ?? "",
@@ -98,7 +104,7 @@ export async function PATCH(request: Request, context: RouteContext<"/api/contac
 
   const { id } = await context.params;
   const values = parsed.data;
-  const before = await prisma.contact.findUnique({ where: { id }, select: { email: true, cpf: true } });
+  const before = await prisma.contact.findUnique({ where: { id }, select: { email: true, cpf: true, instagram: true } });
   if (!before) return Response.json({ error: "Contato não encontrado." }, { status: 404 });
   const emailChanged = values.email.toLowerCase() !== (before.email ?? "").trim().toLowerCase();
   if (emailChanged && values.email && !EMAIL.test(values.email)) return Response.json({ error: "E-mail inválido: confira o endereço (ex.: cliente@email.com)." }, { status: 400 });
@@ -115,6 +121,9 @@ export async function PATCH(request: Request, context: RouteContext<"/api/contac
       }
     }
   }
+  const instagram = values.instagram === undefined ? undefined : normalizeInstagramHandle(values.instagram);
+  if (instagram === null) return Response.json({ error: INSTAGRAM_HANDLE_ERROR }, { status: 400 });
+  const instagramChanged = instagram !== undefined && instagram !== (before.instagram ?? "");
   const contact = await prisma.contact.update({
     where: { id },
     data: {
@@ -125,9 +134,11 @@ export async function PATCH(request: Request, context: RouteContext<"/api/contac
       birthDate: values.dataNascimento || null,
       category: values.categoria,
       segment: values.segmento || null,
+      ...(instagramChanged ? { instagram: instagram || null } : {}),
     },
     select: CONTACT_SELECT,
   });
+  if (instagramChanged && instagram) await attachDirectsByHandle(id, instagram);
   await invalidateCache("dashboard", "audience:store:");
   return Response.json({ data: toContact(contact) });
 }

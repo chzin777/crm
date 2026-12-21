@@ -3,11 +3,11 @@
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Clapperboard, Eye, Heart, Images, Loader2, MapPin, MessageCircle } from "lucide-react";
+import { Clapperboard, Eye, Heart, Images, Loader2, MessageCircle } from "lucide-react";
 import { api, ghostButton } from "@/components/brasil-points/shared";
 import { EmptyState } from "@/components/dashboard/DashboardKit";
 import { PostThumb } from "@/components/instagram/CommentsTab";
-import { InsightsNotice, Metric, metricRows } from "@/components/instagram/MediaKit";
+import { PostsDashboard } from "@/components/instagram/Dashboards";
 import { PostDialog } from "@/components/instagram/PostDialog";
 import { compact, dateTime, errorText, type MediaItem, type Overview } from "@/components/instagram/types";
 import { LoadingSpinner } from "@/components/LoadingSpinner";
@@ -62,8 +62,8 @@ export function PostsTab({ postId, username, refreshKey, onChange }: { postId: s
       )}
       <div className="h-full overflow-y-auto px-3 py-4 xl:px-6">
         <div className="mx-auto w-full max-w-7xl space-y-4">
-          {overview && <OverviewPanel data={overview} />}
-          {library && !library.insights && <InsightsNotice />}
+          <PostsDashboard refreshKey={refreshKey} postHref={postPath} />
+          <h2 className="pt-2 text-[15px] font-semibold tracking-tight text-slate-900 dark:text-white">Todos os posts{overview?.posts ? <span className="ml-1.5 font-normal text-slate-500 dark:text-slate-400">({overview.posts.toLocaleString("pt-BR")})</span> : null}</h2>
           {!library ? (error ? <EmptyState icon={Images} title="Não foi possível carregar os posts" text={error} /> : <div className="py-16"><LoadingSpinner label="Carregando posts..." /></div>)
             : library.items.length === 0 ? <EmptyState icon={Images} title="Nenhum post" text="A conta ainda não publicou nada." />
             : (
@@ -75,42 +75,6 @@ export function PostsTab({ postId, username, refreshKey, onChange }: { postId: s
           {library?.next && <div className="flex justify-center"><button type="button" onClick={() => void loadMore()} disabled={loadingMore} className={ghostButton}>{loadingMore && <Loader2 className="h-4 w-4 animate-spin" />}Carregar posts mais antigos</button></div>}
         </div>
       </div>
-    </div>
-  );
-}
-
-function OverviewPanel({ data }: { data: Overview }) {
-  const totals = metricRows(data.totals);
-  return (
-    <section aria-label="Resumo da conta" className="space-y-3">
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
-        {data.followers !== null && <Metric label="Seguidores" value={data.followers} />}
-        {data.posts !== null && <Metric label="Posts publicados" value={data.posts} />}
-        {totals.map((row) => <Metric key={row.key} label={`${row.label} (${data.days} dias)`} value={row.value} />)}
-      </div>
-      {data.cities.length > 0 && (
-        <div className="grid gap-3 md:grid-cols-2">
-          <Regions title="Seguidores por estado" rows={data.states} />
-          <Regions title="Seguidores por cidade" rows={data.cities} />
-        </div>
-      )}
-    </section>
-  );
-}
-
-function Regions({ title, rows }: { title: string; rows: { name: string; value: number }[] }) {
-  const top = rows[0]?.value || 1;
-  return (
-    <div className="rounded-xl border border-slate-200/80 bg-white p-3 dark:border-slate-800 dark:bg-[#07194f]">
-      <h3 className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300"><MapPin className="h-3.5 w-3.5" />{title}</h3>
-      <ul className="space-y-1.5">
-        {rows.slice(0, 5).map((row) => (
-          <li key={row.name} className="text-xs">
-            <div className="flex justify-between gap-2"><span className="truncate text-slate-700 dark:text-slate-200">{row.name}</span><span className="font-semibold tabular-nums text-slate-900 dark:text-white">{compact(row.value)}</span></div>
-            <div className="mt-0.5 h-1.5 rounded-full bg-slate-100 dark:bg-white/10"><div className="h-full rounded-full bg-[#002187] dark:bg-[#C4D600]" style={{ width: `${Math.max(2, (row.value / top) * 100)}%` }} /></div>
-          </li>
-        ))}
-      </ul>
     </div>
   );
 }

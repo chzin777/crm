@@ -11,6 +11,7 @@ import { useToast } from "@/components/ToastProvider";
 import { CampaignBadge } from "@/components/chat/CampaignBadge";
 import { fieldClass } from "@/components/chat/MenuFormParts";
 import { ContactAvatar } from "@/components/chat/ContactAvatar";
+import { InstagramLinkCard } from "@/components/chat/InstagramLinkCard";
 import { clockTime, formatCpf, initials, waitingLabel } from "@/lib/chat/format";
 import { cpfProblem, displayBirthDate, maskCpf } from "@/lib/contact-form";
 import { usePhoneDisplay } from "@/hooks/usePhoneDisplay";
@@ -26,7 +27,7 @@ const CATEGORY_LABELS: Record<string, string> = { cliente: "Cliente", lead: "Lea
 const INPUT = "h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-sm text-slate-900 outline-none transition-colors focus:border-[#002187] disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-500 dark:border-slate-700 dark:bg-slate-800 dark:text-white dark:focus:border-[#C4D600] dark:disabled:bg-slate-900";
 
 type Tab = "cadastro" | "pontuacao" | "campos" | "historico" | "receituario" | "lentes" | "atendimento";
-type ContactForm = { name: string; cpf: string; email: string; birthDate: string; city: string };
+type ContactForm = { name: string; cpf: string; email: string; birthDate: string; city: string; instagram: string };
 
 const dateTime = (value: string | null) =>
   value ? new Date(value).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short", timeZone: "America/Sao_Paulo" }) : null;
@@ -38,6 +39,7 @@ const formOf = (profile: ContactProfile, fallbackName: string): ContactForm => (
   // O VMSet grava a data no formato longo do JavaScript (62 letras), que travava o salvamento: mostra dd/mm/aaaa.
   birthDate: displayBirthDate(profile.birthDate),
   city: profile.city ?? "",
+  instagram: profile.instagram ? `@${profile.instagram}` : "",
 });
 const sameForm = (a: ContactForm, b: ContactForm) => (Object.keys(a) as (keyof ContactForm)[]).every((key) => a[key].trim() === b[key].trim());
 
@@ -178,6 +180,8 @@ export function ContactDetailsDialog({ conversation, canWrite, onClose, onTagsCh
   const [form, setForm] = useState<ContactForm | null>(null);
   const [savedForm, setSavedForm] = useState<ContactForm | null>(null);
   const [saving, setSaving] = useState(false);
+  // Muda quando o direct é ligado a outro cadastro: a ficha recarrega com os dados do cliente.
+  const [reload, setReload] = useState(0);
   const photoInput = useRef<HTMLInputElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const { id, phone, tags } = conversation;
@@ -204,7 +208,7 @@ export function ContactDetailsDialog({ conversation, canWrite, onClose, onTagsCh
     };
     // A ficha é do contato da conversa aberta; o nome só serve de reserva enquanto carrega.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [id]);
+  }, [id, reload]);
 
   const uploadPhoto = async (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
@@ -250,7 +254,7 @@ export function ContactDetailsDialog({ conversation, canWrite, onClose, onTagsCh
     setSaving(true);
     const send = (body: Record<string, unknown>) => fetch(`/api/chat/conversations/${id}/contact`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).catch(() => null);
     let response = await send(form);
-    let data = (await response?.json().catch(() => null)) as { error?: string; code?: string; cpf?: string | null; birthDate?: string | null } | null;
+    let data = (await response?.json().catch(() => null)) as { error?: string; code?: string; cpf?: string | null; birthDate?: string | null; instagram?: string | null } | null;
     if (response?.status === 409 && data?.code === "cpf_duplicado") {
       if (!window.confirm(`${data.error ?? "Este CPF já está em outro cadastro."}\n\nSalvar mesmo assim?`)) { setSaving(false); return; }
       response = await send({ ...form, confirmDuplicate: true });
@@ -261,10 +265,12 @@ export function ContactDetailsDialog({ conversation, canWrite, onClose, onTagsCh
       toast.error(data?.error ?? "Não foi possível salvar os dados. Verifique a conexão e tente de novo.");
       return;
     }
-    const next = { ...form, cpf: data?.cpf ? formatCpf(data.cpf) : "", birthDate: displayBirthDate(data?.birthDate ?? form.birthDate) };
+    // Instagram ausente na resposta = não mudou; "" ou null = apagado.
+    const savedInstagram = data && "instagram" in data ? data.instagram ?? null : profile?.instagram ?? null;
+    const next = { ...form, cpf: data?.cpf ? formatCpf(data.cpf) : "", birthDate: displayBirthDate(data?.birthDate ?? form.birthDate), instagram: savedInstagram ? `@${savedInstagram}` : "" };
     setForm(next);
     setSavedForm(next);
-    setProfile((current) => (current ? { ...current, name: next.name, cpf: data?.cpf ?? null, email: next.email || null, birthDate: next.birthDate || null, city: next.city || null } : current));
+    setProfile((current) => (current ? { ...current, name: next.name, cpf: data?.cpf ?? null, email: next.email || null, birthDate: next.birthDate || null, city: next.city || null, instagram: savedInstagram } : current));
     toast.success("Dados do cliente salvos.");
     onSaved?.();
   };
@@ -347,9 +353,13 @@ export function ContactDetailsDialog({ conversation, canWrite, onClose, onTagsCh
                 <Field label="E-mail"><input value={form.email} onChange={(event) => setField("email", event.target.value)} disabled={!canWrite} type="email" placeholder="cliente@email.com" maxLength={200} className={INPUT} /></Field>
                 <Field label="Data de nascimento"><input value={form.birthDate} onChange={(event) => setField("birthDate", event.target.value)} disabled={!canWrite} placeholder="dd/mm/aaaa" inputMode="numeric" maxLength={32} className={INPUT} /></Field>
                 <Field label="Cidade"><input value={form.city} onChange={(event) => setField("city", event.target.value)} disabled={!canWrite} placeholder="Goiânia" maxLength={120} className={INPUT} /></Field>
+                <Field label="Instagram"><input value={form.instagram} onChange={(event) => setField("instagram", event.target.value)} disabled={!canWrite} placeholder="@usuario" autoComplete="off" autoCapitalize="none" spellCheck={false} maxLength={120} className={INPUT} /></Field>
               </form>
             ) : (
               <Empty text={failed ? "Não foi possível carregar o cadastro." : "Carregando..."} />
+            )}
+            {instagram && canWrite && profile?.origin === "Instagram" && (
+              <InstagramLinkCard conversationId={id} handle={conversation.handle ?? null} onLinked={() => { setReload((value) => value + 1); onSaved?.(); }} />
             )}
           </Section>
 
