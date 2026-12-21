@@ -20,12 +20,22 @@ import { applyNpsDispatchStatus } from "@/lib/nps-dispatch";
 import { applyBillingDispatchStatus } from "@/lib/billing/service";
 import { attachReferralFromMessage } from "@/lib/referrals/server";
 import { sendEcommerceIntegrationEvent } from "@/lib/ecommerce-integration";
+import { DENIAL_CPF_REPLY } from "@/lib/purchase-denial";
+import { trackPurchaseDenial } from "@/lib/purchase-denial-db";
 
 /** Descadastro/reativação de campanhas pedido pelo próprio cliente. */
 async function handleOptOutCommand(conversationId: string, phone: string, command: OptOutCommand, text: string) {
   const updated = await applyOptOutCommand(phone, command, `WhatsApp: "${text.trim().slice(0, 60)}"`);
   console.log(`[whatsapp/webhook] ${command === "opt_out" ? "opt-out" : "reativação"} de campanhas para ${phone} (${updated} cadastro(s))`);
   await sendAutomaticMessage({ id: conversationId, phone }, command === "opt_out" ? OPT_OUT_REPLY : OPT_IN_REPLY);
+  return true;
+}
+
+/** Cliente nega a compra da pesquisa (pausa) ou manda o CPF pedido (conferência no VMSet). true = já respondido. */
+async function handlePurchaseDenial(conversationId: string, text: string) {
+  const conversation = await prisma.chatConversation.findUnique({ where: { id: conversationId }, select: { id: true, contactId: true, phone: true, assigneeId: true } });
+  if (!conversation || (await trackPurchaseDenial(conversation, text)) !== "cpf" || conversation.assigneeId) return false;
+  await sendAutomaticMessage(conversation, DENIAL_CPF_REPLY);
   return true;
 }
 
@@ -307,6 +317,12 @@ export async function POST(request: Request) {
             if (command && msg.from) {
               const handled = await handleOptOutCommand(recorded.conversationId, msg.from, command, recorded.text)
                 .catch((failure) => { void reportError("whatsapp.opt-out", failure, { phone: msg.from }); return false; });
+              if (handled) { notifyChatChange(); continue; }
+            }
+            // Antes da IA: ela responde à negativa já com as pesquisas pausadas.
+            if (!recorded.autoReply && recorded.text) {
+              const handled = await handlePurchaseDenial(recorded.conversationId, recorded.text)
+                .catch((failure) => { void reportError("whatsapp.purchase-denial", failure, { conversationId: recorded.conversationId }); return false; });
               if (handled) { notifyChatChange(); continue; }
             }
             // Indicação Premiada: [REF:CÓDIGO] na mensagem vincula o lead ao cliente que indicou (selo no /chat).

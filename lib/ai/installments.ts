@@ -23,7 +23,7 @@ export const FINANCIAL_INVALID_CPF = "Esse CPF parece estar incompleto ou com al
 export const FINANCIAL_STILL_WAITING = "Já estou validando os detalhes das suas parcelas, só mais um instante que já te passo certinho 😊";
 export const FINANCIAL_UNAVAILABLE = "Não consegui acessar o sistema de crediário agora 😕 Vou te passar para um atendente conferir suas parcelas.";
 
-const plain = (text: string) => text.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
+export const plain = (text: string) => text.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 
 /** Pergunta sobre prestações, parcelas, carnê ou crediário (texto ou transcrição de áudio). */
 const QUESTION = /\b(parcela|parcelas|prestac(ao|oes)|carne|carnes|crediario|boleto do carne|quanto (eu )?(devo|falta)|quantas (parcelas|prestacoes) (falta|faltam)|falta(m)? (pagar|quantas)|minha divida|meu debito|saldo devedor|segunda via do carne)\b/;

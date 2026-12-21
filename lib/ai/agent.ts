@@ -85,6 +85,8 @@ import { assembleSystemPrompt, carriesProductExtras, greetingName, customerMessa
 import type { ChatConversation } from "@/generated/prisma/client";
 import { reportError } from "@/lib/monitoring/error-reporter";
 import { campaignAiReplyEnabled } from "@/lib/chat/campaign-origin";
+import { DENIAL_REPLY } from "@/lib/purchase-denial";
+import { claimDenialReply } from "@/lib/purchase-denial-db";
 
 /**
  * A IA vinha atendendo, mas deixou de poder (horário, configuração, crédito): a conversa volta para a fila humana
@@ -1381,6 +1383,12 @@ async function respond(conversationId: string, messageId: string) {
   const pending = await prisma.chatMessage.findMany({ where: { conversationId, author: "customer", OR: [{ authorName: null }, { authorName: { not: NOISE_AUTHOR } }], ...(pendingSince ? { createdAt: { gt: pendingSince } } : {}) }, orderBy: { createdAt: "asc" }, select: { id: true, text: true, attachment: true, metaMedia: true, createdAt: true } });
   if (!pending.length) return;
   consumedUntil.set(conversationId, pending[pending.length - 1].createdAt);
+  // Recebeu a pesquisa pós-compra e diz que não comprou: desculpas + CPF e equipe, sem o aviso genérico de transferência.
+  if (isWindowOpen(conversation.lastInboundAt) && await claimDenialReply(conversation.phone, pending.map((item) => item.text ?? "").join("\n"))) {
+    await sendAiReply(conversation, DENIAL_REPLY, null, latest.externalId);
+    if (!queued) await handoff(conversation, settings, "Cliente recebeu a pesquisa pós-compra e diz que não comprou. Conferir o cadastro e o telefone.", "Atendimento Geral", false);
+    return;
+  }
   // Na espera assistida, o limite de respostas conta só as respostas depois do transbordo.
   const stageStart = queued && since && (!sessionStart || since > sessionStart) ? since : sessionStart;
   const inStage = stageStart ? { createdAt: { gt: stageStart } } : {};
