@@ -125,6 +125,17 @@ export async function register() {
     }, 60_000).unref();
   }
 
+  // Instagram: consulta de reserva a cada 5 min (aviso perdido, app fora do ar). Gravação idempotente entre as cores.
+  let instagramSyncing = false;
+  setInterval(() => {
+    if (instagramSyncing || closing) return;
+    instagramSyncing = true;
+    void import("@/lib/instagram/server")
+      .then(({ syncInstagram }) => syncInstagram())
+      .catch((error) => console.error("[process] consulta do Instagram:", error))
+      .finally(() => { instagramSyncing = false; });
+  }, INSTAGRAM_SYNC_MS).unref();
+
   // Presença: a cada 20 s, Online sem interação além do limite de /configuracoes vira Offline (não depende do navegador
   // aberto). Atualização condicional no banco: rodar nas duas cores do blue/green ao mesmo tempo é inofensivo.
   let sweeping = false;
@@ -146,6 +157,9 @@ const EMAIL_QUEUE_MS = 60_000;
 
 /** Intervalo da sincronização da inteligência comercial com o VMSet. */
 const INTEL_SYNC_MS = 10 * 60_000;
+
+/** Intervalo da consulta de reserva do Instagram. */
+const INSTAGRAM_SYNC_MS = 5 * 60_000;
 
 /** Intervalo da varredura de inatividade dos operadores. */
 const PRESENCE_SWEEP_MS = 20_000;

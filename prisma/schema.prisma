@@ -1926,3 +1926,77 @@ model AuditLog {
   @@index([createdAt(sort: Desc)])
   @@index([userId, createdAt(sort: Desc)])
 }
+
+/// Conta do Instagram conectada em /instagram (linha única "main"). Tabelas aditivas em prisma/instagram.sql.
+model InstagramAccount {
+  id              String    @id
+  igUserId        String
+  pageId          String
+  username        String    @default("")
+  pictureUrl      String?
+  /// Token da página cifrado (AES-256-GCM); nunca sai do servidor.
+  tokenEnc        String
+  connectedByName String    @default("")
+  connectedAt     DateTime  @default(now())
+  lastWebhookAt   DateTime?
+  lastSyncAt      DateTime?
+  lastError       String?
+}
+
+/// Conversa de direct; o id é o IGSID da pessoa.
+model InstagramThread {
+  id            String             @id
+  username      String             @default("")
+  name          String             @default("")
+  pictureUrl    String?
+  profileAt     DateTime?
+  preview       String             @default("")
+  unread        Int                @default(0)
+  lastMessageAt DateTime
+  lastInboundAt DateTime?
+  messages      InstagramMessage[]
+
+  @@index([lastMessageAt(sort: Desc)])
+}
+
+model InstagramMessage {
+  id          String          @id
+  threadId    String
+  thread      InstagramThread @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  inbound     Boolean
+  text        String          @default("")
+  attachments Json?
+  deleted     Boolean         @default(false)
+  sentByName  String?
+  createdAt   DateTime
+
+  @@index([threadId, createdAt(sort: Desc)])
+}
+
+model InstagramMedia {
+  id        String    @id
+  caption   String    @default("")
+  permalink String?
+  imageUrl  String?
+  createdAt DateTime?
+}
+
+/// Comentário de cliente em post (os da própria conta só marcam o comentário como respondido).
+model InstagramComment {
+  id               String    @id
+  mediaId          String
+  parentId         String?
+  fromId           String?
+  username         String    @default("")
+  text             String    @default("")
+  hidden           Boolean   @default(false)
+  handledAt        DateTime?
+  handledByName    String?
+  replyText        String?
+  privateReplyText String?
+  createdAt        DateTime
+
+  @@index([handledAt, createdAt(sort: Desc)])
+  @@index([createdAt(sort: Desc)])
+  @@index([parentId])
+}

@@ -15,6 +15,7 @@ const IGNORED = [
   /^\/api\/me\/presence/, /^\/api\/me\/novidades/, /^\/api\/users\/presence\//, /^\/api\/chat\/typing/, /^\/api\/chat\/conversations\/[^/]+\/read$/,
   /^\/api\/contacts\/search/, /^\/api\/vmset\/quick-query/, /^\/api\/segments\/audience/, /^\/api\/ai\/check/, /^\/api\/ai\/playground/,
   /^\/api\/ai\/knowledge\/search/, /\/preview$/, /^\/api\/db\/refresh-materialized-view/, /^\/api\/financeiro\/clientes$/, /^\/api\/financeiro\/regua\/pipeline$/, /^\/api\/metas\/comemoracoes$/, /^\/api\/chat\/clock/, /^\/api\/auth\//, /^\/api\/audit-logs/,
+  /^\/api\/instagram\/threads\/[^/]+\/read$/,
 ];
 
 export const isAuditedRequest = (method: string, path: string) =>
@@ -22,7 +23,7 @@ export const isAuditedRequest = (method: string, path: string) =>
 
 const AREAS: [RegExp, string][] = [
   [/^\/api\/automations/, "Automações"], [/^\/api\/chat\/queues/, "Filas"], [/^\/api\/chat\/quick-replies/, "Respostas rápidas"],
-  [/^\/api\/chat\/settings|^\/api\/chat\/menu/, "Configurações do atendimento"], [/^\/api\/chat/, "Atendimento"], [/^\/api\/whatsapp/, "WhatsApp"],
+  [/^\/api\/chat\/settings|^\/api\/chat\/menu/, "Configurações do atendimento"], [/^\/api\/chat/, "Atendimento"], [/^\/api\/whatsapp/, "WhatsApp"], [/^\/api\/instagram/, "Instagram"],
   [/^\/api\/email-marketing|^\/api\/email/, "E-mail marketing"], [/^\/api\/campaigns/, "Campanhas"], [/^\/api\/segments/, "Segmentos"],
   [/^\/api\/contacts/, "Contatos"], [/^\/api\/pipeline|^\/api\/crm/, "Pipeline"], [/^\/api\/users/, "Usuários"], [/^\/api\/roles/, "Permissões"],
   [/^\/api\/stores/, "Lojas"], [/^\/api\/metas/, "Metas"], [/^\/api\/vendas/, "Vendas"], [/^\/api\/financeiro/, "Financeiro"],
@@ -153,6 +154,11 @@ const ACTIONS: [string, RegExp, string][] = [
   ["PUT", /^\/api\/financeiro\/regua\/pipeline$/, "Alterou etapas da régua de cobrança"],
   ["PUT", /^\/api\/financeiro\/regua$/, "Alterou a régua de cobrança"],
   ["DELETE", /^\/api\/financeiro\/regua$/, "Excluiu etapa da régua de cobrança"],
+  ["POST", /^\/api\/instagram$/, "Conectou a conta do Instagram"],
+  ["DELETE", /^\/api\/instagram$/, "Desconectou a conta do Instagram"],
+  ["POST", /^\/api\/instagram\/sync$/, "Atualizou o Instagram"],
+  ["POST", /^\/api\/instagram\/threads\/[^/]+$/, "Respondeu direct do Instagram"],
+  ["POST", /^\/api\/instagram\/comments\/[^/]+$/, "Tratou comentário do Instagram"],
   ["PUT", /^\/api\/indicacoes\/campaigns\/[^/]+$/, "Editou campanha de indicação"],
   ["DELETE", /^\/api\/indicacoes\/campaigns\/[^/]+$/, "Excluiu campanha de indicação"],
   ["POST", /^\/api\/indicacoes\/campaigns$/, "Criou campanha de indicação"],

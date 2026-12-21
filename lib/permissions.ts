@@ -30,6 +30,7 @@ export const MODULES = [
   { key: "logs", label: "Logs do sistema", href: "/logs", group: "Gestão" },
   { key: "financeiro", label: "Financeiro (cobrança)", href: "/financeiro", group: "Financeiro" },
   { key: "chat", label: "Atendimento", href: "/chat", group: "Vendas" },
+  { key: "instagram", label: "Instagram", href: "/instagram", group: "Vendas" },
   { key: "filas", label: "Filas de Atendimento", href: "/filas", group: "Vendas" },
   { key: "respostas", label: "Respostas Rápidas", href: "/respostas-rapidas", group: "Vendas" },
   { key: "metricas", label: "Métricas de Atendimento", href: "/metricas-atendimento", group: "Vendas" },
@@ -170,6 +171,8 @@ const DEFAULTS: Partial<Record<PermissionKey, (raw: Raw) => boolean>> = {
   // Integração VM7 da loja online: quem já cuidava dos pedidos da loja.
   "loja.integracao": (raw) => on(raw, "loja.pedidos"),
   "loja.integracaoEnviar": (raw) => on(raw, "loja.pedidos"),
+  // Instagram: responde em público pela marca; começa só com a supervisão do atendimento e o marketing.
+  instagram: (raw) => on(raw, "chat.viewAll", "campanhas"),
   // Número completo do cliente: desligado para atendentes; supervisão (ver todas as conversas) segue vendo.
   "contatos.verTelefone": (raw) => on(raw, "chat.viewAll"),
 };
