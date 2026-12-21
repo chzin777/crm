@@ -6,6 +6,7 @@ import { ArrowLeft, ArrowRightLeft, Award, Ban, Bell, Bot, BellOff, CalendarCloc
 import { LoadingSpinner } from "@/components/LoadingSpinner";
 import { useToast } from "@/components/ToastProvider";
 
+import { ContactAvatar } from "@/components/chat/ContactAvatar";
 import { ContactDetailsDialog } from "@/components/chat/ContactDetailsDialog";
 import { CustomerPanel, type CustomerPanelTab } from "@/components/chat/CustomerPanel";
 import { VmsetCopilotPanel } from "@/components/chat/VmsetCopilotPanel";
@@ -730,7 +731,7 @@ function Workspace({ channel }: { channel: WorkspaceChannel }) {
                 </button>
                 <div className="relative shrink-0">
                   <div className="flex h-10 w-10 items-center justify-center rounded-full bg-[#051647] text-sm font-bold text-white dark:bg-[#C4D600] dark:text-[#051647]">
-                    {initials(open.name)}
+                    <ContactAvatar url={open.avatarUrl}>{initials(open.name)}</ContactAvatar>
                   </div>
                   {open.windowOpen && !open.closedAt && (
                     <span title="Janela de 24h aberta" className="absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full bg-[#C4D600] ring-2 ring-white dark:ring-[#07194f]" />

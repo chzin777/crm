@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { instagramAvatarUrl, isInstagramAddress } from "@/lib/chat/phone";
 import { prisma } from "@/lib/prisma";
 import { requireChatActor, scopeWhere } from "@/lib/chat/access";
 import { readMenuState } from "@/lib/chat/menu";
@@ -39,7 +40,7 @@ export async function GET(_request: Request, context: Context) {
       position,
       conversationId: row.id,
       name: row.contact.name,
-      avatarUrl: row.contact.avatarUrl,
+      avatarUrl: row.contact.avatarUrl ?? (isInstagramAddress(row.phone) ? instagramAvatarUrl(row.phone) : null),
       phone: row.phone,
       waitingSince: since.toISOString(),
       positionSince,

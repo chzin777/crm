@@ -125,7 +125,8 @@ function PostButton({ active, onClick, title, subtitle, pending, thumb }: { acti
 
 const actionButton = "inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold text-slate-600 transition-colors hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-50 dark:text-slate-300 dark:hover:bg-white/10";
 
-export function CommentCard({ comment, showPost, onPost, onChanged }: { comment: Comment; showPost: boolean; onPost: () => void; onChanged: () => Promise<void> }) {
+/** flat: sem moldura, para a coluna de comentários do post aberto. */
+export function CommentCard({ comment, showPost, flat = false, onPost, onChanged }: { comment: Comment; showPost: boolean; flat?: boolean; onPost: () => void; onChanged: () => Promise<void> }) {
   const toast = useToast();
   const [mode, setMode] = useState<"reply" | "direct" | null>(null);
   const [text, setText] = useState("");
@@ -155,7 +156,7 @@ export function CommentCard({ comment, showPost, onPost, onChanged }: { comment:
   const canSend = Boolean(mode && text.trim() && !tooLong && !running);
 
   return (
-    <article className={`rounded-2xl border bg-white p-4 shadow-xs dark:bg-[#07194f] ${pending ? "border-[#C4D600]" : "border-slate-200/80 dark:border-slate-800"}`}>
+    <article className={flat ? "py-3" : `rounded-2xl border bg-white p-4 shadow-xs dark:bg-[#07194f] ${pending ? "border-[#C4D600]" : "border-slate-200/80 dark:border-slate-800"}`}>
       <div className="flex gap-3">
         <span aria-hidden className={`grid h-10 w-10 shrink-0 place-items-center rounded-full text-sm font-bold ${avatarTone(comment.username)}`}>{initials(comment.username || "IG")}</span>
         <div className="min-w-0 flex-1">
@@ -164,6 +165,7 @@ export function CommentCard({ comment, showPost, onPost, onChanged }: { comment:
               ? <a href={`https://www.instagram.com/${encodeURIComponent(comment.username)}/`} target="_blank" rel="noreferrer" title="Abrir perfil no Instagram" className="min-w-0 cursor-pointer truncate text-sm font-semibold text-slate-900 hover:underline dark:text-white">{name}</a>
               : <span className="text-sm font-semibold text-slate-900 dark:text-white">{name}</span>}
             <time dateTime={comment.createdAt} title={dateTime(comment.createdAt)} className="text-xs text-slate-500 dark:text-slate-400">{relativeTime(comment.createdAt)}</time>
+            {flat && pending && <span className="rounded-md bg-[#C4D600] px-1.5 py-0.5 text-[11px] font-semibold text-[#051647]">Pendente</span>}
             {comment.hidden && <span className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-1.5 py-0.5 text-[11px] font-semibold text-slate-600 dark:bg-white/10 dark:text-slate-300"><EyeOff className="h-3 w-3" />Oculto</span>}
           </div>
           {comment.parentId && <p className="mt-1 flex min-w-0 items-center gap-1 text-xs text-slate-500 dark:text-slate-400"><CornerDownRight className="h-3.5 w-3.5 shrink-0" /><span className="truncate">{comment.parent ? `Em resposta a @${comment.parent.username}: ${comment.parent.text}` : "Em resposta a outro comentário"}</span></p>}

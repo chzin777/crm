@@ -64,3 +64,6 @@ export function getBrazilianPhoneVariants(phone: string): string[] {
 
 /** A outra forma do mesmo celular brasileiro (com ou sem o 9), ou null quando não existe. */
 export const alternateBrazilianPhone = (phone: string) => getBrazilianPhoneVariants(phone)[1] ?? null;
+
+/** Foto de perfil de quem mandou direct (rota que busca o endereço atual na Meta). */
+export const instagramAvatarUrl = (address: string) => `/api/instagram/avatar/${address.slice(INSTAGRAM_PREFIX.length)}`;

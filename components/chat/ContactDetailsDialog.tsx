@@ -10,6 +10,7 @@ import { ContactOpportunityCard } from "@/components/chat/ContactOpportunityCard
 import { useToast } from "@/components/ToastProvider";
 import { CampaignBadge } from "@/components/chat/CampaignBadge";
 import { fieldClass } from "@/components/chat/MenuFormParts";
+import { ContactAvatar } from "@/components/chat/ContactAvatar";
 import { clockTime, formatCpf, initials, waitingLabel } from "@/lib/chat/format";
 import { cpfProblem, displayBirthDate, maskCpf } from "@/lib/contact-form";
 import { usePhoneDisplay } from "@/hooks/usePhoneDisplay";
@@ -293,7 +294,7 @@ export function ContactDetailsDialog({ conversation, canWrite, onClose, onTagsCh
           // eslint-disable-next-line @next/next/no-img-element
           <img src={profile.avatarUrl} alt={`Foto de ${displayName}`} className="h-11 w-11 rounded-full object-cover" />
         ) : (
-          <div className="flex h-11 w-11 items-center justify-center rounded-full bg-[#051647] text-sm font-bold text-white dark:bg-[#C4D600] dark:text-[#051647]">{initials(displayName)}</div>
+          <div className="flex h-11 w-11 items-center justify-center rounded-full bg-[#051647] text-sm font-bold text-white dark:bg-[#C4D600] dark:text-[#051647]"><ContactAvatar url={conversation.avatarUrl}>{initials(displayName)}</ContactAvatar></div>
         )}
         {canWrite && (
           <>

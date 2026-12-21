@@ -13,7 +13,7 @@ import { signMediaLink } from "@/lib/instagram/media-link";
 import { downloadPublicMedia } from "@/lib/meta-whatsapp";
 import { deleteFile, ensureBucket, uploadFile } from "@/lib/minio";
 import {
-  attachmentLabel, byteLength, DIRECT_MAX_BYTES, parseConversation, parseInsights, parseMediaComments, parseRegions, PRIVATE_REPLY_MS,
+  attachmentLabel, byteLength, DIRECT_MAX_BYTES, parseConversation, parseInsights, parseMediaComments, parseRegions, playableVideoUrl, PRIVATE_REPLY_MS,
   type InstagramCommentEvent, type InstagramEvent, type InstagramMessageEvent, type RawComment, type RawConversation, type RawInsight,
 } from "@/lib/instagram/payload";
 
@@ -356,6 +356,22 @@ async function refreshProfile(personId: string, token: string) {
   if (provisional && name && name !== row.contact.name) await prisma.contact.update({ where: { id: row.contact.id }, data: { name } });
 }
 
+const PICTURE_TTL_MS = 6 * 60 * 60 * 1000;
+const PICTURE_CACHE_MAX = 2000;
+const pictures = new Map<string, { url: string | null; until: number }>();
+
+/** Endereço atual da foto de perfil; null = sem foto ou a Meta não liberou (nova tentativa em 10 min). */
+export async function profilePicture(personId: string) {
+  const cached = pictures.get(personId);
+  if (cached && Date.now() < cached.until) return cached.url;
+  const url = await requireAccount()
+    .then(({ token }) => graph<{ profile_pic?: string }>(`${personId}?fields=profile_pic`, token))
+    .then((profile) => (profile.profile_pic?.startsWith("https://") ? profile.profile_pic : null), () => null);
+  if (pictures.size >= PICTURE_CACHE_MAX) pictures.clear();
+  pictures.set(personId, { url, until: Date.now() + (url ? PICTURE_TTL_MS : 10 * 60 * 1000) });
+  return url;
+}
+
 /** Grava os eventos do webhook. Repetir o mesmo evento não duplica nada (a Meta reenvia em caso de erro). */
 export async function applyEvents(events: InstagramEvent[]) {
   for (const event of events) {
@@ -493,7 +509,7 @@ export async function openPost(id: string) {
   const [ready, moreComments] = await Promise.all([insightsReady(account, token), loadComments()]);
   const [current] = ready ? await withInsights([row], token, 60_000) : [row];
   const files = media.children?.data?.length ? media.children.data : [media];
-  return { ...mediaView(current), insightsReady: ready, moreComments, files: files.map((file) => ({ id: file.id, video: file.media_type === "VIDEO", url: file.media_url ?? null, poster: file.thumbnail_url ?? null })) };
+  return { ...mediaView(current), insightsReady: ready, moreComments, files: files.map((file) => ({ id: file.id, video: file.media_type === "VIDEO", url: file.media_type === "VIDEO" ? playableVideoUrl(file.media_url) : file.media_url ?? null, poster: file.thumbnail_url ?? null })) };
 }
 
 /** Stories no ar: guarda cada um com os números, porque a Meta para de informar quando ele sai do ar. */
@@ -502,7 +518,7 @@ async function loadStories(account: Account, token: string) {
   const ready = await insightsReady(account, token);
   const rows = await Promise.all(data.map((media) => saveMedia(media, true)));
   if (ready) await withInsights(rows, token, 10 * 60 * 1000);
-  return { ready, files: new Map(data.map((media) => [media.id, media.media_url ?? null])) };
+  return { ready, files: new Map(data.map((media) => [media.id, media.media_type === "VIDEO" ? playableVideoUrl(media.media_url) : media.media_url ?? null])) };
 }
 
 export async function listStories() {

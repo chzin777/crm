@@ -93,7 +93,7 @@ function InstagramWorkspace() {
       <div className="min-h-0 flex-1">
         {tab === "directs" && <ChatWorkspace channel="instagram" />}
         {tab === "comentarios" && <CommentsTab refreshKey={refreshKey} onChange={refresh} />}
-        {tab === "posts" && <PostsTab postId={postId && /^\d+$/.test(postId) ? postId : null} refreshKey={refreshKey} onChange={refresh} />}
+        {tab === "posts" && <PostsTab postId={postId && /^\d+$/.test(postId) ? postId : null} username={status?.account?.username ?? ""} refreshKey={refreshKey} onChange={refresh} />}
         {tab === "stories" && <StoriesTab refreshKey={refreshKey} />}
       </div>
     </div>

@@ -94,6 +94,17 @@ export function parseInsights(rows: RawInsight[] | undefined): Record<string, nu
   }));
 }
 
+/**
+ * Vídeo no endereço que o navegador consegue abrir. O endereço da Meta (instagram.*.fbcdn.net) redireciona os navegadores
+ * para video.xx.fbcdn.net com uma resposta marcada "só para o mesmo site", que eles bloqueiam; o caminho e a assinatura são os mesmos.
+ */
+export function playableVideoUrl(address: string | null | undefined): string | null {
+  if (!address || !URL.canParse(address)) return null;
+  const url = new URL(address);
+  if (url.hostname.endsWith(".fbcdn.net")) url.hostname = "video.xx.fbcdn.net";
+  return url.href;
+}
+
 export type RegionCount = { name: string; value: number };
 /** Seguidores por cidade ("Goiânia, Goiás") e somados por estado, do maior para o menor. */
 export function parseRegions(rows: RawInsight[] | undefined): { cities: RegionCount[]; states: RegionCount[] } {

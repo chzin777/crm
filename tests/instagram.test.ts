@@ -1,6 +1,6 @@
 import { createHmac } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { byteLength, eventDate, parseConversation, parseInsights, parseMediaComments, parseRegions, parseWebhook } from "@/lib/instagram/payload";
+import { byteLength, eventDate, parseConversation, parseInsights, parseMediaComments, parseRegions, parseWebhook, playableVideoUrl } from "@/lib/instagram/payload";
 import { resolveAccess } from "@/lib/permissions";
 
 const db = vi.hoisted(() => ({
@@ -109,6 +109,11 @@ describe("números da Meta", () => {
   it("lê as métricas e não transforma ausência em zero", () => {
     expect(parseInsights([{ name: "views", values: [{ value: 120 }] }, { name: "reach", total_value: { value: 80 } }, { name: "saved" }])).toEqual({ views: 120, reach: 80 });
     expect(parseInsights(undefined)).toEqual({});
+  });
+  it("vídeo sai no endereço que o navegador abre, com a mesma assinatura", () => {
+    expect(playableVideoUrl("https://instagram.fgyn22-1.fna.fbcdn.net/o1/v/a.mp4?oh=x%3D%3D&oe=1")).toBe("https://video.xx.fbcdn.net/o1/v/a.mp4?oh=x%3D%3D&oe=1");
+    expect(playableVideoUrl("https://scontent.cdninstagram.com/a.mp4")).toBe("https://scontent.cdninstagram.com/a.mp4");
+    expect(playableVideoUrl(null)).toBeNull();
   });
   it("soma os seguidores das cidades por estado", () => {
     const row = (name: string, value: number) => ({ dimension_values: [name], value });

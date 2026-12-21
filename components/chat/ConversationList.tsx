@@ -1,5 +1,6 @@
 "use client";
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { ContactAvatar } from "@/components/chat/ContactAvatar";
 import { prefetchMessages } from "@/lib/chat/message-cache";
 import { AlertCircle, Archive, CalendarClock, Check, CheckCheck, ChevronDown, Clock, Crown, Hourglass, Loader2, MapPin, Megaphone, MessageSquare, Mic, RotateCw, Search, SearchX, ShieldCheck, ShoppingBag, SlidersHorizontal, Smile, Store, Trash2, X } from "lucide-react";
 import { FloatingMenu } from "@/components/chat/FloatingMenu";
@@ -511,7 +512,7 @@ export function ConversationList({ items, counts, tab, onTab, search, onSearch, 
                   {selected && <span aria-hidden className="absolute inset-y-2 left-0 w-1 rounded-full bg-[#07163B] dark:bg-[#C4D600]" />}
                   <div className="relative shrink-0">
                     <div className={`flex h-9 w-9 items-center justify-center rounded-full bg-gradient-to-br text-xs font-bold 2xl:h-10 2xl:w-10 ${avatarTone(item.contactId || item.id)} ${closed && !selected ? "opacity-60 saturate-50" : ""}`}>
-                      {initials(name)}
+                      <ContactAvatar url={item.avatarUrl}>{initials(name)}</ContactAvatar>
                     </div>
                     {item.windowOpen && !item.closedAt && (
                       <span title="Janela de 24h aberta" className="absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full bg-[#C4D600] ring-2 ring-white dark:ring-[#07194f]" />

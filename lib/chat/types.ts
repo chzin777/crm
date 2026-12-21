@@ -56,6 +56,8 @@ export type ConversationItem = {
   channel?: "whatsapp" | "instagram";
   /** @usuário do Instagram (sem o @); só em directs. */
   handle?: string | null;
+  /** Foto do perfil; só em directs. */
+  avatarUrl?: string | null;
   /** CPF mascarado (***.456.789-**) do cadastro, para diferenciar homônimos. */
   cpfMasked?: string | null;
   /** Nível do cliente (/clientes-vip); null = ainda sem nível. */
