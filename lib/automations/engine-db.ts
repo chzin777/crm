@@ -28,6 +28,8 @@ import { trackLinksInText } from "@/lib/tracked-links";
 import { resolveChatCapabilities } from "@/lib/permissions";
 import { chooseSeller, loadSellers } from "@/lib/automations/roulette-db";
 import { notifyChatChange } from "@/lib/chat/events";
+import { isZeissStore, zeissTemplate } from "@/lib/nps-zeiss";
+import { ZEISS_LIST_BODY, type ZeissSurveyType } from "@/lib/nps-zeiss-text";
 import type { StageId } from "@/lib/pipeline-stages";
 
 /** Motor das automações no banco: gatilhos, execução com trava entre containers (Blue/Green) e retomada do delay. */
@@ -190,9 +192,16 @@ export function databasePorts(flowId: string): EnginePorts {
       return `${done.join(" + ").replace(/^./, (char) => char.toUpperCase())} enviada no WhatsApp`;
     },
     sendNps: async (state, input) => {
-      const contact = await prisma.contact.findUnique({ where: { id: state.contactId }, select: { phone: true } });
+      const contact = await prisma.contact.findUnique({ where: { id: state.contactId }, select: { phone: true, name: true } });
       const phone = chatPhone(contact?.phone ?? "");
       if (phone.length < 12) throw new Error("Contato sem WhatsApp válido.");
+      // Compra na ZEISS Vision Center: a pesquisa sai com o nome da loja onde o cliente comprou.
+      const zeiss = await isZeissStore(input.store);
+      const template = zeiss ? await zeissTemplate(input.surveyType, contact?.name ?? null) : input.template;
+      if (!template) {
+        const open = await conversationOf(state);
+        if (!open || !isWindowOpen(open.lastInboundAt)) return "Loja ZEISS Vision Center: modelo da pesquisa ainda sem aprovação da Meta, nada enviado";
+      }
       // Reserva antes do envio: nunca a mesma pesquisa duas vezes no mesmo pedido nem ao mesmo cliente em poucos dias (nem entre blue/green).
       const survey = await reserveAutomationSurvey({ contactId: state.contactId, phone, surveyType: input.surveyType, orderKey: input.orderKey, store: input.store, seller: input.seller, flowId: state.flowId });
       if (!survey) return `Pesquisa de ${NPS_SURVEY_LABELS[input.surveyType].toLowerCase()} já enviada há pouco para este cliente${input.orderKey ? ` (pedido ${input.orderKey})` : ""}: nada enviado`;
@@ -200,10 +209,9 @@ export function databasePorts(flowId: string): EnginePorts {
       try {
         // Envio híbrido: janela de 24 h aberta = lista interativa ("Avaliar agora"); fechada = modelo oficial aprovado.
         const conversation = await conversationOf(state);
-        const mode = npsDeliveryMode({ windowOpen: !!conversation && isWindowOpen(conversation.lastInboundAt), hasTemplate: !!input.template });
+        const mode = npsDeliveryMode({ windowOpen: !!conversation && isWindowOpen(conversation.lastInboundAt), hasTemplate: !!template });
         if (mode === "list" && conversation) {
-          const name = (await prisma.contact.findUnique({ where: { id: state.contactId }, select: { name: true } }))?.name ?? null;
-          const sent = await sendNpsList(conversation, buildNpsList(input.surveyType, name), AUTHOR);
+          const sent = await sendNpsList(conversation, buildNpsList(input.surveyType, contact?.name ?? null, zeiss ? ZEISS_LIST_BODY[input.surveyType as ZeissSurveyType] : null), AUTHOR);
           notifyChatChange();
           if (sent && sent.delivery !== "failed") {
             await attachSurveyConversation(survey.id, conversation.id);
@@ -213,8 +221,8 @@ export function databasePorts(flowId: string): EnginePorts {
           }
           // Lista recusada (número bloqueado ou falha na Meta): segue pelo modelo oficial.
         }
-        if (!input.template) throw new Error("Janela de 24 h fechada: vincule o modelo oficial de NPS aprovado pela Meta.");
-        const { externalId, conversationId } = await sendTemplateTo(state, input.template);
+        if (!template) throw new Error("Janela de 24 h fechada: vincule o modelo oficial de NPS aprovado pela Meta.");
+        const { externalId, conversationId } = await sendTemplateTo(state, template);
         await attachSurveyConversation(survey.id, conversationId);
         await recordNpsDispatch({ surveyType: input.surveyType, source: "automacao", contactId: state.contactId, phone, feedbackId: survey.id, externalId });
         if (state.currentNodeId) await prisma.automationMessageTouch.create({ data: { flowId: state.flowId, nodeId: state.currentNodeId, executionId: state.id, contactId: state.contactId, conversationId, externalId } }).catch(() => undefined);

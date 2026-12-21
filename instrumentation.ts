@@ -80,6 +80,14 @@ export async function register() {
     }, 60_000).unref();
   }
 
+  // NPS das lojas ZEISS Vision Center: pede a aprovação dos modelos na Meta e acompanha quando forem aprovados.
+  setInterval(() => {
+    if (closing) return;
+    void import("@/lib/nps-zeiss")
+      .then(({ refreshZeissTemplates }) => refreshZeissTemplates())
+      .catch((error) => console.error("[process] modelos de NPS da ZEISS:", error));
+  }, 60_000).unref();
+
   // Sacola abandonada da loja online: lembrete no WhatsApp de 3 a 24 h depois (horário comercial); a reserva por sacola
   // no banco evita envio em dobro entre as cores do blue/green.
   if (process.env.CART_REMINDER_DISABLED !== "1") {
