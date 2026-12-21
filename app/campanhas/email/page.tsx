@@ -8,7 +8,7 @@ import { AlertTriangle, ArrowLeft, Copy, FileCode2, LayoutTemplate, Loader2, Mai
 import { EntityDialog } from "@/components/EntityDialog";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { useToast } from "@/components/ToastProvider";
-import { EmailUsageCard, StatusBadge, dateTime, int, pct, type EmailCampaignRow } from "@/components/email-marketing/shared";
+import { BounceWarning, EmailUsageCard, StatusBadge, dateTime, int, pct, type EmailCampaignRow } from "@/components/email-marketing/shared";
 import { EMAIL_STARTERS } from "@/lib/email-marketing/starters";
 import type { EmailUsage } from "@/lib/email-marketing/limits";
 
@@ -114,6 +114,8 @@ export default function EmailMarketingPage() {
       {data && !data.sender.address && (
         <p role="alert" className="flex items-start gap-2 rounded-xl border border-[#F7915E]/40 bg-[#F7915E]/10 p-3 text-xs text-[#9a3d12]"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />O remetente (RESEND_FROM) não está configurado no servidor: os envios vão falhar até configurar.</p>
       )}
+
+      {data?.campaigns.map((item) => <BounceWarning key={item.id} status={item.status} stats={item.stats} name={item.name} />)}
 
       <div className="grid gap-4 lg:grid-cols-[2fr_3fr]">
         <EmailUsageCard usage={data?.usage ?? null} />

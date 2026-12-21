@@ -8,7 +8,7 @@ import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { useToast } from "@/components/ToastProvider";
 import { EmailBuilder } from "@/components/email-marketing/EmailBuilder";
 import { EmailSendDialog } from "@/components/email-marketing/EmailSendDialog";
-import { EmailUsageCard, StatusBadge, dateTime, int, pct, type EmailStats } from "@/components/email-marketing/shared";
+import { BounceWarning, EmailUsageCard, StatusBadge, dateTime, int, pct, type EmailStats } from "@/components/email-marketing/shared";
 import { EMAIL_VARIABLES, SAMPLE_RECIPIENT, ensureUnsubscribe, parseDesign, personalize, renderEmailHtml, type EmailDesign } from "@/lib/email-marketing/blocks";
 import type { EmailUsage } from "@/lib/email-marketing/limits";
 
@@ -293,6 +293,7 @@ function Results({ campaignId, detail }: { campaignId: string; detail: Detail })
 
   return (
     <div className="space-y-3">
+      <BounceWarning status={detail.campaign.status} stats={stats} />
       <section className="grid grid-cols-2 gap-3 rounded-2xl border border-slate-200 bg-white p-3 sm:grid-cols-3 xl:grid-cols-6 dark:border-slate-800 dark:bg-[#07194f]">
         {cards.map((card) => (
           <div key={card.label} className="min-w-0 rounded-xl bg-slate-50 p-3 dark:bg-slate-800/50">
@@ -301,7 +302,7 @@ function Results({ campaignId, detail }: { campaignId: string; detail: Detail })
             {card.hint && <p className="truncate text-[10px] text-slate-400">{card.hint}</p>}
           </div>
         ))}
-        <p className="col-span-full text-[11px] text-slate-500">Público: {detail.campaign.audience?.label || "—"} · Início {dateTime(detail.campaign.startedAt)}{detail.campaign.finishedAt ? ` · Fim ${dateTime(detail.campaign.finishedAt)}` : ""}{!detail.webhookConfigured ? " · Entregas, aberturas e cliques dependem do webhook do Resend." : ""}</p>
+        <p className="col-span-full text-[11px] text-slate-500">Público: {detail.campaign.audience?.label || "—"} · Início {dateTime(detail.campaign.startedAt)}{detail.campaign.finishedAt ? ` · Fim ${dateTime(detail.campaign.finishedAt)}` : ""}</p>
       </section>
       <section className="rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-[#07194f]">
         <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 p-3 dark:border-slate-800">

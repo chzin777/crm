@@ -1,6 +1,6 @@
 "use client";
 
-import { Gauge } from "lucide-react";
+import { AlertTriangle, Gauge } from "lucide-react";
 import type { EmailUsage } from "@/lib/email-marketing/limits";
 
 export type EmailStats = { total: number; queued: number; sent: number; delivered: number; opened: number; clicked: number; bounced: number; complained: number; failed: number; skipped: number };
@@ -74,5 +74,21 @@ export function EmailUsageCard({ usage, compact = false }: { usage: EmailUsage |
         )}
       </div>
     </section>
+  );
+}
+
+/** Campanha com fila e devolução acima de 5%: explica por que não retomar para todos. */
+export function BounceWarning({ status, stats, name }: { status: string; stats?: EmailStats; name?: string }) {
+  if (!stats || !["sending", "paused"].includes(status) || stats.queued === 0 || stats.sent < 50 || stats.bounced / stats.sent <= 0.05) return null;
+  const paused = status === "paused";
+  return (
+    <div role="alert" className="flex items-start gap-3 rounded-2xl border border-[#F7915E] bg-[#F7915E]/15 p-4 text-[#9a3d12] dark:text-[#F7915E]">
+      <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0" />
+      <div className="min-w-0 break-words text-sm">
+        <p className="font-bold">{paused ? "Ainda não retome para todos" : "Pause este envio"}{name ? `: ${name}` : ""}</p>
+        <p className="mt-1">Já voltaram {int(stats.bounced)} de {int(stats.sent)} e-mails ({pct(stats.bounced, stats.sent)}). {stats.queued === 1 ? "Resta 1 endereço" : `Restam ${int(stats.queued)} endereços`} na fila que podem parecer certos, mas parte deve ser de contas que não existem mais.</p>
+        <p className="mt-1">A devolução ainda pode ficar bem acima dos 5%, e o Resend pode suspender a conta, que também envia a redefinição de senha do CRM. Antes de {paused ? "retomar" : "continuar"}, deixe na fila só clientes com compra recente.</p>
+      </div>
+    </div>
   );
 }
