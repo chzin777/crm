@@ -4,7 +4,7 @@ import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { ArrowLeft, ArrowRight, Check } from "lucide-react";
+import { ArrowLeft, ArrowRight, Check, Clock3 } from "lucide-react";
 import { EntityDialog } from "@/components/EntityDialog";
 import { ReleaseArtwork } from "@/components/release-notes/ReleaseArtwork";
 import type { ReleaseItem } from "@/lib/release-notes";
@@ -83,6 +83,7 @@ export function ReleaseNotes() {
               <motion.div key={item.art} initial={still ? false : { opacity: 0, x: 14 }} animate={{ opacity: 1, x: 0 }} exit={still ? undefined : { opacity: 0, x: -14 }} transition={{ duration: 0.18 }}>
                 <h3 className="text-balance text-2xl font-extrabold leading-tight tracking-tight text-[#051647] dark:text-white">{item.title}</h3>
                 <p className="mt-3 text-[15px] leading-relaxed text-slate-600 dark:text-slate-300">{item.text}</p>
+                {item.notice && <p className="mt-3 flex items-start gap-2 rounded-xl border border-[#F7915E]/60 bg-[#F7915E]/10 p-3 text-sm leading-snug text-slate-700 dark:text-slate-200"><Clock3 className="mt-0.5 h-4 w-4 shrink-0 text-[#F7915E]" /><span><strong className="font-bold">Em implantação.</strong> {item.notice}</span></p>}
                 <button type="button" onClick={() => { close(); router.push(item.href); }} className="mt-4 inline-flex cursor-pointer items-center gap-1.5 text-sm font-bold text-[#002187] underline-offset-4 hover:underline dark:text-[#C4D600]">{item.action}<ArrowRight className="h-4 w-4" /></button>
               </motion.div>
             </AnimatePresence>
