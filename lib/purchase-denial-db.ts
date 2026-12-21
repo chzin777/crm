@@ -1,10 +1,9 @@
 import "server-only";
 import type { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
-import { extractCpf, maskCpf } from "@/lib/ai/installments";
 import { addSystemMessage } from "@/lib/chat/conversation";
 import { phoneVariants } from "@/lib/chat/phone";
-import { cpfCheckNote, denialKey, deniesPurchase, DENIAL_SURVEY_DAYS } from "@/lib/purchase-denial";
+import { denialKey, deniesPurchase, DENIAL_SURVEY_DAYS, surveyBlockReason } from "@/lib/purchase-denial";
 
 /** Negativa de compra por número; `resolvedAt` = equipe conferiu e as pesquisas voltam. */
 export type PurchaseDenial = {
@@ -13,9 +12,8 @@ export type PurchaseDenial = {
   text: string;
   orderKey: string | null;
   at: string;
-  /** A IA já pediu desculpas e o CPF. */
+  /** A IA já pediu desculpas. */
   repliedAt?: string;
-  checkedCpf?: string;
   resolvedAt?: string;
   resolvedBy?: string;
 };
@@ -34,46 +32,27 @@ export async function openPurchaseDenial(phone: string): Promise<PurchaseDenial 
 
 type Conversation = { id: string; contactId: string; phone: string };
 
-/** Pedidos de venda (loja-número) dos cadastros informados, no espelho do VMSet. */
-async function ordersOf(sourceKeys: string[]) {
-  if (!sourceKeys.length) return [];
-  const rows = await prisma.vmsetSale.findMany({ where: { sourceKey: { in: sourceKeys }, type: "Venda" }, distinct: ["store", "orderNumber"], orderBy: { orderDate: "desc" }, take: 50, select: { store: true, orderNumber: true } });
-  return rows.map((row) => `${row.store ?? "?"}-${row.orderNumber ?? "?"}`);
+/** Cliente que recebeu a pesquisa e nega a compra: pausa as pesquisas do número e avisa a equipe. */
+export async function trackPurchaseDenial(conversation: Conversation, text: string) {
+  if (!deniesPurchase(text) || await openPurchaseDenial(conversation.phone)) return;
+  const survey = await prisma.npsFeedback.findFirst({
+    where: { phone: { in: phoneVariants(conversation.phone) }, source: "automacao", createdAt: { gte: new Date(Date.now() - DENIAL_SURVEY_DAYS * 86_400_000) } },
+    orderBy: { createdAt: "desc" },
+    select: { contactId: true, orderKey: true },
+  });
+  if (!survey) return;
+  await save(conversation.phone, { contactId: survey.contactId, conversationId: conversation.id, text: text.trim().slice(0, 300), orderKey: survey.orderKey, at: new Date().toISOString() });
+  await addSystemMessage(conversation.id, `Cliente não reconhece a compra${survey.orderKey ? ` (pedido ${survey.orderKey})` : ""}. Pesquisas pós-compra pausadas para este número até a equipe conferir o cadastro.`);
 }
 
-/**
- * Mensagem do cliente: registra a negativa da compra (pausa as pesquisas) ou, com negativa em aberto, confere o CPF
- * informado no VMSet e deixa o resultado para a equipe. "cpf" = CPF conferido agora.
- */
-export async function trackPurchaseDenial(conversation: Conversation, text: string): Promise<"denied" | "cpf" | null> {
-  const denies = deniesPurchase(text);
-  const document = extractCpf(text);
-  if (!denies && !document?.valid) return null;
-  let denial = await openPurchaseDenial(conversation.phone);
-  let created = false;
-  if (!denial && denies) {
-    const survey = await prisma.npsFeedback.findFirst({
-      where: { phone: { in: phoneVariants(conversation.phone) }, source: "automacao", createdAt: { gte: new Date(Date.now() - DENIAL_SURVEY_DAYS * 86_400_000) } },
-      orderBy: { createdAt: "desc" },
-      select: { contactId: true, orderKey: true },
-    });
-    if (!survey) return null;
-    denial = { contactId: survey.contactId, conversationId: conversation.id, text: text.trim().slice(0, 300), orderKey: survey.orderKey, at: new Date().toISOString() };
-    await save(conversation.phone, denial);
-    await addSystemMessage(conversation.id, `Cliente não reconhece a compra${survey.orderKey ? ` (pedido ${survey.orderKey})` : ""}. Pesquisas pós-compra pausadas para este número até a equipe conferir o cadastro.`);
-    created = true;
-  }
-  if (!denial) return null;
-  if (!document?.valid || denial.checkedCpf === document.cpf) return created ? "denied" : null;
-
-  const [owner, matches] = await Promise.all([
-    prisma.contact.findUnique({ where: { id: denial.contactId }, select: { cpfDigits: true } }),
-    prisma.contact.findMany({ where: { cpfDigits: document.cpf }, select: { name: true, sourceKey: true }, take: 10 }),
-  ]);
-  const orders = await ordersOf(matches.map((item) => item.sourceKey));
-  await addSystemMessage(conversation.id, cpfCheckNote({ masked: maskCpf(document.cpf), samePerson: owner?.cpfDigits === document.cpf, names: [...new Set(matches.map((item) => item.name))].slice(0, 3), orders, surveyOrder: denial.orderKey }));
-  await save(conversation.phone, { ...denial, checkedCpf: document.cpf });
-  return created ? "denied" : "cpf";
+/** Confere o CPF e a compra no VMSet antes da pesquisa pós-compra. Devolve o motivo quando não pode enviar. */
+export async function purchaseSurveyBlock(contactId: string, store: string, orderNumber: string) {
+  const contact = await prisma.contact.findUnique({ where: { id: contactId }, select: { cpfDigits: true, sourceKey: true } });
+  const sale = contact && await prisma.vmsetSale.findFirst({
+    where: { sourceKey: contact.sourceKey, type: "Venda", ...(orderNumber ? { orderNumber, ...(store ? { store } : {}) } : {}) },
+    select: { key: true },
+  });
+  return surveyBlockReason({ cpf: contact?.cpfDigits ?? null, hasSale: !!sale });
 }
 
 /** Vez da IA responder à negativa: uma única vez por negativa. */

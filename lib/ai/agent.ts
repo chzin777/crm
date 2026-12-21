@@ -1383,7 +1383,7 @@ async function respond(conversationId: string, messageId: string) {
   const pending = await prisma.chatMessage.findMany({ where: { conversationId, author: "customer", OR: [{ authorName: null }, { authorName: { not: NOISE_AUTHOR } }], ...(pendingSince ? { createdAt: { gt: pendingSince } } : {}) }, orderBy: { createdAt: "asc" }, select: { id: true, text: true, attachment: true, metaMedia: true, createdAt: true } });
   if (!pending.length) return;
   consumedUntil.set(conversationId, pending[pending.length - 1].createdAt);
-  // Recebeu a pesquisa pós-compra e diz que não comprou: desculpas + CPF e equipe, sem o aviso genérico de transferência.
+  // Recebeu a pesquisa pós-compra e diz que não comprou: desculpas e equipe, sem o aviso genérico de transferência.
   if (isWindowOpen(conversation.lastInboundAt) && await claimDenialReply(conversation.phone, pending.map((item) => item.text ?? "").join("\n"))) {
     await sendAiReply(conversation, DENIAL_REPLY, null, latest.externalId);
     if (!queued) await handoff(conversation, settings, "Cliente recebeu a pesquisa pós-compra e diz que não comprou. Conferir o cadastro e o telefone.", "Atendimento Geral", false);

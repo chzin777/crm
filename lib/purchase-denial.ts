@@ -1,4 +1,4 @@
-import { plain } from "@/lib/ai/installments";
+import { isValidCpf, plain } from "@/lib/ai/installments";
 
 /**
  * Cliente que recebeu a pesquisa pós-compra e diz que não comprou (regras puras).
@@ -28,14 +28,12 @@ export function denialKey(phone: string) {
   return `purchase-denial:${local.slice(0, 2)}${local.slice(-8)}`;
 }
 
-/** Quem responde pode não ser o dono do cadastro: sem nome, pedido ou valor. */
-export const DENIAL_REPLY = "Peço desculpas pelo incômodo! Enviamos a pesquisa porque este número de telefone está ligado a uma compra no nosso cadastro. Já pausei as pesquisas para você e nossa equipe vai conferir o que aconteceu.\n\nPara agilizar, pode me informar o seu CPF? Assim verificamos se existe alguma compra no seu nome.";
-export const DENIAL_CPF_REPLY = "Obrigado! Já deixei a informação com a nossa equipe, que vai conferir o cadastro e te responder por aqui.";
+/** Quem responde pode não ser o dono do cadastro: sem nome, pedido ou valor, e sem pedir nenhum dado pessoal. */
+export const DENIAL_REPLY = "Peço desculpas pelo incômodo! Este número de telefone está no nosso cadastro e por isso você recebeu a pesquisa. Já pausei esse envio para você, e nossa equipe vai conferir e corrigir o cadastro. Não precisa fazer mais nada.";
 
-/** Nota interna com o resultado da busca pelo CPF que o cliente informou. */
-export function cpfCheckNote(input: { masked: string; samePerson: boolean; names: string[]; orders: string[]; surveyOrder: string | null }) {
-  const orders = input.orders.length ? `${input.orders.length} pedido(s) no VMSet: ${input.orders.slice(0, 5).join(", ")}${input.orders.length > 5 ? "..." : ""}` : "nenhuma compra no VMSet";
-  if (input.samePerson) return `Conferência por CPF (${input.masked}): é o mesmo CPF do cadastro que recebeu a pesquisa, com ${orders}. Confira o pedido${input.surveyOrder ? ` ${input.surveyOrder}` : ""} com a loja.`;
-  const owner = input.names.length ? `está no cadastro de ${input.names.join(", ")}, com ${orders}` : "não tem cadastro nem compra no VMSet";
-  return `Conferência por CPF (${input.masked}): é diferente do CPF do cadastro que recebeu a pesquisa e ${owner}. O telefone provavelmente está no cadastro errado${input.surveyOrder ? ` (pedido ${input.surveyOrder})` : ""}.`;
+/** Garantia de compra antes da pesquisa: CPF válido no cadastro e o pedido no VMSet nesse mesmo cadastro. null = pode enviar. */
+export function surveyBlockReason(input: { cpf: string | null; hasSale: boolean }) {
+  if (!input.cpf || !isValidCpf(input.cpf)) return "Cadastro sem CPF válido: compra não confirmada, nada enviado";
+  if (!input.hasSale) return "Compra não encontrada no VMSet para o CPF do cadastro: nada enviado";
+  return null;
 }

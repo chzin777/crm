@@ -28,7 +28,7 @@ import { trackLinksInText } from "@/lib/tracked-links";
 import { resolveChatCapabilities } from "@/lib/permissions";
 import { chooseSeller, loadSellers } from "@/lib/automations/roulette-db";
 import { notifyChatChange } from "@/lib/chat/events";
-import { openPurchaseDenial } from "@/lib/purchase-denial-db";
+import { openPurchaseDenial, purchaseSurveyBlock } from "@/lib/purchase-denial-db";
 import type { StageId } from "@/lib/pipeline-stages";
 
 /** Motor das automações no banco: gatilhos, execução com trava entre containers (Blue/Green) e retomada do delay. */
@@ -195,6 +195,9 @@ export function databasePorts(flowId: string): EnginePorts {
       const phone = chatPhone(contact?.phone ?? "");
       if (phone.length < 12) throw new Error("Contato sem WhatsApp válido.");
       if (await openPurchaseDenial(phone)) return "Cliente não reconhece a compra e o cadastro ainda não foi conferido: nada enviado";
+      // CPF válido + pedido no VMSet: garantia de que este cliente comprou.
+      const blocked = await purchaseSurveyBlock(state.contactId, input.store, state.context.vars["venda.numero"] ?? "");
+      if (blocked) return blocked;
       // Reserva antes do envio: nunca a mesma pesquisa duas vezes no mesmo pedido nem ao mesmo cliente em poucos dias (nem entre blue/green).
       const survey = await reserveAutomationSurvey({ contactId: state.contactId, phone, surveyType: input.surveyType, orderKey: input.orderKey, store: input.store, seller: input.seller, flowId: state.flowId });
       if (!survey) return `Pesquisa de ${NPS_SURVEY_LABELS[input.surveyType].toLowerCase()} já enviada há pouco para este cliente${input.orderKey ? ` (pedido ${input.orderKey})` : ""}: nada enviado`;

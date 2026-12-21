@@ -12,7 +12,7 @@ export async function GET(_request: Request, context: Context) {
   const conversation = await findScopedConversation(guard.actor, (await context.params).id);
   if (!conversation) return conversationNotFound();
   const denial = await openPurchaseDenial(conversation.phone);
-  return NextResponse.json({ denial: denial && { orderKey: denial.orderKey, at: denial.at, cpfChecked: !!denial.checkedCpf } });
+  return NextResponse.json({ denial: denial && { orderKey: denial.orderKey, at: denial.at } });
 }
 
 /** Cadastro conferido: libera as pesquisas pós-compra do número. */
