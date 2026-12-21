@@ -27,7 +27,8 @@ export function CrmShell({ children }: { children: React.ReactNode }) {
   const moduleKey = moduleForPath(pathname);
   // Enquanto modules estiver null (carregando ou falha), não bloquear — tratar como loading
   const allowed = modules === null || canAccessModule(moduleKey, modules);
-  const isChat = pathname === "/chat";
+  // Telas de atendimento: ocupam a altura toda, sem margem, e rolam por dentro.
+  const isChat = pathname === "/chat" || pathname === "/instagram";
   const router = useRouter();
   // Tela sem permissão (ex.: /painel logo após o login): leva o usuário para a tela de entrada dele.
   const homePath = allowed ? null : homePathFor(modules);

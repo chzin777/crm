@@ -9,8 +9,9 @@ const db = vi.hoisted(() => ({
 }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/prisma", () => ({ prisma: db }));
-const { privateReplyComment, replyComment, sendDirect, validWebhookSignature } = await import("@/lib/instagram/server");
+const { privateReplyComment, replyComment, sendDirectText, directProblem, validWebhookSignature } = await import("@/lib/instagram/server");
 
+const me = { id: "u1", name: "Eu" };
 const account = { igUserId: "IG", username: "loja" };
 const webhook = (entry: object) => ({ object: "instagram", entry: [{ id: "IG", time: 1_790_000_000, ...entry }] });
 
@@ -86,11 +87,14 @@ describe("segurança e regras de envio", () => {
     db.instagramComment.findUnique.mockResolvedValue({ ...comment, hidden: true });
     await expect(replyComment("c", "oi", "Eu")).rejects.toThrow("oculto");
     db.instagramComment.findUnique.mockResolvedValue({ ...comment, privateReplyText: "já foi" });
-    await expect(privateReplyComment("c", "oi", "Eu")).rejects.toThrow("já recebeu");
+    await expect(privateReplyComment("c", "oi", me)).rejects.toThrow("já recebeu");
     db.instagramComment.findUnique.mockResolvedValue({ ...comment, createdAt: new Date(Date.now() - 8 * 86_400_000) });
-    await expect(privateReplyComment("c", "oi", "Eu")).rejects.toThrow("7 dias");
+    await expect(privateReplyComment("c", "oi", me)).rejects.toThrow("7 dias");
     expect(byteLength("ã".repeat(501))).toBe(1002);
-    await expect(sendDirect("C", "ã".repeat(501), "Eu")).rejects.toThrow("longa demais");
+    expect(() => sendDirectText("ig:C", "ã".repeat(501))).toThrow("longa demais");
+    expect(directProblem("ã".repeat(501))).toContain("longa demais");
+    expect(directProblem("", { kind: "document", mime: "application/zip", size: 10 })).toContain("só aceita");
+    expect(directProblem("oi", { kind: "document", mime: "application/pdf", size: 10 })).toBeNull();
     expect(fetchMock).not.toHaveBeenCalled();
   });
 

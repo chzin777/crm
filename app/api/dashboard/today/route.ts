@@ -12,7 +12,7 @@ const NPS_DAYS = 30;
 
 /** Fila e agenda dentro do escopo da pessoa (as mesmas regras de /chat e /chat/agenda). */
 async function chatCounts(now: Date): Promise<Pick<TodayCounts, "returns" | "waiting">> {
-  const guard = await requireChatActor();
+  const guard = await requireChatActor(undefined, ["chat"]);
   if (guard.response) return { returns: null, waiting: null };
   const { actor } = guard;
   const scope = scopeWhere(actor);

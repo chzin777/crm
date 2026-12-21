@@ -17,6 +17,7 @@ const ORIGINS: Record<string, string> = {
   email: "Importação ERP",
   phone: "Importação ERP",
   whatsapp: "WhatsApp Cloud API",
+  instagram: "Instagram",
   ecommerce: "E-commerce",
   manual: "Cadastro manual",
 };

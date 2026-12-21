@@ -21,7 +21,7 @@ const body = z.object({
 });
 const patchBody = body.extend({ id: z.string().min(1) });
 
-const MODULES = ["chat", "filas", "configuracoes", "respostas"] as const;
+const MODULES = ["chat", "instagram", "filas", "configuracoes", "respostas"] as const;
 const canManageTeam = (actor: ChatActor) => actor.isAdmin || actor.capabilities["chat.queues"];
 const visibleTo = (actor: ChatActor) => ({ OR: [{ ownerId: null }, { ownerId: actor.id }] });
 

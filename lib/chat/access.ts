@@ -16,7 +16,11 @@ export type ChatActor = {
   regionalQueueIds: string[];
   /** Cargo Admin: vê todas as filas no /chat (inclusive as regionais), sem os demais poderes do administrador. */
   allQueues?: boolean;
+  /** Canais liberados: WhatsApp pela tela Atendimento, Instagram pela tela Instagram. Sem ele, todos. */
+  channels?: ChatChannel[];
 };
+
+export type ChatChannel = "whatsapp" | "instagram";
 
 /** Regra de visão do atendente: administrador ou cargo Admin vê todas as filas. */
 export const actorScopeRule = (actor: ChatActor) =>
@@ -30,11 +34,12 @@ export const chatError = (error: string, status: number, extra: Record<string, u
 export const conversationNotFound = () => chatError("Conversa não encontrada.", 404);
 
 /** Exige sessão, acesso ao módulo e, quando informada, a capacidade. */
-export async function requireChatActor(capability?: ChatCapability, modules: ModuleKey[] = ["chat"]): Promise<ActorGuard> {
+export async function requireChatActor(capability?: ChatCapability, modules: ModuleKey[] = ["chat", "instagram"]): Promise<ActorGuard> {
   const user = await requireApiSession();
   if (!user) return { response: chatError("Não autenticado.", 401) };
   const access = await getUserAccess(user.id);
-  if (!access || !modules.some((module) => access.modules[module])) {
+  const granted = access ? modules.filter((module) => access.modules[module]) : [];
+  if (!access || !granted.length) {
     return { response: chatError("Sem permissão para esta ação.", 403) };
   }
   const record = await prisma.user.findUnique({
@@ -53,11 +58,17 @@ export async function requireChatActor(capability?: ChatCapability, modules: Mod
       queueIds: record.chatQueues.map((item) => item.queueId),
       regionalQueueIds: await regionalQueueIds(),
       allQueues: isAdminCargo(record.roleRef?.name),
+      channels: [...(granted.some((module) => module !== "instagram") ? ["whatsapp" as const] : []), ...(access.modules.instagram ? ["instagram" as const] : [])],
     },
   };
 }
 
 export function scopeWhere(actor: ChatActor): Prisma.ChatConversationWhereInput {
+  const where = queueScopeWhere(actor);
+  return !actor.channels || actor.channels.length > 1 ? where : { AND: [{ channel: { in: actor.channels } }, where] };
+}
+
+function queueScopeWhere(actor: ChatActor): Prisma.ChatConversationWhereInput {
   const rule = actorScopeRule(actor);
   if (rule.mode === "all") return {};
   if (rule.mode === "own") {

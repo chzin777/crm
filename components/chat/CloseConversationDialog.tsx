@@ -7,7 +7,7 @@ import { EntityDialog } from "@/components/EntityDialog";
 /** Espelho do CloseNpsContext do servidor (lib/chat/nps.ts é server-only). */
 type CloseNpsContext = {
   canSend: boolean;
-  blockedReason: "disabled" | "window" | null;
+  blockedReason: "disabled" | "window" | "channel" | null;
   cooldownDays: number;
   lastSurveyAt: string | null;
   lastAnsweredAt: string | null;
@@ -36,6 +36,7 @@ function recentNotice(context: CloseNpsContext) {
 
 const BLOCKED_TEXT: Record<NonNullable<CloseNpsContext["blockedReason"]>, string> = {
   disabled: "A pesquisa de satisfação está desligada nas configurações do atendimento.",
+  channel: "A pesquisa de satisfação é enviada só pelo WhatsApp.",
   window: "O cliente não escreve há mais de 24h: a pesquisa não pode ser enviada.",
 };
 

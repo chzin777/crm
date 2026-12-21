@@ -15,7 +15,6 @@ const IGNORED = [
   /^\/api\/me\/presence/, /^\/api\/me\/novidades/, /^\/api\/users\/presence\//, /^\/api\/chat\/typing/, /^\/api\/chat\/conversations\/[^/]+\/read$/,
   /^\/api\/contacts\/search/, /^\/api\/vmset\/quick-query/, /^\/api\/segments\/audience/, /^\/api\/ai\/check/, /^\/api\/ai\/playground/,
   /^\/api\/ai\/knowledge\/search/, /\/preview$/, /^\/api\/db\/refresh-materialized-view/, /^\/api\/financeiro\/clientes$/, /^\/api\/financeiro\/regua\/pipeline$/, /^\/api\/metas\/comemoracoes$/, /^\/api\/chat\/clock/, /^\/api\/auth\//, /^\/api\/audit-logs/,
-  /^\/api\/instagram\/threads\/[^/]+\/read$/,
 ];
 
 export const isAuditedRequest = (method: string, path: string) =>
@@ -157,7 +156,6 @@ const ACTIONS: [string, RegExp, string][] = [
   ["POST", /^\/api\/instagram$/, "Conectou a conta do Instagram"],
   ["DELETE", /^\/api\/instagram$/, "Desconectou a conta do Instagram"],
   ["POST", /^\/api\/instagram\/sync$/, "Atualizou o Instagram"],
-  ["POST", /^\/api\/instagram\/threads\/[^/]+$/, "Respondeu direct do Instagram"],
   ["POST", /^\/api\/instagram\/comments\/[^/]+$/, "Tratou comentário do Instagram"],
   ["PUT", /^\/api\/indicacoes\/campaigns\/[^/]+$/, "Editou campanha de indicação"],
   ["DELETE", /^\/api\/indicacoes\/campaigns\/[^/]+$/, "Excluiu campanha de indicação"],

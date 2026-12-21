@@ -17,6 +17,7 @@ import { connect, type TLSSocket } from "node:tls";
 // ~2 s para abrir, e a chamada falhava com ETIMEDOUT em menos de 1 s. 2,5 s por endereço evita o falso erro.
 if (getDefaultAutoSelectFamilyAttemptTimeout() < 2_500) setDefaultAutoSelectFamilyAttemptTimeout(2_500);
 import { interactiveListPayload, type InteractiveShowcase } from "@/lib/ai/interactive-showcase";
+import { isInstagramAddress } from "@/lib/chat/phone";
 import { sendWhatsAppTypingIndicator, WHATSAPP_GRAPH_API } from "@/lib/chat/typing";
 
 const GRAPH_API = WHATSAPP_GRAPH_API;
@@ -79,11 +80,11 @@ function pinnedMediaSocket(host: string) {
   });
 }
 
-async function downloadPinnedMedia(url: URL, accessToken: string, maxBytes: number) {
+async function downloadPinnedMedia(url: URL, accessToken: string | null, maxBytes: number) {
   const socket = await pinnedMediaSocket(url.hostname);
   return new Promise<{ buffer: Buffer; contentType: string | undefined }>((resolve, reject) => {
     // Sem a opção agent: com qualquer agent o Node ignora createConnection e abre outra conexão.
-    const outgoing = request(url, { createConnection: () => socket, headers: { Authorization: `Bearer ${accessToken}` } }, (response) => {
+    const outgoing = request(url, { createConnection: () => socket, headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {} }, (response) => {
       if (response.statusCode !== 200) {
         let body = "";
         response.setEncoding("utf8");
@@ -220,6 +221,8 @@ export class MetaApiError extends Error {
  * Meta API expects numbers like "5511999999999".
  */
 export function normalizePhone(phone: string): string {
+  // Conversa do Instagram não tem número: nunca vira envio de WhatsApp para um telefone que não existe.
+  if (isInstagramAddress(phone)) throw new InvalidPhoneError("Esta conversa é do Instagram e não tem WhatsApp.");
   let digits = phone.replace(/\D/g, "");
   // "00 353..." (discagem internacional) e "0 62 9..." (DDD com zero) perdem o zero.
   if (digits.startsWith("00")) digits = digits.slice(2);
@@ -341,6 +344,25 @@ export async function downloadMedia(mediaId: string, maxBytes: number) {
   const buffer = Buffer.from(await response.arrayBuffer());
   if (buffer.length > maxBytes) throw new Error("Mídia acima do limite.");
   return { buffer, mime: info.mime_type ?? response.headers.get("content-type") ?? "application/octet-stream" };
+}
+
+/** Mídia de direct: a Meta manda o endereço pronto (sem token) na CDN dela. Outros endereços não são baixados. */
+export async function downloadPublicMedia(address: string, maxBytes: number) {
+  const url = new URL(address);
+  if (!isMediaHost(url) && !(url.protocol === "https:" && /\.(fbcdn\.net|cdninstagram\.com)$/.test(url.hostname))) throw new Error("Endereço de mídia fora da Meta.");
+  const response = await fetch(url, { cache: "no-store", signal: AbortSignal.timeout(MEDIA_TIMEOUT_MS) }).catch((error: unknown) => {
+    if (isChainError(error) && isMediaHost(url)) return null;
+    throw error;
+  });
+  if (!response) {
+    const { buffer, contentType } = await downloadPinnedMedia(url, null, maxBytes);
+    return { buffer, mime: contentType ?? "application/octet-stream" };
+  }
+  if (!response.ok) throw mediaDownloadError(response.status, await response.text().catch(() => ""));
+  if (Number(response.headers.get("content-length")) > maxBytes) throw new Error("Mídia acima do limite.");
+  const buffer = Buffer.from(await response.arrayBuffer());
+  if (buffer.length > maxBytes) throw new Error("Mídia acima do limite.");
+  return { buffer, mime: response.headers.get("content-type") ?? "application/octet-stream" };
 }
 
 /**

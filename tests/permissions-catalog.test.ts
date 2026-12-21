@@ -142,7 +142,7 @@ describe("guarda de permissão nas APIs", () => {
     expect(read("app/api/atendentes/attributions/bulk-review/route.ts")).toContain("canManageAttendanceAttributions(");
     expect(read("lib/attendants/access.ts")).toContain('all["atendentes.auditar"]');
     expect(read("app/api/chat/conversations/[id]/reopen/route.ts")).toContain('requireChatActor("chat.reopen")');
-    expect(read("app/api/chat/operator-copilot/route.ts")).toContain('requireChatActor("chat.vmset")');
+    expect(read("app/api/chat/operator-copilot/route.ts")).toContain('requireChatActor("chat.vmset", ["chat"])');
     expect(read("app/api/crm/[resource]/route.ts")).toContain('access.permissions["presenca.configurar"]');
     expect(read("app/api/users/route.ts")).toContain('permissions["usuarios.vmset"]');
     expect(read("app/api/roles/route.ts")).toContain("normalizePermissions(permissions)");

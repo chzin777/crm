@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 const INTERVAL_MS = 15_000;
 const HIDDEN_INTERVAL_MS = 60_000;
 
-export type ChatAttention = { count: number; waiting: number; mine: number };
+export type ChatAttention = { count: number; waiting: number; mine: number; /** Directs aguardando ou meus com não lidas. */ instagram: number };
 
 /**
  * Contador global do atendimento (fila aguardando + meus atendimentos com não lidas), em qualquer página:

@@ -5,6 +5,7 @@ import { DEFAULT_ATTENDANT_FALLBACK } from "@/lib/attendant-variables";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { LoadingSpinner } from "@/components/LoadingSpinner";
 import { WhatsAppSettings } from "@/components/WhatsAppSettings";
+import { InstagramSettings } from "@/components/instagram/InstagramSettings";
 import { Bell, CheckCircle2, Clock3, DollarSign, MessageSquareText, Save, TrendingUp, Users } from "lucide-react";
 import { QuickRepliesPanel } from "@/components/chat/QuickRepliesPanel";
 import { ChatSettingsLoader } from "@/components/chat/ChatSettingsLoader";
@@ -287,6 +288,8 @@ export default function ConfiguracoesPage() {
           </SettingsCard>
 
           <WhatsAppSettings />
+
+          <InstagramSettings />
 
           <footer className="border-t border-slate-200 pt-4 dark:border-slate-800">
             <div aria-live="polite" className="text-xs">

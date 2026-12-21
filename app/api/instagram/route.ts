@@ -1,15 +1,17 @@
 import { getUserAccess, requireModule } from "@/lib/api-auth";
+import { requireChatActor, scopeWhere } from "@/lib/chat/access";
 import { connectAccount, disconnectAccount, getAccount, instagramFailure, webhookVerifyToken } from "@/lib/instagram/server";
 import { prisma } from "@/lib/prisma";
 
 /** Situação da conexão e contadores das abas. O token nunca sai daqui. */
 export async function GET() {
-  const { user, response } = await requireModule("instagram");
+  // Tela do Instagram e cartão da conexão em Configurações.
+  const { actor, response } = await requireChatActor(undefined, ["instagram", "configuracoes"]);
   if (response) return response;
   const [access, account, unread, pending] = await Promise.all([
-    getUserAccess(user.id),
+    getUserAccess(actor.id),
     getAccount(),
-    prisma.instagramThread.count({ where: { unread: { gt: 0 } } }),
+    prisma.chatConversation.count({ where: { AND: [{ channel: "instagram", closedAt: null, unreadCount: { gt: 0 } }, scopeWhere(actor)] } }),
     prisma.instagramComment.count({ where: { handledAt: null, hidden: false } }),
   ]);
   const canConfigure = access?.modules.configuracoes === true;
@@ -18,7 +20,11 @@ export async function GET() {
       canConfigure,
       unread,
       pending,
-      account: account && { username: account.username, lastSyncAt: account.lastSyncAt, lastWebhookAt: account.lastWebhookAt, lastError: account.lastError },
+      account: account && {
+        username: account.username, lastSyncAt: account.lastSyncAt, lastWebhookAt: account.lastWebhookAt,
+        // Situação técnica só para quem configura: para a equipe não há o que fazer.
+        lastError: canConfigure ? account.lastError : null, directsPending: canConfigure && account.directsPendingAt !== null, connectedAt: account.connectedAt, connectedByName: account.connectedByName,
+      },
       webhook: canConfigure ? { url: "https://crm.oticasbrasil.com.br/api/instagram/webhook", verifyToken: webhookVerifyToken() } : null,
     },
   });

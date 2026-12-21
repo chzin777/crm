@@ -61,7 +61,7 @@ export function Composer({ conversation, agentName, canWrite, canReopen, replyTo
   // "digitando..." no WhatsApp do cliente enquanto o atendente escreve: no máximo 1 chamada a cada 15 s.
   const lastTyping = useRef(0);
   const signalTyping = (value: string) => {
-    if (!canWrite || internal || !conversation.windowOpen || !value.trim() || value.startsWith("/")) return;
+    if (conversation.channel === "instagram" || !canWrite || internal || !conversation.windowOpen || !value.trim() || value.startsWith("/")) return;
     const now = Date.now();
     if (!typingAllowed(lastTyping.current, now)) return;
     lastTyping.current = now;
@@ -384,7 +384,9 @@ export function Composer({ conversation, agentName, canWrite, canReopen, replyTo
         </div>
       )}
       {blocked ? (
-        <p className="flex items-center gap-2 rounded-lg bg-slate-100 px-3 py-2 text-xs text-slate-600 dark:bg-slate-800 dark:text-slate-300"><Lock className="h-4 w-4 shrink-0" />Este número está bloqueado e não recebe mensagens. Você ainda pode registrar notas internas.</p>
+        <p className="flex items-center gap-2 rounded-lg bg-slate-100 px-3 py-2 text-xs text-slate-600 dark:bg-slate-800 dark:text-slate-300"><Lock className="h-4 w-4 shrink-0" />{conversation.channel === "instagram" ? "Esta pessoa está bloqueada" : "Este número está bloqueado"} e não recebe mensagens. Você ainda pode registrar notas internas.</p>
+      ) : windowClosed && conversation.channel === "instagram" ? (
+        <p className="mx-auto flex w-full max-w-3xl items-center gap-2 rounded-lg bg-slate-100 px-3 py-2 text-xs text-slate-600 dark:bg-slate-800 dark:text-slate-300"><Lock className="h-4 w-4 shrink-0" />Passaram 24h da última mensagem do cliente. O Instagram só libera a resposta quando ele escrever de novo. Notas internas continuam disponíveis.</p>
       ) : windowClosed ? (
         <TemplatePicker onSend={onTemplate} customerName={conversation.name} agentName={agentName} conversationId={conversation.id} storeName={conversation.store} />
       ) : recorder.recording ? (

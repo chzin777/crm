@@ -11,9 +11,11 @@ export async function GET() {
   if (guard.response) return guard.response;
   const { actor } = guard;
   const scope = scopeWhere(actor);
-  const [waiting, mine] = await Promise.all([
-    prisma.chatConversation.count({ where: { AND: [scope, { status: "waiting", closedAt: null, assigneeId: null }] } }),
-    prisma.chatConversation.count({ where: { AND: [scope, { assigneeId: actor.id, closedAt: null, unreadCount: { gt: 0 } }] } }),
+  const pending = (channel: string) => prisma.chatConversation.count({ where: { AND: [scope, { channel, closedAt: null, OR: [{ status: "waiting", assigneeId: null }, { assigneeId: actor.id, unreadCount: { gt: 0 } }] }] } });
+  const [waiting, mine, instagram] = await Promise.all([
+    prisma.chatConversation.count({ where: { AND: [scope, { channel: "whatsapp", status: "waiting", closedAt: null, assigneeId: null }] } }),
+    prisma.chatConversation.count({ where: { AND: [scope, { channel: "whatsapp", assigneeId: actor.id, closedAt: null, unreadCount: { gt: 0 } }] } }),
+    actor.channels?.includes("instagram") ? pending("instagram") : 0,
   ]);
-  return NextResponse.json({ count: waiting + mine, waiting, mine }, { headers: { "Cache-Control": "no-store" } });
+  return NextResponse.json({ count: waiting + mine, waiting, mine, instagram }, { headers: { "Cache-Control": "no-store" } });
 }

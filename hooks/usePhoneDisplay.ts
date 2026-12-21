@@ -1,7 +1,7 @@
 "use client";
 import { useCallback } from "react";
 import { usePermissions } from "@/hooks/usePermissions";
-import { formatPhone, maskPhone } from "@/lib/chat/phone";
+import { formatPhone, isInstagramAddress, maskPhone } from "@/lib/chat/phone";
 
 /**
  * Telefone do cliente conforme a permissão "Ver número completo do cliente" (contatos.verTelefone):
@@ -11,7 +11,7 @@ export function usePhoneDisplay() {
   const { can, isLoading } = usePermissions();
   const canSeeFull = !isLoading && can("contatos.verTelefone");
   const show = useCallback(
-    (phone: string | null | undefined, format: (value: string) => string = formatPhone) => (phone ? (canSeeFull ? format(phone) : maskPhone(phone)) : ""),
+    (phone: string | null | undefined, format: (value: string) => string = formatPhone) => (phone && !isInstagramAddress(phone) ? (canSeeFull ? format(phone) : maskPhone(phone)) : ""),
     [canSeeFull],
   );
   /** Nome que é só o número (contato sem nome no WhatsApp vira "(62) 99999-9999"): oculto do mesmo jeito. */

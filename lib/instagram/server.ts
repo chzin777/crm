@@ -1,9 +1,19 @@
 import "server-only";
 import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { prisma } from "@/lib/prisma";
-import { insideWindow } from "@/lib/whatsapp-window";
+import { Prisma } from "@/generated/prisma/client";
+import { openConversationFor } from "@/lib/chat/conversation";
+import { distributeWaiting } from "@/lib/chat/distribution";
+import { notifyChatChange } from "@/lib/chat/events";
+import { extensionFor, MAX_MEDIA_BYTES, safeFileName, type AttachmentKind, type ChatAttachment } from "@/lib/chat/media-rules";
+import { INSTAGRAM_PREFIX } from "@/lib/chat/phone";
+import { absorbPostCloseCourtesy } from "@/lib/chat/post-close";
+import { transcribeMessageAudio } from "@/lib/chat/transcription";
+import { signMediaLink } from "@/lib/instagram/media-link";
+import { downloadPublicMedia } from "@/lib/meta-whatsapp";
+import { deleteFile, ensureBucket, uploadFile } from "@/lib/minio";
 import {
-  byteLength, DIRECT_MAX_BYTES, messagePreview, parseConversation, parseMediaComments, PRIVATE_REPLY_MS,
+  attachmentLabel, byteLength, DIRECT_MAX_BYTES, parseConversation, parseMediaComments, PRIVATE_REPLY_MS,
   type InstagramCommentEvent, type InstagramEvent, type InstagramMessageEvent, type RawComment, type RawConversation,
 } from "@/lib/instagram/payload";
 
@@ -16,14 +26,16 @@ const ACCOUNT_ID = "main";
 const REQUIRED_SCOPES = ["instagram_basic", "instagram_manage_comments", "instagram_manage_messages", "pages_show_list", "pages_read_engagement", "pages_manage_metadata"];
 /** Comentário mais antigo que isto entra na primeira carga já como tratado, para a fila não nascer lotada. */
 const PENDING_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
-const PROFILE_TTL_MS = 24 * 60 * 60 * 1000;
+/** Sem o acesso avançado a Meta não consegue listar os directs: tenta de novo de hora em hora, sem alarme na tela. */
+const DIRECTS_RETRY_MS = 60 * 60 * 1000;
+const DIRECTS_TIMEOUT_MS = 45_000;
 
 /** Erro com mensagem pronta para a tela. */
 export class InstagramError extends Error {
-  constructor(message: string, readonly status = 400) { super(message); }
+  constructor(message: string, readonly status = 400, readonly directsPending = false) { super(message); }
 }
 
-type GraphFailure = { error?: { message?: string; code?: number; error_user_msg?: string } };
+type GraphFailure = { error?: { message?: string; code?: number; error_subcode?: number; error_user_msg?: string } };
 
 function graphMessage(failure: GraphFailure["error"]) {
   if (failure?.code === 190) return "O acesso ao Instagram expirou ou foi revogado. Conecte a conta de novo.";
@@ -32,22 +44,25 @@ function graphMessage(failure: GraphFailure["error"]) {
   return `A Meta recusou: ${failure?.error_user_msg ?? failure?.message ?? "erro desconhecido"}`;
 }
 
-async function graph<T>(path: string, token: string, init?: { method: "POST"; body?: unknown }): Promise<T> {
+/** A lista de directs estoura na Meta enquanto o app não tem acesso avançado (muitas conversas de quem não tem função no app). */
+const isDirectsPending = (failure: GraphFailure["error"]) => failure?.error_subcode === 2534084 || failure?.code === -2 || (failure?.code === 1 && /reduce the amount of data/i.test(failure.message ?? ""));
+
+async function graph<T>(path: string, token: string, init?: { method?: "POST"; body?: unknown; timeoutMs?: number }): Promise<T> {
   let response: Response;
   try {
     response = await fetch(`${GRAPH}/${path}`, {
       method: init?.method ?? "GET",
       headers: { Authorization: `Bearer ${token}`, ...(init?.body ? { "Content-Type": "application/json" } : {}) },
       body: init?.body ? JSON.stringify(init.body) : undefined,
-      signal: AbortSignal.timeout(20_000),
+      signal: AbortSignal.timeout(init?.timeoutMs ?? 20_000),
       cache: "no-store",
     });
   } catch (error) {
     console.error("[instagram] sem resposta da Meta:", error instanceof Error ? error.message : error);
-    throw new InstagramError("A Meta não respondeu. Confira no Instagram antes de tentar de novo.", 502);
+    throw new InstagramError("A Meta não respondeu. Confira no Instagram antes de tentar de novo.", 502, init?.method !== "POST");
   }
   const body = (await response.json().catch(() => ({}))) as T & GraphFailure;
-  if (!response.ok || body.error) throw new InstagramError(graphMessage(body.error), 502);
+  if (!response.ok || body.error) throw new InstagramError(graphMessage(body.error), 502, isDirectsPending(body.error));
   return body;
 }
 
@@ -133,7 +148,7 @@ export async function connectAccount(input: { token: string; pageId?: string; us
   await graph(`${page.id}/subscribed_apps?subscribed_fields=messages,feed`, page.access_token!, { method: "POST" })
     .catch(() => graph(`${page.id}/subscribed_apps?subscribed_fields=feed`, page.access_token!, { method: "POST" }));
 
-  const data = { igUserId: instagram.id, pageId: page.id, username: instagram.username ?? "", pictureUrl: instagram.profile_picture_url ?? null, tokenEnc: encrypt(page.access_token!), connectedByName: input.userName, lastError: null };
+  const data = { igUserId: instagram.id, pageId: page.id, username: instagram.username ?? "", pictureUrl: instagram.profile_picture_url ?? null, tokenEnc: encrypt(page.access_token!), connectedByName: input.userName, lastError: null, directsPendingAt: null };
   await prisma.instagramAccount.upsert({ where: { id: ACCOUNT_ID }, create: { id: ACCOUNT_ID, ...data }, update: data });
   return { username: data.username };
 }
@@ -145,33 +160,146 @@ export async function disconnectAccount() {
 
 // ---- Gravação ----
 const DUPLICATE_MS = 10_000;
+/** Consulta periódica só completa avisos perdidos: conversa velha não volta para a fila. */
+const SYNC_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+/** Direct escrito no aplicativo do Instagram, fora do CRM. */
+const APP_AUTHOR = "Instagram do aparelho";
+const UNKNOWN_NAME = "Cliente do Instagram";
+const DELETED_TEXT = "Mensagem apagada pelo cliente";
+/** Anexos que viram arquivo na conversa; os demais (post, reel, story) mantêm o rótulo junto da mídia. */
+const PLAIN_FILES = new Set(["image", "video", "audio", "file"]);
 
-async function saveMessage(event: InstagramMessageEvent, account: Account, source: "webhook" | "sync") {
-  if (await prisma.instagramMessage.findUnique({ where: { id: event.id }, select: { id: true } })) return false;
-  // Garantia caso a consulta traga a mesma mensagem com outro id.
+const addressOf = (personId: string) => `${INSTAGRAM_PREFIX}${personId}`;
+const isDuplicate = (error: unknown) => error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002";
+
+/** Contato da pessoa: o da conversa mais recente (pode ter sido unificado com o cadastro) ou um novo. */
+async function contactFor(personId: string, username?: string | null) {
+  const last = await prisma.chatConversation.findFirst({ where: { phone: addressOf(personId) }, orderBy: { createdAt: "desc" }, select: { contactId: true, channelHandle: true } });
+  if (last) return { contactId: last.contactId, handle: last.channelHandle ?? username ?? null };
+  const sourceKey = `instagram:${personId}`;
+  const create = { sourceKey, name: username ? `@${username}` : UNKNOWN_NAME };
+  const contact = await prisma.contact.upsert({ where: { sourceKey }, create, update: {}, select: { id: true } }).catch(async (error: unknown) => {
+    // Duas mensagens da mesma pessoa nova ao mesmo tempo: quem perdeu a corrida usa o contato criado.
+    if (!isDuplicate(error)) throw error;
+    return prisma.contact.findUniqueOrThrow({ where: { sourceKey }, select: { id: true } });
+  });
+  return { contactId: contact.id, handle: username ?? null };
+}
+
+/** O aviso do que o próprio CRM enviou pode chegar antes da resposta da Meta: casa com a mensagem que está saindo. */
+async function claimOutgoing(phone: string, event: InstagramMessageEvent) {
+  const sending = await prisma.chatMessage.findFirst({
+    where: {
+      conversation: { phone }, author: { in: ["agent", "bot"] }, delivery: "sending", externalId: null, createdAt: { gte: new Date(Date.now() - 2 * 60_000) },
+      ...(event.text ? { text: event.text } : { attachment: { not: Prisma.DbNull } }),
+    },
+    orderBy: { createdAt: "asc" },
+    select: { id: true },
+  });
+  if (!sending) return false;
+  const { count } = await prisma.chatMessage.updateMany({ where: { id: sending.id, externalId: null }, data: { externalId: event.id, delivery: "sent" } });
+  return count > 0;
+}
+
+/** Direct vira mensagem do atendimento, nas mesmas filas do WhatsApp. Devolve false quando já existia ou não entra. */
+async function saveMessage(event: InstagramMessageEvent, source: "webhook" | "sync") {
+  if (await prisma.chatMessage.findUnique({ where: { externalId: event.id }, select: { id: true } })) return false;
+  const phone = addressOf(event.threadId);
+  const author = event.inbound ? "customer" : "agent";
   if (source === "sync") {
-    const twin = await prisma.instagramMessage.findFirst({
-      where: { threadId: event.threadId, inbound: event.inbound, text: event.text, createdAt: { gte: new Date(event.at.getTime() - DUPLICATE_MS), lte: new Date(event.at.getTime() + DUPLICATE_MS) } },
+    if (Date.now() - event.at.getTime() > SYNC_MAX_AGE_MS) return false;
+    // Garantia caso a consulta traga a mesma mensagem com outro id.
+    const twin = await prisma.chatMessage.findFirst({
+      where: { conversation: { phone }, author, ...(event.text ? { text: event.text } : {}), createdAt: { gte: new Date(event.at.getTime() - DUPLICATE_MS), lte: new Date(event.at.getTime() + DUPLICATE_MS) } },
       select: { id: true },
     });
     if (twin) return false;
   }
-  const preview = messagePreview(event);
-  await prisma.instagramThread.createMany({ data: [{ id: event.threadId, username: event.username ?? "", preview, lastMessageAt: event.at }], skipDuplicates: true });
-  const { count } = await prisma.instagramMessage.createMany({
-    data: [{ id: event.id, threadId: event.threadId, inbound: event.inbound, text: event.text, attachments: event.attachments.length ? event.attachments : undefined, createdAt: event.at }],
-    skipDuplicates: true,
-  });
-  if (!count) return false;
-  await touchThread(event.threadId, event.inbound, event.at, preview, event.inbound && (source === "webhook" || event.at > account.connectedAt));
+  if (!event.inbound && (await claimOutgoing(phone, event))) return false;
+  // "Obrigado" logo depois de encerrar fica na conversa encerrada, sem abrir outra (mesma regra do WhatsApp).
+  if (event.inbound && !event.attachments.length && (await absorbPostCloseCourtesy({ externalId: event.id, phone, text: event.text, isText: true, receivedAt: event.at }))) return true;
+
+  const { contactId, handle } = await contactFor(event.threadId, event.username);
+  const latest = event.inbound ? null : await prisma.chatConversation.findFirst({ where: { phone }, orderBy: [{ closedAt: { sort: "desc", nulls: "first" } }, { createdAt: "desc" }] });
+  const { conversation, created } = latest ? { conversation: latest, created: false } : await openConversationFor(contactId, phone, handle);
+  // Conversa que a loja começou pelo aplicativo: ninguém está esperando resposta.
+  if (created && !event.inbound) await prisma.chatConversation.update({ where: { id: conversation.id }, data: { status: "in_progress", waitingSince: null } });
+
+  const story = event.attachments.find((file) => file.type === "story_reply");
+  const files = event.attachments.filter((file) => file.type !== "story_reply");
+  const quoted = event.replyToId ? await prisma.chatMessage.findUnique({ where: { externalId: event.replyToId }, select: { id: true, author: true, authorName: true, text: true } }) : null;
+  const replyTo = quoted
+    ? { author: quoted.authorName ?? (quoted.author === "customer" ? "Cliente" : "Atendimento"), text: quoted.text.slice(0, 300), messageId: quoted.id }
+    : story ? { author: "Story", text: "Resposta ao seu story" } : null;
+  // Cada mensagem do atendimento leva um anexo: os demais entram em seguida, com o id derivado do original.
+  const parts = files.length ? files : [null];
+  try {
+    for (const [index, file] of parts.entries()) {
+      await prisma.chatMessage.create({
+        data: {
+          conversationId: conversation.id, author,
+          ...(event.inbound ? {} : { authorName: APP_AUTHOR, delivery: "sent" as const }),
+          text: (index === 0 && event.text) || (file ? attachmentLabel(file.type) : "Mensagem"),
+          externalId: index === 0 ? event.id : `${event.id}#${index}`,
+          createdAt: new Date(event.at.getTime() + index),
+          ...(index === 0 && replyTo ? { replyTo } : {}),
+          ...(file ? { metaRaw: { instagram: { type: file.type, url: file.url } } } : {}),
+        },
+      });
+    }
+  } catch (error) {
+    if (isDuplicate(error)) return false;
+    throw error;
+  }
+
+  // Aviso atrasado não volta a conversa no tempo.
+  const id = conversation.id;
+  await prisma.chatConversation.update({ where: { id }, data: { unreadCount: event.inbound ? { increment: 1 } : 0 } });
+  await prisma.chatConversation.updateMany({ where: { id, OR: [{ lastMessageAt: null }, { lastMessageAt: { lt: event.at } }] }, data: { lastMessageAt: event.at } });
+  if (event.inbound) {
+    await prisma.chatConversation.updateMany({ where: { id, OR: [{ lastInboundAt: null }, { lastInboundAt: { lt: event.at } }] }, data: { lastInboundAt: event.at } });
+    await prisma.chatConversation.updateMany({ where: { id, waitingSince: null, status: { not: "bot" } }, data: { waitingSince: event.at } });
+  }
   return true;
 }
 
-/** Evento atrasado não volta a conversa no tempo. */
-async function touchThread(id: string, inbound: boolean, at: Date, preview: string, countUnread: boolean) {
-  await prisma.instagramThread.updateMany({ where: { id, lastMessageAt: { lte: at } }, data: { lastMessageAt: at, preview, ...(inbound ? {} : { unread: 0 }) } });
-  if (inbound) await prisma.instagramThread.updateMany({ where: { id, OR: [{ lastInboundAt: null }, { lastInboundAt: { lt: at } }] }, data: { lastInboundAt: at } });
-  if (countUnread) await prisma.instagramThread.update({ where: { id }, data: { unread: { increment: 1 } } });
+const kindOf = (type: string, mime: string): AttachmentKind =>
+  type === "audio" || mime.startsWith("audio/") ? "audio" : mime.startsWith("image/") ? "image" : mime.startsWith("video/") ? "video" : "document";
+
+/** Guarda os arquivos recebidos (o endereço da Meta expira). Se não baixar, fica o rótulo do tipo na conversa. */
+async function storeFiles(event: InstagramMessageEvent) {
+  const files = event.attachments.filter((file) => file.type !== "story_reply");
+  for (const [index, file] of files.entries()) {
+    if (!file.url) continue;
+    const message = await prisma.chatMessage.findUnique({ where: { externalId: index === 0 ? event.id : `${event.id}#${index}` }, select: { id: true, text: true, attachment: true, author: true } });
+    if (!message || message.attachment) continue;
+    const label = attachmentLabel(file.type);
+    try {
+      const { buffer, mime: received } = await downloadPublicMedia(file.url, MAX_MEDIA_BYTES);
+      const mime = file.type === "audio" ? received.replace(/^video\//, "audio/") : received;
+      if (mime.startsWith("text/html")) throw new Error("endereço de página, não de arquivo");
+      await ensureBucket();
+      const name = safeFileName(`${label}.${extensionFor(mime)}`);
+      const { key } = await uploadFile(buffer, name, mime, "chat");
+      const attachment: ChatAttachment = { kind: kindOf(file.type, mime), name, mime, size: buffer.length, key };
+      await prisma.chatMessage.update({ where: { id: message.id }, data: { attachment: attachment as unknown as Prisma.InputJsonValue, text: PLAIN_FILES.has(file.type) && message.text === label ? "" : message.text } });
+      if (attachment.kind === "audio" && message.author === "customer") void transcribeMessageAudio(message.id);
+    } catch (error) {
+      console.error(`[instagram] anexo ${file.type} não guardado:`, error instanceof Error ? error.message : error);
+      // Post ou reel compartilhado pode vir só como link: ele fica na mensagem para a equipe abrir.
+      if (/^https:\/\/(www\.)?instagram\.com\//.test(file.url) && message.text === label) await prisma.chatMessage.update({ where: { id: message.id }, data: { text: `${label}\n${file.url}` } });
+    }
+  }
+}
+
+/** Cliente apagou o direct: o conteúdo sai do CRM também (regra da Meta). */
+async function eraseMessage(id: string) {
+  const rows = await prisma.chatMessage.findMany({ where: { OR: [{ externalId: id }, { externalId: { startsWith: `${id}#` } }] }, select: { id: true, attachment: true } });
+  for (const row of rows) {
+    await prisma.chatMessage.update({ where: { id: row.id }, data: { text: DELETED_TEXT, attachment: Prisma.DbNull, metaRaw: Prisma.DbNull, transcription: null, transcriptionStatus: null } });
+    const key = (row.attachment as ChatAttachment | null)?.key;
+    if (key) await deleteFile(key).catch((error) => console.error("[instagram] arquivo apagado não removido:", error));
+  }
 }
 
 async function saveComment(event: InstagramCommentEvent) {
@@ -205,31 +333,39 @@ async function saveMedia(media: RawMedia) {
   await prisma.instagramMedia.upsert({ where: { id: media.id }, create: { id: media.id, ...data }, update: data });
 }
 
-/** Nome e foto de quem mandou direct; falha aqui não atrapalha a conversa. */
-async function refreshProfile(threadId: string, token: string) {
-  const thread = await prisma.instagramThread.findUnique({ where: { id: threadId }, select: { profileAt: true } });
-  if (!thread || (thread.profileAt && Date.now() - thread.profileAt.getTime() < PROFILE_TTL_MS)) return;
-  const profile = await graph<{ name?: string; username?: string; profile_pic?: string }>(`${threadId}?fields=name,username,profile_pic`, token).catch(() => null);
-  await prisma.instagramThread.update({
-    where: { id: threadId },
-    data: { profileAt: new Date(), ...(profile?.username ? { username: profile.username } : {}), ...(profile?.name ? { name: profile.name } : {}), ...(profile?.profile_pic ? { pictureUrl: profile.profile_pic } : {}) },
-  });
+/** Nome e @ de quem mandou direct; falha aqui não atrapalha a conversa. */
+async function refreshProfile(personId: string, token: string) {
+  const phone = addressOf(personId);
+  const row = await prisma.chatConversation.findFirst({ where: { phone }, orderBy: { createdAt: "desc" }, select: { channelHandle: true, contact: { select: { id: true, name: true } } } });
+  if (!row) return;
+  // Nome editado pela equipe nunca é trocado.
+  const provisional = row.contact.name === UNKNOWN_NAME || row.contact.name.startsWith("@");
+  if (row.channelHandle && !provisional) return;
+  const profile = await graph<{ name?: string; username?: string }>(`${personId}?fields=name,username`, token).catch(() => null);
+  if (!profile) return;
+  if (profile.username) await prisma.chatConversation.updateMany({ where: { phone }, data: { channelHandle: profile.username } });
+  const name = profile.name?.trim() || (profile.username ? `@${profile.username}` : "");
+  if (provisional && name && name !== row.contact.name) await prisma.contact.update({ where: { id: row.contact.id }, data: { name } });
 }
 
 /** Grava os eventos do webhook. Repetir o mesmo evento não duplica nada (a Meta reenvia em caso de erro). */
-export async function applyEvents(events: InstagramEvent[], account: Account) {
+export async function applyEvents(events: InstagramEvent[]) {
   for (const event of events) {
-    if (event.kind === "message") await saveMessage(event, account, "webhook");
+    if (event.kind === "message") await saveMessage(event, "webhook");
     else if (event.kind === "comment") await saveComment(event);
-    else await prisma.instagramMessage.updateMany({ where: { id: event.id }, data: { deleted: true, text: "", attachments: [] } });
+    else await eraseMessage(event.id);
   }
+  if (events.some((event) => event.kind === "message" && event.inbound)) await distributeWaiting().catch((error) => console.error("[instagram] rodízio da fila:", error));
+  if (events.some((event) => event.kind !== "comment")) notifyChatChange();
   await prisma.instagramAccount.updateMany({ where: { id: ACCOUNT_ID }, data: { lastWebhookAt: new Date() } });
 }
 
-/** Complementos do webhook que dependem da Meta (perfil e post); rodam depois da resposta. */
+/** Complementos do webhook que dependem da Meta (perfil, arquivos e post); rodam depois da resposta. */
 export async function enrichEvents(events: InstagramEvent[], account: Account) {
   const token = decrypt(account.tokenEnc);
   for (const threadId of new Set(events.flatMap((event) => (event.kind === "message" ? [event.threadId] : [])))) await refreshProfile(threadId, token);
+  for (const event of events) if (event.kind === "message") await storeFiles(event);
+  if (events.some((event) => event.kind === "message")) notifyChatChange();
   for (const mediaId of new Set(events.flatMap((event) => (event.kind === "comment" ? [event.mediaId] : [])))) {
     if (await prisma.instagramMedia.findUnique({ where: { id: mediaId }, select: { id: true } })) continue;
     await saveMedia(await graph<RawMedia>(`${mediaId}?fields=${MEDIA_FIELDS}`, token));
@@ -257,14 +393,20 @@ export async function syncInstagram(): Promise<{ error: string | null } | null> 
       for (const event of parseMediaComments(media.id, media.comments?.data ?? [], account)) await saveComment(event);
     }
   });
-  await attempt("Directs", async (token) => {
-    const { data = [] } = await graph<{ data?: RawConversation[] }>(`${account.pageId}/conversations?platform=instagram&limit=20&fields=id,participants,messages.limit(20){id,created_time,from,message,attachments}`, token);
-    for (const conversation of data) {
-      const events = parseConversation(conversation, account);
-      let added = false;
-      for (const event of events) added = (await saveMessage(event, account, "sync")) || added;
-      if (added) await refreshProfile(events[0].threadId, token);
+  if (!account.directsPendingAt || Date.now() - account.directsPendingAt.getTime() >= DIRECTS_RETRY_MS) await attempt("Directs", async (token) => {
+    let pendingAt: Date | null = null;
+    try {
+      const { data = [] } = await graph<{ data?: RawConversation[] }>(`${account.pageId}/conversations?platform=instagram&limit=10&fields=id,participants,messages.limit(10){id,created_time,from,message,attachments}`, token, { timeoutMs: DIRECTS_TIMEOUT_MS });
+      for (const conversation of data) {
+        const added: InstagramEvent[] = [];
+        for (const event of parseConversation(conversation, account)) if (await saveMessage(event, "sync")) added.push(event);
+        if (added.length) await enrichEvents(added, account);
+      }
+    } catch (error) {
+      if (!(error instanceof InstagramError && error.directsPending)) throw error;
+      pendingAt = new Date();
     }
+    await prisma.instagramAccount.updateMany({ where: { id: ACCOUNT_ID }, data: { directsPendingAt: pendingAt } });
   });
   const error = errors.length ? errors.join(" ") : null;
   await prisma.instagramAccount.updateMany({ where: { id: ACCOUNT_ID }, data: { lastSyncAt: new Date(), lastError: error } });
@@ -274,21 +416,46 @@ export async function syncInstagram(): Promise<{ error: string | null } | null> 
 // ---- Ações da equipe ----
 function checkDirectText(text: string) {
   if (!text) throw new InstagramError("Escreva a mensagem.");
-  if (byteLength(text) > DIRECT_MAX_BYTES) throw new InstagramError("Mensagem longa demais para o direct. Divida em duas.");
+  if (byteLength(text) > DIRECT_MAX_BYTES) throw new InstagramError(TOO_LONG);
 }
 
-export async function sendDirect(threadId: string, rawText: string, userName: string) {
-  const text = rawText.trim();
-  checkDirectText(text);
+const TOO_LONG = "Mensagem longa demais para o direct (limite de 1000 caracteres). Divida em duas.";
+const MAX_IMAGE_BYTES = 8 * 1024 * 1024;
+
+/** Como o arquivo vai no direct; null = o Instagram não aceita. */
+function directFileType(file: Pick<ChatAttachment, "kind" | "mime" | "size">) {
+  const mime = file.mime.split(";")[0].toLowerCase();
+  if (file.kind === "audio") return "audio";
+  if (/^image\/(jpeg|png|gif)$/.test(mime)) return file.size <= MAX_IMAGE_BYTES ? "image" : null;
+  if (/^video\/(mp4|quicktime)$/.test(mime)) return "video";
+  return mime === "application/pdf" ? "file" : null;
+}
+
+/** Motivo para nem tentar o envio (antes de gravar a mensagem), ou null. */
+export function directProblem(text: string, file?: Pick<ChatAttachment, "kind" | "mime" | "size">) {
+  if (byteLength(text) > DIRECT_MAX_BYTES) return TOO_LONG;
+  return file && !directFileType(file) ? "O Instagram só aceita foto (até 8 MB), vídeo mp4, áudio e PDF." : null;
+}
+
+/** Envio do atendimento. Mesmo formato de retorno do WhatsApp, para a conversa tratar os dois canais igual. */
+async function sendToPerson(phone: string, message: Record<string, unknown>, replyToId?: string) {
   const { account, token } = await requireAccount();
-  const thread = await prisma.instagramThread.findUnique({ where: { id: threadId } });
-  if (!thread) throw new InstagramError("Conversa não encontrada.", 404);
-  if (!thread.lastInboundAt || !insideWindow(thread.lastInboundAt)) throw new InstagramError("Passaram 24 h da última mensagem do cliente: o Instagram só libera a resposta quando ele escrever de novo.", 409);
-  const sent = await graph<{ message_id: string }>(`${account.pageId}/messages`, token, { method: "POST", body: { recipient: { id: threadId }, message: { text } } });
-  const at = new Date();
-  // O eco do webhook pode chegar antes: nesse caso só completa quem enviou.
-  await prisma.instagramMessage.upsert({ where: { id: sent.message_id }, create: { id: sent.message_id, threadId, inbound: false, text, sentByName: userName, createdAt: at }, update: { sentByName: userName } });
-  await touchThread(threadId, false, at, text.slice(0, 160), false);
+  const sent = await graph<{ message_id: string }>(`${account.pageId}/messages`, token, {
+    method: "POST", timeoutMs: 60_000,
+    body: { recipient: { id: phone.slice(INSTAGRAM_PREFIX.length) }, message, ...(replyToId ? { reply_to: { mid: replyToId } } : {}) },
+  });
+  return { messages: [{ id: sent.message_id }] };
+}
+
+export function sendDirectText(phone: string, text: string, replyToId?: string) {
+  checkDirectText(text);
+  return sendToPerson(phone, { text }, replyToId);
+}
+
+export function sendDirectFile(phone: string, file: ChatAttachment, replyToId?: string) {
+  const type = directFileType(file);
+  if (!type) throw new InstagramError("O Instagram não aceita este tipo de arquivo.");
+  return sendToPerson(phone, { attachment: { type, payload: { url: signMediaLink(file) } } }, replyToId);
 }
 
 async function findComment(id: string) {
@@ -310,7 +477,7 @@ export async function replyComment(id: string, rawText: string, userName: string
   await prisma.instagramComment.update({ where: { id }, data: { replyText: message, handledAt: new Date(), handledByName: userName } });
 }
 
-export async function privateReplyComment(id: string, rawText: string, userName: string) {
+export async function privateReplyComment(id: string, rawText: string, user: { id: string; name: string }) {
   const text = rawText.trim();
   checkDirectText(text);
   const comment = await findComment(id);
@@ -319,11 +486,20 @@ export async function privateReplyComment(id: string, rawText: string, userName:
   const { account, token } = await requireAccount();
   const sent = await graph<{ recipient_id?: string; message_id?: string }>(`${account.pageId}/messages`, token, { method: "POST", body: { recipient: { comment_id: id }, message: { text } } });
   const at = new Date();
-  await prisma.instagramComment.update({ where: { id }, data: { privateReplyText: text, handledAt: at, handledByName: userName } });
+  await prisma.instagramComment.update({ where: { id }, data: { privateReplyText: text, handledAt: at, handledByName: user.name } });
   if (!sent.recipient_id || !sent.message_id) return;
-  await prisma.instagramThread.createMany({ data: [{ id: sent.recipient_id, username: comment.username, preview: text.slice(0, 160), lastMessageAt: at }], skipDuplicates: true });
-  await prisma.instagramMessage.upsert({ where: { id: sent.message_id }, create: { id: sent.message_id, threadId: sent.recipient_id, inbound: false, text, sentByName: userName, createdAt: at }, update: { sentByName: userName } });
-  await touchThread(sent.recipient_id, false, at, text.slice(0, 160), false);
+  // A resposta entra nos Directs já com quem respondeu; quando o cliente escrever de volta, segue na mesma conversa.
+  const { contactId, handle } = await contactFor(sent.recipient_id, comment.username);
+  const { conversation, created } = await openConversationFor(contactId, addressOf(sent.recipient_id), handle);
+  if (created) await prisma.chatConversation.update({ where: { id: conversation.id }, data: { status: "in_progress", assigneeId: user.id, waitingSince: null } });
+  // O aviso da Meta pode ter gravado antes: nesse caso só completa quem enviou.
+  await prisma.chatMessage.upsert({
+    where: { externalId: sent.message_id },
+    create: { conversationId: conversation.id, author: "agent", authorUserId: user.id, authorName: user.name, text, delivery: "sent", externalId: sent.message_id, createdAt: at },
+    update: { authorUserId: user.id, authorName: user.name },
+  });
+  await prisma.chatConversation.update({ where: { id: conversation.id }, data: { lastMessageAt: at } });
+  notifyChatChange();
 }
 
 export async function setCommentHidden(id: string, hidden: boolean) {

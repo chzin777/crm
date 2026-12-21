@@ -114,7 +114,8 @@ export function MobileDrawer({ open, onClose, onSearch }: { open: boolean; onClo
 
 function BottomBarInner({ onMenu }: { onMenu: () => void }) {
   const pathname = usePathname();
-  const inConversation = pathname === "/chat" && !!useSearchParams().get("c");
+  const openConversation = !!useSearchParams().get("c");
+  const inConversation = openConversation && (pathname === "/chat" || pathname === "/instagram");
   const typing = useTyping();
   const { modules } = usePermissions();
   const canAccess = (href: string) => canAccessModule(moduleForPath(href), modules);

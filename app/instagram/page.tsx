@@ -1,27 +1,30 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import { AtSign, RefreshCw, Settings } from "lucide-react";
-import { PageHeader, pageSecondaryButton } from "@/components/PageHeader";
+import { Suspense, useCallback, useEffect, useState } from "react";
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import { AtSign, MessageCircle, RefreshCw, Send, Settings } from "lucide-react";
 import { api } from "@/components/brasil-points/shared";
-import { EmptyState, SegmentedControl } from "@/components/dashboard/DashboardKit";
+import { ChatWorkspace } from "@/components/chat/ChatWorkspace";
+import { CommentsTab } from "@/components/instagram/CommentsTab";
+import { errorText, REFRESH_MS, type InstagramStatus } from "@/components/instagram/types";
 import { LoadingSpinner } from "@/components/LoadingSpinner";
 import { useToast } from "@/components/ToastProvider";
-import { CommentsTab } from "@/components/instagram/CommentsTab";
-import { ConnectionDialog } from "@/components/instagram/ConnectionDialog";
-import { DirectsTab } from "@/components/instagram/DirectsTab";
-import { dateTime, errorText, REFRESH_MS, type InstagramStatus } from "@/components/instagram/types";
 
-type Tab = "directs" | "comments";
+const TABS = [
+  { id: "directs", label: "Directs", icon: Send, href: "/instagram" },
+  { id: "comentarios", label: "Comentários", icon: MessageCircle, href: "/instagram?aba=comentarios" },
+] as const;
 
-/** Instagram: directs e comentários dos posts da conta da empresa. */
-export default function InstagramPage() {
+/** Instagram: directs no mesmo atendimento do WhatsApp e comentários dos posts. */
+function InstagramWorkspace() {
   const toast = useToast();
-  const [tab, setTab] = useState<Tab>("directs");
+  const params = useSearchParams();
+  const tab = params.get("aba") === "comentarios" ? "comentarios" : "directs";
   const [status, setStatus] = useState<InstagramStatus | null>(null);
   const [failed, setFailed] = useState(false);
-  const [configuring, setConfiguring] = useState(false);
   const [syncing, setSyncing] = useState(false);
+  const [refreshKey, setRefreshKey] = useState(0);
 
   const load = useCallback(() => api<InstagramStatus>("/api/instagram").then((data) => { setStatus(data); setFailed(false); }).catch(() => setFailed(true)), []);
   const refresh = useCallback(() => void load(), [load]);
@@ -37,27 +40,62 @@ export default function InstagramPage() {
       await api("/api/instagram/sync", { method: "POST" });
       toast.success("Instagram atualizado");
     } catch (error) {
-      toast.error("Não foi possível atualizar", errorText(error), { duration: 9000 });
+      toast.error("Não foi possível atualizar", errorText(error));
     } finally {
       setSyncing(false);
+      setRefreshKey((value) => value + 1);
       refresh();
     }
   };
 
-  const account = status?.account;
-  const hasHistory = Boolean(status && (status.account || status.unread || status.pending));
+  const counts = { directs: status?.unread ?? 0, comentarios: status?.pending ?? 0 };
+  // Celular com a conversa aberta: a barra das abas some e a conversa usa a tela toda, como no /chat.
+  const inConversation = tab === "directs" && Boolean(params.get("c"));
+
   return (
-    <main className="w-full min-w-0 space-y-4 pb-24">
-      <PageHeader title="Instagram" description="Directs e comentários dos posts, respondidos por aqui." meta={account ? `@${account.username}${account.lastSyncAt ? ` · atualizado em ${dateTime(account.lastSyncAt)}` : ""}` : undefined}>
-        {hasHistory && <SegmentedControl<Tab> label="Seção" value={tab} onChange={setTab} options={[{ value: "directs", label: `Directs${status?.unread ? ` (${status.unread})` : ""}` }, { value: "comments", label: `Comentários${status?.pending ? ` (${status.pending})` : ""}` }]} />}
-        {account && <button type="button" onClick={() => void sync()} disabled={syncing} className={pageSecondaryButton}><RefreshCw className={`h-4 w-4 ${syncing ? "animate-spin" : ""}`} />Atualizar</button>}
-        {status?.canConfigure && <button type="button" onClick={() => setConfiguring(true)} className={pageSecondaryButton}><Settings className="h-4 w-4" />Conexão</button>}
-      </PageHeader>
-      {account?.lastError && <p role="alert" className="break-words rounded-xl border border-[#F7915E]/40 bg-[#F7915E]/10 px-4 py-3 text-sm text-slate-700 dark:text-slate-200">{account.lastError}</p>}
-      {!status ? <div className="py-16">{failed ? <EmptyState icon={AtSign} title="Não foi possível carregar" text="Tentando de novo em instantes." /> : <LoadingSpinner label="Carregando Instagram..." />}</div>
-        : !hasHistory ? <EmptyState icon={AtSign} title="Conecte a conta do Instagram" text={status.canConfigure ? "Use o botão Conexão, no topo da página." : "Peça a um administrador para conectar a conta."} />
-        : tab === "directs" ? <DirectsTab onChange={refresh} /> : <CommentsTab onChange={refresh} />}
-      {configuring && status && <ConnectionDialog status={status} onClose={() => setConfiguring(false)} onChange={refresh} />}
-    </main>
+    <div className="flex h-full w-full flex-col overflow-hidden bg-white dark:bg-[#07194f]">
+      <header className={`h-12 shrink-0 items-center gap-2 border-t border-slate-200/80 px-3 dark:border-slate-800 ${inConversation ? "hidden md:flex" : "flex"}`}>
+        <h1 className="sr-only">Instagram</h1>
+        <nav aria-label="Seções do Instagram" className="flex h-full min-w-0 items-stretch gap-1">
+          {TABS.map(({ id, label, icon: Icon, href }) => {
+            const active = tab === id;
+            return (
+              <Link key={id} href={href} aria-current={active ? "page" : undefined} className={`relative inline-flex cursor-pointer items-center gap-2 px-3 text-sm font-semibold transition-colors ${active ? "text-[#051647] dark:text-white" : "text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white"}`}>
+                <Icon className="h-4 w-4" />
+                {label}
+                {counts[id] > 0 && <span className="grid h-[18px] min-w-[18px] place-items-center rounded-full bg-[#C4D600] px-1 text-[10px] font-bold tabular-nums text-[#051647]">{counts[id] > 99 ? "99+" : counts[id]}</span>}
+                {active && <span aria-hidden className="absolute inset-x-2 bottom-0 h-0.5 rounded-full bg-[#C4D600]" />}
+              </Link>
+            );
+          })}
+        </nav>
+        {status?.account && (
+          <div className="ml-auto flex min-w-0 items-center gap-1">
+            <span className="hidden min-w-0 items-center gap-1.5 truncate text-xs font-medium text-slate-500 sm:inline-flex dark:text-slate-400"><AtSign className="h-3.5 w-3.5 shrink-0" />{status.account.username}</span>
+            <button type="button" onClick={() => void sync()} disabled={syncing} title="Buscar novidades no Instagram" aria-label="Buscar novidades no Instagram" className="grid h-8 w-8 shrink-0 cursor-pointer place-items-center rounded-lg text-slate-500 hover:bg-slate-100 disabled:cursor-wait disabled:opacity-60 dark:text-slate-300 dark:hover:bg-white/10">
+              <RefreshCw className={`h-4 w-4 ${syncing ? "animate-spin" : ""}`} />
+            </button>
+          </div>
+        )}
+      </header>
+      {status && !status.account && (
+        <div className="flex shrink-0 flex-wrap items-center gap-2 border-t border-[#F7915E]/40 bg-[#F7915E]/10 px-4 py-2 text-xs text-slate-700 dark:text-slate-200">
+          <span>Nenhuma conta do Instagram conectada: mensagens e comentários novos não chegam.</span>
+          {status.canConfigure && <Link href="/configuracoes#instagram" className="inline-flex cursor-pointer items-center gap-1 font-semibold text-[#002187] hover:underline dark:text-[#C4D600]"><Settings className="h-3.5 w-3.5" />Conectar em Configurações</Link>}
+        </div>
+      )}
+      {failed && !status && <p role="alert" className="shrink-0 border-t border-slate-200 px-4 py-2 text-xs text-slate-500 dark:border-slate-800 dark:text-slate-400">Não foi possível carregar a situação do Instagram. Tentando de novo.</p>}
+      <div className="min-h-0 flex-1">
+        {tab === "directs" ? <ChatWorkspace channel="instagram" /> : <CommentsTab refreshKey={refreshKey} onChange={refresh} />}
+      </div>
+    </div>
+  );
+}
+
+export default function InstagramPage() {
+  return (
+    <Suspense fallback={<div className="flex h-full items-center justify-center"><LoadingSpinner label="Carregando Instagram..." size={32} /></div>}>
+      <InstagramWorkspace />
+    </Suspense>
   );
 }

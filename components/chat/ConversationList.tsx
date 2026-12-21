@@ -540,7 +540,7 @@ export function ConversationList({ items, counts, tab, onTab, search, onSearch, 
                     {/* Na busca, telefone e CPF mascarado diferenciam clientes com o mesmo nome. */}
                     {search.trim() && (
                       <p className="mt-0.5 truncate text-[11px] tabular-nums text-slate-500 dark:text-slate-400">
-                        {[phoneDisplay.show(item.phone), item.cpfMasked ? `CPF ${item.cpfMasked}` : null].filter(Boolean).join(" · ")}
+                        {[item.handle ? `@${item.handle}` : phoneDisplay.show(item.phone), item.cpfMasked ? `CPF ${item.cpfMasked}` : null].filter(Boolean).join(" · ")}
                       </p>
                     )}
                     {/* Com lixeira, a linha da prévia reserva o canto dela ao passar o mouse. */}

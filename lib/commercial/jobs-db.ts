@@ -286,6 +286,7 @@ export async function runBudgetRecovery(now = new Date()) {
   const rows = await prisma.chatConversation.findMany({
     where: {
       closedAt: null,
+      channel: "whatsapp",
       // Atendente humano na conversa: o acompanhamento automático nunca entra.
       assigneeId: null,
       status: { not: "in_progress" },

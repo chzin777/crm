@@ -6,7 +6,8 @@ import { listTemplates, sendMedia, sendTemplate, sendText } from "@/lib/meta-wha
 import { readFile, uploadFile } from "@/lib/minio";
 import type { ChatActor } from "@/lib/chat/access";
 import { addAudit, addSystemMessage, firstDispatch, isBlocked, isWindowOpen } from "@/lib/chat/conversation";
-import { convertToOggOpus } from "@/lib/chat/audio";
+import { isInstagramAddress } from "@/lib/chat/phone";
+import { convertToM4a, convertToOggOpus } from "@/lib/chat/audio";
 import { estimateVoiceSeconds } from "@/lib/chat/presence";
 import type { ChatAttachment } from "@/lib/chat/media-rules";
 import type { ChatInteractiveList } from "@/lib/chat/types";
@@ -39,6 +40,17 @@ export type OutgoingMessage = {
 };
 
 const failureText = (error: unknown) => (error instanceof Error ? error.message : "Falha ao enviar.").replace(/^Meta WhatsApp API:\s*/, "").slice(0, 500);
+
+// Importado só quando a conversa é do Instagram: o módulo também grava conversas e puxaria um ciclo.
+const instagram = () => import("@/lib/instagram/server");
+
+/** Texto pelo canal da conversa. */
+const sendTextTo = async (phone: string, text: string, replyToId?: string) =>
+  isInstagramAddress(phone) ? (await instagram()).sendDirectText(phone, text, replyToId) : sendText(phone, text, replyToId);
+
+const windowClosedText = (phone: string) => isInstagramAddress(phone)
+  ? "Faz mais de 24h desde a última mensagem do cliente. O Instagram só libera a resposta quando ele escrever de novo."
+  : "Faz mais de 24h desde a última mensagem do cliente. Envie um modelo aprovado.";
 
 /** Grava a tentativa e o resultado; a linha nunca é apagada, nem em caso de falha. */
 async function deliver(messageId: string, send: () => Promise<{ messages?: { id: string }[] }>) {
@@ -120,8 +132,8 @@ export async function retryFailedMessage(message: ChatMessage, conversation: Cha
   const meta = (message.metaMedia ?? {}) as { template?: unknown };
   if (message.attachment || meta.template || !message.text.trim()) throw new ChatRuleError("Reenvie modelos e arquivos pelo campo de mensagem.", 422, "not_text");
   if (await isBlocked(conversation.phone)) throw new ChatRuleError("Este número está bloqueado e não recebe mensagens.", 422, "blocked");
-  if (!isWindowOpen(conversation.lastInboundAt)) throw new ChatRuleError("Faz mais de 24h desde a última mensagem do cliente. Envie um modelo aprovado.", 422, "window_closed");
-  const sent = await resendAutomatic(message.id, () => sendText(conversation.phone, message.text));
+  if (!isWindowOpen(conversation.lastInboundAt)) throw new ChatRuleError(windowClosedText(conversation.phone), 422, "window_closed");
+  const sent = await resendAutomatic(message.id, () => sendTextTo(conversation.phone, message.text));
   if (!sent) throw new ChatRuleError("A mensagem já está sendo reenviada.", 409, "busy");
   return sent;
 }
@@ -173,7 +185,21 @@ async function templateHeader(found: Awaited<ReturnType<typeof templateText>>["f
   };
 }
 
+/** Direct: áudio em m4a e o arquivo vai por link assinado, que a Meta busca na hora. */
+async function sendInstagramAttachment(conversation: ChatConversation, messageId: string, attachment: ChatAttachment, replyToId?: string) {
+  let file = attachment;
+  if (attachment.kind === "audio") {
+    const bytes = await convertToM4a(await readFile(attachment.key));
+    const name = attachment.name.replace(/\.[^.]+$/, "") + ".m4a";
+    const { key } = await uploadFile(bytes, name, "audio/mp4", attachment.key.split("/").slice(0, -2).join("/"));
+    file = { ...attachment, key, name, mime: "audio/mp4", size: bytes.length };
+    await prisma.chatMessage.update({ where: { id: messageId }, data: { attachment: file as unknown as Prisma.InputJsonValue } });
+  }
+  return (await instagram()).sendDirectFile(conversation.phone, file, replyToId);
+}
+
 async function sendAttachment(conversation: ChatConversation, messageId: string, attachment: ChatAttachment, caption: string, replyToId?: string) {
+  if (isInstagramAddress(conversation.phone)) return sendInstagramAttachment(conversation, messageId, attachment, replyToId);
   let bytes = await readFile(attachment.key);
   let file = attachment;
 
@@ -222,7 +248,13 @@ export async function sendAgentMessage(actor: ChatActor, conversation: ChatConve
   if (conversation.closedAt && !input.reopen) throw new ChatRuleError("Conversa encerrada. Reabra para responder.", 409, "closed");
   if (await isBlocked(conversation.phone)) throw new ChatRuleError("Este número está bloqueado e não recebe mensagens.", 422, "blocked");
   if (!input.template && !isWindowOpen(conversation.lastInboundAt)) {
-    throw new ChatRuleError("Faz mais de 24h desde a última mensagem do cliente. Envie um modelo aprovado.", 422, "window_closed");
+    throw new ChatRuleError(windowClosedText(conversation.phone), 422, "window_closed");
+  }
+
+  if (isInstagramAddress(conversation.phone)) {
+    if (input.template) throw new ChatRuleError("Modelos são do WhatsApp e não valem no Instagram.", 422, "no_template");
+    const problem = (await instagram()).directProblem(input.text, input.attachment);
+    if (problem) throw new ChatRuleError(problem, 422, "instagram_rule");
   }
 
   // Só reabre depois das validações: envio recusado não deixa a conversa aberta à toa.
@@ -236,7 +268,8 @@ export async function sendAgentMessage(actor: ChatActor, conversation: ChatConve
   const text = sign ? signWithName(plain, actor.name) : plain;
   const template = input.template ? await templateText(input.template) : null;
   const quote = await loadQuote(conversation.id, input.replyToId);
-  const isAudio = input.attachment?.kind === "audio";
+  // Áudio não leva legenda, e no Instagram nenhum arquivo leva: o texto sai como outra mensagem.
+  const splitCaption = input.attachment?.kind === "audio" || (!!input.attachment && isInstagramAddress(conversation.phone));
   const attachment = input.attachment ?? input.template?.headerMedia;
 
   const message = await prisma.chatMessage.create({
@@ -245,7 +278,7 @@ export async function sendAgentMessage(actor: ChatActor, conversation: ChatConve
       author: "agent",
       authorUserId: actor.id,
       authorName: actor.name,
-      text: template?.text ?? (isAudio ? "" : text),
+      text: template?.text ?? (splitCaption ? "" : text),
       delivery: "sending",
       createdAt: now,
       ...(attachment ? { attachment: attachment as unknown as Prisma.InputJsonValue } : {}),
@@ -262,11 +295,11 @@ export async function sendAgentMessage(actor: ChatActor, conversation: ChatConve
     if (input.template) {
       return sendTemplate(conversation.phone, input.template.name, input.template.language, input.template.params, await templateHeader(template?.found, input.template.headerMedia), input.template.headerParams);
     }
-    if (input.attachment) return sendAttachment(conversation, message.id, input.attachment, isAudio ? "" : text, quote?.externalId);
-    return sendText(conversation.phone, text, quote?.externalId);
+    if (input.attachment) return sendAttachment(conversation, message.id, input.attachment, splitCaption ? "" : text, quote?.externalId);
+    return sendTextTo(conversation.phone, text, quote?.externalId);
   });
 
-  if (isAudio && text) {
+  if (splitCaption && text) {
     await sendAgentMessage(actor, { ...conversation, assigneeId: actor.id }, { text, internal: false });
   }
   return sent;
@@ -288,5 +321,5 @@ export async function sendAutomaticMessage(conversation: Pick<ChatConversation, 
     },
   });
   await prisma.chatConversation.update({ where: { id: conversation.id }, data: { lastMessageAt: now } });
-  return deliver(message.id, send ?? (() => sendText(conversation.phone, text)));
+  return deliver(message.id, send ?? (() => sendTextTo(conversation.phone, text)));
 }

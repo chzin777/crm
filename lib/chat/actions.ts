@@ -3,8 +3,9 @@ import type { ChatConversation } from "@/generated/prisma/client";
 import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import type { ChatActor } from "@/lib/chat/access";
-import { addAudit, addSystemMessage, isWindowOpen, readChatSettings } from "@/lib/chat/conversation";
+import { addAudit, addSystemMessage, isWindowOpen, openKeyOf, readChatSettings } from "@/lib/chat/conversation";
 import { ChatRuleError, sendAutomaticMessage } from "@/lib/chat/outbound";
+import { isInstagramAddress } from "@/lib/chat/phone";
 import { fillVariables } from "@/lib/chat/text";
 import { AI_RESUME_ACTION } from "@/lib/chat/ai-guard";
 import { aiTakeoverPatch } from "@/lib/chat/queue-rules";
@@ -122,13 +123,13 @@ export async function closeConversation(conversation: ChatConversation, actor: C
 
 export async function reopenConversation(actor: ChatActor, conversation: ChatConversation) {
   if (!conversation.closedAt) throw new ChatRuleError("Esta conversa já está aberta.", 409);
-  const other = await prisma.chatConversation.findUnique({ where: { openKey: conversation.contactId }, select: { id: true } });
+  const other = await prisma.chatConversation.findUnique({ where: { openKey: openKeyOf(conversation) }, select: { id: true } });
   if (other) throw new ChatRuleError("Este contato já tem outra conversa aberta.", 409, other.id);
 
   try {
     await prisma.chatConversation.update({
       where: { id: conversation.id },
-      data: { status: "in_progress", assigneeId: actor.id, closedAt: null, openKey: conversation.contactId, waitingSince: null, menuState: Prisma.DbNull },
+      data: { status: "in_progress", assigneeId: actor.id, closedAt: null, openKey: openKeyOf(conversation), waitingSince: null, menuState: Prisma.DbNull },
     });
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
@@ -145,6 +146,7 @@ export async function reopenConversation(actor: ChatActor, conversation: ChatCon
  * mensagens humanas anteriores deixam de valer para a guarda (lib/chat/ai-guard conta a partir desta auditoria).
  */
 export async function resumeAi(actor: ChatActor, conversation: ChatConversation) {
+  if (isInstagramAddress(conversation.phone)) throw new ChatRuleError("A IA não atende no Instagram.", 409);
   if (conversation.closedAt) throw new ChatRuleError("Conversa encerrada. Reabra para devolver para a IA.", 409);
   const state = conversation.menuState && typeof conversation.menuState === "object" ? (conversation.menuState as Record<string, unknown>) : {};
   await prisma.chatConversation.update({

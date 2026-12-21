@@ -17,7 +17,7 @@ const queueBody = z.object({
 });
 
 export async function GET() {
-  const guard = await requireChatActor(undefined, ["chat", "filas"]);
+  const guard = await requireChatActor(undefined, ["chat", "instagram", "filas"]);
   if (guard.response) return guard.response;
   return NextResponse.json({ data: await loadQueueBoard() });
 }

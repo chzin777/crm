@@ -1,17 +1,16 @@
-import type { InstagramAttachment } from "@/lib/instagram/payload";
-
 export type InstagramStatus = {
   canConfigure: boolean;
   unread: number;
   pending: number;
-  account: { username: string; lastSyncAt: string | null; lastWebhookAt: string | null; lastError: string | null } | null;
+  account: { username: string; lastSyncAt: string | null; lastWebhookAt: string | null; lastError: string | null; directsPending: boolean; connectedAt: string; connectedByName: string } | null;
   webhook: { url: string; verifyToken: string | null } | null;
 };
-export type Thread = { id: string; username: string; name: string; pictureUrl: string | null; preview: string; unread: number; lastMessageAt: string; lastInboundAt: string | null };
-export type Message = { id: string; inbound: boolean; text: string; attachments: InstagramAttachment[] | null; deleted: boolean; sentByName: string | null; createdAt: string };
+export type CommentFilter = "pending" | "all" | "hidden";
+export type Post = { id: string; total: number; pending: number; caption: string; permalink: string | null; imageUrl: string | null; createdAt: string | null };
 export type Comment = {
-  id: string; parentId: string | null; username: string; text: string; hidden: boolean; handledAt: string | null; handledByName: string | null;
+  id: string; mediaId: string; parentId: string | null; username: string; text: string; hidden: boolean; handledAt: string | null; handledByName: string | null;
   replyText: string | null; privateReplyText: string | null; createdAt: string;
+  parent: { username: string; text: string } | null;
   media: { caption: string; permalink: string | null; imageUrl: string | null } | null;
 };
 

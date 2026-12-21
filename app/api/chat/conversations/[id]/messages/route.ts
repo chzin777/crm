@@ -3,6 +3,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { chatError, conversationNotFound, findScopedConversation, requireChatActor, scopeWhere } from "@/lib/chat/access";
 import { reopenConversation } from "@/lib/chat/actions";
+import { openKeyOf } from "@/lib/chat/conversation";
 import { ChatRuleError, sendAgentMessage } from "@/lib/chat/outbound";
 import { serializeMessage } from "@/lib/chat/serialize";
 import { latestMessagesPage } from "@/lib/chat/message-page";
@@ -42,7 +43,7 @@ export async function POST(request: Request, context: Context) {
   // Conversa encerrada: responder já reabre (quem pode reabrir não precisa do passo separado).
   let openConversationId: string | undefined;
   const reopen = async () => {
-    const other = await prisma.chatConversation.findUnique({ where: { openKey: conversation.contactId }, select: { id: true } });
+    const other = await prisma.chatConversation.findUnique({ where: { openKey: openKeyOf(conversation) }, select: { id: true } });
     if (other) {
       openConversationId = other.id;
       throw new ChatRuleError("Este cliente já tem outra conversa aberta. Responda por ela.", 409, "other_open");
@@ -75,7 +76,7 @@ export async function GET(request: Request, context: Context) {
   // Timeline única do cliente: todos os atendimentos do contato (no escopo de quem vê), do mais recente para trás.
   // Cada atendimento continua sendo uma conversa própria no banco; a tela só desenha os divisores entre eles.
   const sessions = await prisma.chatConversation.findMany({
-    where: { AND: [{ contactId: conversation.contactId }, scopeWhere(guard.actor)] },
+    where: { AND: [{ contactId: conversation.contactId, channel: conversation.channel }, scopeWhere(guard.actor)] },
     select: { id: true, createdAt: true, closedAt: true },
     orderBy: { createdAt: "asc" },
   });

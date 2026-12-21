@@ -543,6 +543,9 @@ model ChatConversation {
   lastInboundAt          DateTime?
   /// Número de WhatsApp da empresa (phone_number_id da Meta) que recebeu a última mensagem do cliente; as respostas saem por ele.
   channelId              String?
+  /// "whatsapp" ou "instagram" (direct). No Instagram, phone guarda "ig:<id da pessoa>" e channelHandle o @usuário.
+  channel                String                      @default("whatsapp")
+  channelHandle          String?
   tags                   String[]                    @default([])
   menuState              Json?
   campaignId             String?
@@ -1941,6 +1944,8 @@ model InstagramAccount {
   lastWebhookAt   DateTime?
   lastSyncAt      DateTime?
   lastError       String?
+  /// A Meta ainda não libera a consulta dos directs (acesso avançado pendente): nova tentativa só depois de um tempo.
+  directsPendingAt DateTime?
 }
 
 /// Conversa de direct; o id é o IGSID da pessoa.

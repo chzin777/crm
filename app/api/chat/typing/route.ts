@@ -15,7 +15,7 @@ export async function POST(request: Request) {
   const id = typeof body.conversationId === "string" ? body.conversationId : "";
   const conversation = id ? await findScopedConversation(guard.actor, id) : null;
   if (!conversation) return conversationNotFound();
-  if (conversation.closedAt || !isWindowOpen(conversation.lastInboundAt)) return NextResponse.json({ sent: false });
+  if (conversation.channel !== "whatsapp" || conversation.closedAt || !isWindowOpen(conversation.lastInboundAt)) return NextResponse.json({ sent: false });
 
   const last = await prisma.chatMessage.findFirst({
     where: { conversationId: id, author: "customer", externalId: { not: null } },

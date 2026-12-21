@@ -7,7 +7,7 @@ import { reportError } from "@/lib/monitoring/error-reporter";
 
 /** Copiloto VMSet: contexto da conversa (CPF, nome, produto, intenção) e sugestões de consulta em 1 clique. */
 export async function GET(request: Request) {
-  const guard = await requireChatActor();
+  const guard = await requireChatActor(undefined, ["chat"]);
   if (guard.response) return guard.response;
   const conversationId = new URL(request.url).searchParams.get("conversationId") ?? "";
   const conversation = conversationId ? await findScopedConversation(guard.actor, conversationId) : null;
@@ -24,7 +24,7 @@ const body = z.object({
 
 /** Consulta rápida (só leitura) ao VMSet / espelho / receituário, para o atendente. */
 export async function POST(request: Request) {
-  const guard = await requireChatActor();
+  const guard = await requireChatActor(undefined, ["chat"]);
   if (guard.response) return guard.response;
   const parsed = body.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return chatError("Consulta inválida.", 400);

@@ -102,6 +102,7 @@ const relative = (path: string) => path.slice(API_DIR.length + 1).replace(/\\/g,
 const PUBLIC_ROUTES: Record<string, RegExp> = {
   "whatsapp/webhook": /x-hub-signature-256/,
   "instagram/webhook": /validWebhookSignature\(raw, request\.headers\.get\("x-hub-signature-256"\)\)/,
+  "instagram/media/[token]": /verifyMediaToken\(/,
   "chat/clock": /timingSafeEqual/,
   "automations/webhook/[id]": /timingSafeEqual/,
   "webhooks/automacoes/[token]": /token\.length >= 16/,

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { chatError, requireChatActor } from "@/lib/chat/access";
+import { isInstagramAddress } from "@/lib/chat/phone";
 import { addAudit } from "@/lib/chat/conversation";
 
 const body = z.object({ phone: z.string().trim().min(8).max(20), reason: z.string().trim().max(300).default("") });
@@ -17,7 +18,7 @@ export async function POST(request: Request) {
   if (guard.response) return guard.response;
   const parsed = body.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return chatError("Telefone inválido.", 400);
-  const phone = parsed.data.phone.replace(/\D/g, "");
+  const phone = isInstagramAddress(parsed.data.phone) ? parsed.data.phone : parsed.data.phone.replace(/\D/g, "");
   await prisma.chatBlockedNumber.upsert({
     where: { phone },
     create: { phone, reason: parsed.data.reason, createdBy: guard.actor.id },

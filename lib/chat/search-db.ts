@@ -22,6 +22,7 @@ export async function conversationIdsMatching(search: string): Promise<string[]>
       Prisma.sql`translate(lower(c.name), ${SQL_ACCENTED}, ${SQL_PLAIN}) LIKE ${like}`,
       Prisma.sql`translate(lower(COALESCE(c.erp_name, '')), ${SQL_ACCENTED}, ${SQL_PLAIN}) LIKE ${like}`,
     ];
+    parts.push(Prisma.sql`lower(COALESCE(cc."channelHandle", '')) LIKE ${like}`);
     for (const phone of token.phones) parts.push(Prisma.sql`cc.phone LIKE ${`%${phone}%`}`);
     if (token.cpf) parts.push(Prisma.sql`COALESCE(c."cpfDigits", c.erp_cpf) LIKE ${`%${token.cpf}%`}`);
     if (token.order) {

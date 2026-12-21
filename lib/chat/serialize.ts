@@ -36,6 +36,9 @@ export function serializeConversation(row: ConversationRow) {
     contactId: row.contactId,
     name: row.contact.name,
     phone: row.phone,
+    channel: row.channel === "instagram" ? ("instagram" as const) : ("whatsapp" as const),
+    /** @usuário do Instagram (sem o @). */
+    handle: row.channelHandle,
     /** Só para diferenciar homônimos na busca: ***.456.789-**. */
     cpfMasked: maskCpfDigits(row.contact.cpfDigits),
     tier: contactTier(row.contact),

@@ -32,7 +32,13 @@ export function Sidebar({ collapsed, mobile = false, onSearch }: { collapsed?: b
   const { modules } = usePermissions();
   const canAccess = (href: string) => canAccessModule(moduleForPath(href), modules);
   // Contador do "Atendimento": fila aguardando + meus atendimentos com não lidas, em tempo real em qualquer página.
-  const attention = useChatAttention(canAccess("/chat"));
+  const attention = useChatAttention(canAccess("/chat") || canAccess("/instagram"));
+  const directCount = attention?.instagram ?? 0;
+  const directBadge = directCount > 0 ? (
+    <span title="Directs aguardando ou seus com mensagem não lida" aria-label={`${directCount} directs aguardando resposta`} className="ml-auto inline-flex h-[18px] min-w-[18px] shrink-0 items-center justify-center rounded-full bg-[#F7915E] px-1 text-[10px] font-bold leading-none text-[#051647] tabular-nums shadow-sm">
+      {attentionLabel(directCount)}
+    </span>
+  ) : null;
   const chatCount = attention?.count ?? 0;
   const chatCountTitle = attention ? `${attention.waiting} aguardando na fila · ${attention.mine} dos seus atendimentos com mensagem não lida` : "";
   const countBadge = (extra: string) => (
@@ -236,6 +242,7 @@ export function Sidebar({ collapsed, mobile = false, onSearch }: { collapsed?: b
                             <Icon className="h-4 w-4 shrink-0" />
                             <span className="min-w-0 flex-1 truncate">{item.label ?? item.title}</span>
                             {item.href === "/chat" && chatCount > 0 && countBadge("ml-auto")}
+                            {item.href === "/instagram" && directBadge}
                           </Link>
                         );
                       })}
@@ -268,7 +275,7 @@ export function Sidebar({ collapsed, mobile = false, onSearch }: { collapsed?: b
             label={flyoutGroup.label}
             items={flyoutGroup.items}
             activeHref={activeHref}
-            badge={(item) => (item.href === "/chat" && chatCount > 0 ? countBadge("ml-auto") : null)}
+            badge={(item) => (item.href === "/chat" && chatCount > 0 ? countBadge("ml-auto") : item.href === "/instagram" ? directBadge : null)}
             onEnter={keepFlyout}
             onLeave={leaveFlyout}
             onClose={closeFlyout}

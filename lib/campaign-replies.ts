@@ -50,7 +50,7 @@ export async function repliedContacts(campaignId: string, messageIds?: string[])
   if (!ids.length) return [];
   const [contacts, inbound, replies] = await Promise.all([
     prisma.contact.findMany({ where: { id: { in: ids } }, select: { id: true, name: true, phone: true, marketingOptOut: true, invalidWhatsApp: true } }),
-    prisma.chatConversation.groupBy({ by: ["contactId"], where: { contactId: { in: ids } }, _max: { lastInboundAt: true } }),
+    prisma.chatConversation.groupBy({ by: ["contactId"], where: { channel: "whatsapp", contactId: { in: ids } }, _max: { lastInboundAt: true } }),
     prisma.$queryRaw<{ contactId: string; text: string | null; transcription: string | null; media: boolean; conversationId: string }[]>`
       SELECT DISTINCT ON (cm."contactId") cm."contactId", m.text, m.transcription,
         (m.attachment IS NOT NULL OR m."metaMedia" IS NOT NULL) AS media, m."conversationId"

@@ -4,7 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { sendList, sendText } from "@/lib/meta-whatsapp";
 import { firstDispatch, isWindowOpen, readChatSettings } from "@/lib/chat/conversation";
 import { resendAutomatic, sendAutomaticMessage } from "@/lib/chat/outbound";
-import { phoneVariants } from "@/lib/chat/phone";
+import { isInstagramAddress, phoneVariants } from "@/lib/chat/phone";
 import { NPS_LEGACY_SCALES, NPS_SCALE_TEXT, NPS_SCORE_EMOJIS, NPS_SCORE_LABELS as SCORE_LABELS, npsCommentPrompt, npsPrompt, npsScoreTitle, type ChatMenuSettings } from "@/lib/chat/settings";
 import { NPS_LIST_FOOTER, NPS_SCALE, buildNpsList, isBareScore, npsListText, parseNps10, parseNpsInSentence, parseSpokenNps, type NpsSurveyType } from "@/lib/nps-scale";
 import { isPostCloseCourtesy } from "@/lib/chat/post-close";
@@ -84,7 +84,7 @@ const contactName = async (contactId: string) => (await prisma.contact.findUniqu
 
 export async function sendSatisfactionSurvey(conversation: ChatConversation, attendantId: string | null) {
   try {
-    if (!isWindowOpen(conversation.lastInboundAt)) return;
+    if (isInstagramAddress(conversation.phone) || !isWindowOpen(conversation.lastInboundAt)) return;
     const settings = await readChatSettings();
     if (!settings.npsEnabled) return;
     const closed = await prisma.chatConversation.findUnique({
@@ -113,7 +113,7 @@ export type CloseNpsContext = {
   /** A pesquisa sai neste encerramento se o atendente quiser (NPS ligado e janela de 24h aberta). */
   canSend: boolean;
   /** Por que não pode sair, quando canSend é falso. */
-  blockedReason: "disabled" | "window" | null;
+  blockedReason: "disabled" | "window" | "channel" | null;
   cooldownDays: number;
   /** Última pesquisa de atendimento enviada ao número dentro do período (respondida ou não). */
   lastSurveyAt: string | null;
@@ -129,7 +129,7 @@ export type CloseNpsContext = {
 export async function closeNpsContext(conversation: Pick<ChatConversation, "id" | "contactId" | "phone" | "lastInboundAt">): Promise<CloseNpsContext> {
   const settings = await readChatSettings();
   const cooldownDays = settings.npsCooldownDays;
-  const blockedReason = !settings.npsEnabled ? "disabled" : !isWindowOpen(conversation.lastInboundAt) ? "window" : null;
+  const blockedReason = isInstagramAddress(conversation.phone) ? "channel" : !settings.npsEnabled ? "disabled" : !isWindowOpen(conversation.lastInboundAt) ? "window" : null;
   if (cooldownDays <= 0) return { canSend: !blockedReason, blockedReason, cooldownDays, lastSurveyAt: null, lastAnsweredAt: null, lastScore: null, lastClosedAt: null, recommendSkip: false };
   const since = new Date(Date.now() - cooldownDays * DAY_MS);
   const [survey, answered, closed] = await Promise.all([

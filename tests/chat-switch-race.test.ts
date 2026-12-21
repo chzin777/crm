@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { scopeToTimeline } from "@/lib/chat/timeline-guard";
 
-const page = readFileSync("app/chat/page.tsx", "utf8");
+const page = readFileSync("components/chat/ChatWorkspace.tsx", "utf8");
 
 describe("troca rápida de conversa no /chat", () => {
   it("nenhum componente irmão repete a chave da conversa (chave repetida mantinha a timeline antiga montada)", () => {

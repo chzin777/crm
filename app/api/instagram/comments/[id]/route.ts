@@ -11,7 +11,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   try {
     switch (body.action) {
       case "reply": await replyComment(id, text, user.name); break;
-      case "direct": await privateReplyComment(id, text, user.name); break;
+      case "direct": await privateReplyComment(id, text, user); break;
       case "hide": await setCommentHidden(id, true); break;
       case "show": await setCommentHidden(id, false); break;
       case "done": await setCommentHandled(id, true, user.name); break;

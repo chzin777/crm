@@ -6,7 +6,7 @@ import { isBlocked, isWindowOpen } from "@/lib/chat/conversation";
 
 /** O que a tela de nova conversa precisa saber antes de escolher como falar com o contato. */
 export async function GET(request: Request) {
-  const guard = await requireChatActor("chat.assume");
+  const guard = await requireChatActor("chat.assume", ["chat"]);
   if (guard.response) return guard.response;
 
   const contactId = new URL(request.url).searchParams.get("contactId") ?? "";

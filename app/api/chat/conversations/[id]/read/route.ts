@@ -21,7 +21,8 @@ export async function POST(request: Request, context: Context) {
   const hadUnread = conversation.unreadCount > 0;
   await prisma.chatConversation.update({ where: { id }, data: { unreadCount: 0, updatedAt: new Date() } });
 
-  if (hadUnread) {
+  // Confirmação de leitura é do WhatsApp.
+  if (hadUnread && conversation.channel === "whatsapp") {
     const last = await prisma.chatMessage.findFirst({
       where: { conversationId: id, author: "customer", externalId: { not: null } },
       orderBy: { createdAt: "desc" },

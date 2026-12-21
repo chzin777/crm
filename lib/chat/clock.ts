@@ -191,6 +191,8 @@ export async function runClock() {
     const rows = await prisma.chatConversation.findMany({
       where: {
         closedAt: null,
+        // Aviso e encerramento automáticos são do WhatsApp: no Instagram só a equipe escreve ao cliente.
+        channel: "whatsapp",
         lastMessageAt: { lte: new Date(now - Math.min(askMs, closeMs)) },
         OR: [{ status: "bot", assigneeId: null }, { assigneeId: { not: null } }, { status: "in_progress" }],
       },

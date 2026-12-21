@@ -1,3 +1,7 @@
+/** Conversa de direct: no lugar do telefone fica "ig:<id da pessoa no Instagram>". */
+export const INSTAGRAM_PREFIX = "ig:";
+export const isInstagramAddress = (phone: string | null | undefined) => !!phone?.startsWith(INSTAGRAM_PREFIX);
+
 /** Formas em que um número pode estar no cadastro: com e sem 55, com e sem o 9º dígito. */
 export function phoneVariants(waId: string): string[] {
   const digits = waId.replace(/\D/g, "");

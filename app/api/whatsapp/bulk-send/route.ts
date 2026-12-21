@@ -109,7 +109,7 @@ export async function POST(request: Request) {
     if (!approved) return Response.json({ error: "Este modelo não está aprovado pela Meta. Escolha um modelo aprovado." }, { status: 400 });
   }
   if (formData.get("windowOnly") === "1" && !templateName) {
-    const inbound = await prisma.chatConversation.groupBy({ by: ["contactId"], where: { contactId: { in: contacts.map((contact) => contact.id) } }, _max: { lastInboundAt: true } });
+    const inbound = await prisma.chatConversation.groupBy({ by: ["contactId"], where: { channel: "whatsapp", contactId: { in: contacts.map((contact) => contact.id) } }, _max: { lastInboundAt: true } });
     const open = new Set(inbound.filter((row) => insideWindow(row._max.lastInboundAt)).map((row) => row.contactId));
     contacts = contacts.filter((contact) => open.has(contact.id));
     if (contacts.length === 0) return Response.json({ error: "Nenhum contato dentro da janela de 24h: para quem respondeu há mais de 24h, use um modelo aprovado." }, { status: 400 });

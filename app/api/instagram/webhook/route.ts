@@ -25,7 +25,7 @@ export async function POST(request: Request) {
     if (!account) return Response.json({ ok: true, ignored: true });
     const events = parseWebhook(JSON.parse(raw), account);
     if (events.length) {
-      await applyEvents(events, account);
+      await applyEvents(events);
       after(() => enrichEvents(events, account).catch((error) => console.error("[instagram/webhook] perfil/post:", error instanceof Error ? error.message : error)));
     }
     return Response.json({ ok: true });

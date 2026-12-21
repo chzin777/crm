@@ -47,7 +47,7 @@ async function conversationOf(state: ExecutionState) {
     const found = await prisma.chatConversation.findUnique({ where: { id: state.conversationId } });
     if (found) return found;
   }
-  return prisma.chatConversation.findFirst({ where: { contactId: state.contactId }, orderBy: [{ closedAt: { sort: "desc", nulls: "first" } }, { lastMessageAt: { sort: "desc", nulls: "last" } }] });
+  return prisma.chatConversation.findFirst({ where: { contactId: state.contactId, channel: "whatsapp" }, orderBy: [{ closedAt: { sort: "desc", nulls: "first" } }, { lastMessageAt: { sort: "desc", nulls: "last" } }] });
 }
 
 const AUDIO_MAX_BYTES = 16 * 1024 * 1024;
@@ -451,6 +451,8 @@ async function contactVars(contactId: string): Promise<Record<string, string> | 
 export async function triggerAutomations(event: TriggerEvent, target: Target, options: { onlyFlowId?: string; excludeFlowId?: string; notStartedSince?: Date; startAt?: Date } = {}) {
   const flows = await prisma.automationFlow.findMany({ where: { status: "active", triggerType: { contains: event.type }, ...(options.onlyFlowId ? { id: options.onlyFlowId } : {}), ...(options.excludeFlowId ? { id: { not: options.excludeFlowId } } : {}) } });
   if (!flows.length) return [];
+  // Automações falam pelo WhatsApp: conversa do Instagram não dispara fluxo.
+  if (target.conversationId && (await prisma.chatConversation.findUnique({ where: { id: target.conversationId }, select: { channel: true } }))?.channel === "instagram") return [];
   const base = await contactVars(target.contactId);
   if (!base) return [];
   const started: string[] = [];
@@ -541,7 +543,7 @@ export async function cancelOnConversion(contactIds: string[], kind: ConversionK
 export async function simulateFlow(graph: FlowGraph, contactId: string, triggerNodeId?: string | null) {
   const contact = await prisma.contact.findUnique({ where: { id: contactId }, select: { id: true, name: true, city: true, phone: true, marketingOptOut: true } });
   if (!contact) throw new Error("Contato não encontrado.");
-  const conversation = await prisma.chatConversation.findFirst({ where: { contactId }, orderBy: { lastMessageAt: { sort: "desc", nulls: "last" } }, select: { id: true } });
+  const conversation = await prisma.chatConversation.findFirst({ where: { contactId, channel: "whatsapp" }, orderBy: { lastMessageAt: { sort: "desc", nulls: "last" } }, select: { id: true } });
   const full = contact.name?.trim() ?? "";
   const trigger = triggerNodes(graph).find((node) => node.id === triggerNodeId) ?? triggerNodes(graph)[0];
   if (!trigger) throw new Error("Adicione um gatilho para testar.");
@@ -636,7 +638,7 @@ export async function checkInactiveTriggers(now = new Date()) {
       const bucketStart = new Date(Math.floor(now.getTime() / window) * window);
       const to = inactiveSince(bucketStart, config);
       const from = inactiveSince(new Date(bucketStart.getTime() - window), config);
-      const rows = await prisma.chatConversation.groupBy({ by: ["contactId"], _max: { lastInboundAt: true }, having: { lastInboundAt: { _max: { gte: from, lt: to } } }, orderBy: { contactId: "asc" }, take: 200 });
+      const rows = await prisma.chatConversation.groupBy({ by: ["contactId"], where: { channel: "whatsapp" }, _max: { lastInboundAt: true }, having: { lastInboundAt: { _max: { gte: from, lt: to } } }, orderBy: { contactId: "asc" }, take: 200 });
       const startAt = config.businessHours === true ? await databasePorts(flow.id).nextBusinessTime(now) : undefined;
       for (const row of rows) {
         const ids = await triggerAutomations({ type: "trigger_inactive", nodeId: node.id }, { contactId: row.contactId }, { onlyFlowId: flow.id, notStartedSince: inactiveSince(now, config), startAt });

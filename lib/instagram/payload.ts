@@ -1,7 +1,7 @@
 /** Leitura dos eventos do Instagram (webhook e consulta), sem banco nem rede. Testado em tests/instagram.test.ts. */
 
 export type InstagramAttachment = { type: string; url: string | null };
-export type InstagramMessageEvent = { kind: "message"; id: string; threadId: string; inbound: boolean; text: string; attachments: InstagramAttachment[]; at: Date; username?: string };
+export type InstagramMessageEvent = { kind: "message"; id: string; threadId: string; inbound: boolean; text: string; attachments: InstagramAttachment[]; at: Date; username?: string; replyToId?: string };
 export type InstagramCommentEvent = { kind: "comment"; id: string; mediaId: string; parentId: string | null; fromId: string | null; username: string; text: string; own: boolean; at: Date; hidden?: boolean };
 export type InstagramEvent = InstagramMessageEvent | InstagramCommentEvent | { kind: "deleted"; id: string };
 
@@ -18,7 +18,7 @@ type RawMessaging = {
     is_deleted?: boolean;
     is_unsupported?: boolean;
     attachments?: { type?: string; payload?: { url?: string } }[];
-    reply_to?: { story?: { url?: string } };
+    reply_to?: { mid?: string; story?: { url?: string } };
   };
 };
 type RawCommentValue = { id?: string; comment_id?: string; parent_id?: string; text?: string; from?: { id?: string; username?: string }; media?: { id?: string } };
@@ -26,10 +26,6 @@ type RawEntry = { id?: string; time?: number; messaging?: RawMessaging[]; change
 
 const LABELS: Record<string, string> = { image: "Foto", video: "Vídeo", audio: "Áudio", file: "Arquivo", share: "Post compartilhado", ig_post: "Post compartilhado", reel: "Reel", ig_reel: "Reel", story: "Story", ig_story: "Story", story_mention: "Menção em story", story_reply: "Resposta a story", unsupported: "Mensagem que só abre no Instagram" };
 export const attachmentLabel = (type: string) => LABELS[type] ?? "Anexo";
-
-/** Texto da lista de conversas. */
-export const messagePreview = (message: { text: string; attachments: InstagramAttachment[] }) =>
-  (message.text || (message.attachments[0] ? attachmentLabel(message.attachments[0].type) : "Mensagem")).slice(0, 160);
 
 const isOwn = (from: { id?: string; username?: string } | undefined, account: AccountIdentity) =>
   from?.id === account.igUserId || (Boolean(account.username) && from?.username === account.username);
@@ -60,7 +56,7 @@ export function parseWebhook(payload: unknown, account: AccountIdentity): Instag
       const attachments: InstagramAttachment[] = (message.attachments ?? []).map((file) => ({ type: file.type ?? "file", url: file.payload?.url ?? null }));
       if (message.reply_to?.story) attachments.unshift({ type: "story_reply", url: message.reply_to.story.url ?? null });
       if (message.is_unsupported) attachments.push({ type: "unsupported", url: null });
-      events.push({ kind: "message", id: message.mid, threadId, inbound, text: message.text ?? "", attachments, at: eventDate(item.timestamp) });
+      events.push({ kind: "message", id: message.mid, threadId, inbound, text: message.text ?? "", attachments, at: eventDate(item.timestamp), ...(message.reply_to?.mid ? { replyToId: message.reply_to.mid } : {}) });
     }
     for (const change of entry.changes ?? []) {
       const value = change.value;

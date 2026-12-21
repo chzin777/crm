@@ -15,7 +15,7 @@ describe("timeline do /chat", () => {
   });
 
   it("card fixado fica fora da área rolável, entre o cabeçalho e a lista", () => {
-    const page = read("app/chat/page.tsx");
+    const page = read("components/chat/ChatWorkspace.tsx");
     expect(page.indexOf("<HandoffBriefCard")).toBeGreaterThan(-1);
     expect(page.indexOf("<HandoffBriefCard")).toBeLessThan(page.search(/<MessageList\s/));
     expect(read("components/chat/HandoffBriefCard.tsx")).not.toMatch(/overflow-y/);

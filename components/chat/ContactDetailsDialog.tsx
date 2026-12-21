@@ -283,7 +283,8 @@ export function ContactDetailsDialog({ conversation, canWrite, onClose, onTagsCh
   const waiting = conversation.status === "waiting" ? waitingLabel(conversation.waitingSince).text : "";
   const firstToday = profile?.firstMessageToday ?? null;
   const displayName = phoneDisplay.name(savedForm?.name || conversation.name);
-  const fullRecordHref = `/contatos?busca=${encodeURIComponent(phone.replace(/^55/, ""))}`;
+  const instagram = conversation.channel === "instagram";
+  const fullRecordHref = `/contatos?busca=${encodeURIComponent(instagram ? savedForm?.name || conversation.name : phone.replace(/^55/, ""))}`;
 
   const header = (
     <div className="flex min-w-0 items-center gap-3 pr-2">
@@ -309,7 +310,9 @@ export function ContactDetailsDialog({ conversation, canWrite, onClose, onTagsCh
           {recurrence && <span className={`shrink-0 whitespace-nowrap rounded-full px-2 py-0.5 text-[10px] font-bold ${CUSTOMER_TYPE_COLOR[recurrence]}`}>{CUSTOMER_TYPE_LABEL[recurrence]}</span>}
         </div>
         <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-slate-500 dark:text-slate-400">
-          <span className="inline-flex items-center gap-0.5">{phoneDisplay.show(phone)}{phoneDisplay.canSeeFull && <CopyButton value={phone} label="telefone" />}</span>
+          {instagram
+            ? conversation.handle && <a href={`https://www.instagram.com/${encodeURIComponent(conversation.handle)}/`} target="_blank" rel="noopener noreferrer" className="cursor-pointer hover:underline">@{conversation.handle}</a>
+            : <span className="inline-flex items-center gap-0.5">{phoneDisplay.show(phone)}{phoneDisplay.canSeeFull && <CopyButton value={phone} label="telefone" />}</span>}
           <Link href={fullRecordHref} target="_blank" rel="noopener noreferrer" className="inline-flex cursor-pointer items-center gap-1 font-medium text-[#002187] hover:underline dark:text-[#C4D600]">
             Abrir ficha completa<ExternalLink className="h-3 w-3" aria-hidden />
           </Link>

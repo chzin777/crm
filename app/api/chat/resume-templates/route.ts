@@ -10,7 +10,7 @@ import { ownTemplates } from "@/lib/meta-sample-templates";
  * automática). Qualquer atendente com acesso ao chat lê; quem configura é Automações > Menu do WhatsApp.
  */
 export async function GET() {
-  const guard = await requireChatActor();
+  const guard = await requireChatActor(undefined, ["chat"]);
   if (guard.response) return guard.response;
   try {
     const [templates, settings] = await Promise.all([listTemplates(), readChatSettings()]);

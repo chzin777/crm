@@ -30,7 +30,7 @@ const varCount = (text: string) => new Set(text.match(/\{\{\d+\}\}/g) ?? []).siz
  * motivo do contato, modelo aprovado mais adequado com as variáveis preenchidas e mensagens de abertura.
  */
 export async function POST(request: Request) {
-  const guard = await requireChatActor("chat.assume");
+  const guard = await requireChatActor("chat.assume", ["chat"]);
   if (guard.response) return guard.response;
   const parsed = body.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return chatError("Informe o contato.", 400);

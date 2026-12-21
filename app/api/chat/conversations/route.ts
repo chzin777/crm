@@ -65,7 +65,7 @@ const newConversationBody = z.object({
 
 /** Inicia conversa pelo atendente; se o contato já tiver uma aberta, a primeira mensagem sai nela. */
 export async function POST(request: Request) {
-  const guard = await requireChatActor("chat.assume");
+  const guard = await requireChatActor("chat.assume", ["chat"]);
   if (guard.response) return guard.response;
   const { actor } = guard;
 
@@ -94,7 +94,7 @@ export async function POST(request: Request) {
   const contact = await prisma.contact.findUnique({ where: { id: contactId }, select: { phone: true } });
   if (!contact?.phone) return chatError("Contato sem telefone.", 422);
 
-  const last = await prisma.chatConversation.aggregate({ where: { contactId }, _max: { lastInboundAt: true } });
+  const last = await prisma.chatConversation.aggregate({ where: { contactId, channel: "whatsapp" }, _max: { lastInboundAt: true } });
   const lastInboundAt = last._max.lastInboundAt;
   if (!template && !isWindowOpen(lastInboundAt)) {
     return chatError("Sem janela de 24h aberta: escolha um modelo aprovado.", 422, { code: "window_closed" });
@@ -135,6 +135,7 @@ export async function GET(request: Request) {
   // Com busca, procura em todas as conversas (abertas e encerradas, 1 por cliente), não só na aba aberta;
   // a aba de lembretes segue com o próprio filtro.
   const tab = searchText && requestedTab !== "followups" ? "all" : requestedTab;
+  const channel = url.searchParams.get("channel") === "instagram" ? "instagram" : "whatsapp";
   const queueId = url.searchParams.get("queueId");
   const priority = PRIORITIES.find((item) => item === url.searchParams.get("priority"));
   const search = searchText;
@@ -146,6 +147,8 @@ export async function GET(request: Request) {
 
   const filters: Prisma.ChatConversationWhereInput[] = [
     scopeWhere(actor),
+    // Cada tela mostra só o seu canal: /chat (WhatsApp) e /instagram (directs).
+    { channel },
     ...(queueId ? [{ queueId }] : []),
     ...(priority ? [{ priority }] : []),
     ...(await searchWhere(search)),
@@ -159,9 +162,9 @@ export async function GET(request: Request) {
   const listsByContact = tab === "all" || tab === "closed";
   // Sem busca, "Todas" vira a fila de trabalho: abertas primeiro, depois só as encerradas recentes.
   const recentOnly = !search;
-  const byContact = listsByContact ? loadByContact(filters, recentOnly) : null;
+  const byContact = listsByContact ? loadByContact(filters, channel, recentOnly) : null;
   if (byContact) rememberContactTotals(filters, recentOnly, byContact);
-  const contacts: Promise<ContactTotals> = byContact ?? cachedContactTotals(filters, recentOnly);
+  const contacts: Promise<ContactTotals> = byContact ?? cachedContactTotals(filters, channel, recentOnly);
 
   // A aba de lembretes mostra o retorno mais próximo primeiro (1 por contato).
   if (tab === "followups") {
@@ -218,7 +221,7 @@ export async function GET(request: Request) {
 }
 
 /** Conversas que passam nos filtros, consolidadas por contato para "Todas" e "Encerradas". */
-async function loadByContact(filters: Prisma.ChatConversationWhereInput[], recentOnly = false) {
+async function loadByContact(filters: Prisma.ChatConversationWhereInput[], channel: string, recentOnly = false) {
   const [rows, open] = await Promise.all([
     // Envio de campanha sem resposta (encerrado) nunca entra na lista e é mais de 90% da tabela: fica no banco, senão
     // cada atualização do /chat traria dezenas de milhares de linhas só para descartar.
@@ -227,7 +230,7 @@ async function loadByContact(filters: Prisma.ChatConversationWhereInput[], recen
       select: { id: true, contactId: true, status: true, tags: true, closedAt: true, lastMessageAt: true, createdAt: true },
     }),
     // Aberta em qualquer fila (mesmo fora do escopo do atendente) tira o cliente das encerradas.
-    prisma.chatConversation.findMany({ where: { closedAt: null }, select: { contactId: true } }),
+    prisma.chatConversation.findMany({ where: { closedAt: null, channel }, select: { contactId: true } }),
   ]);
   const openContactIds = new Set(open.map((row) => row.contactId));
   const allOptions = recentOnly ? { openFirst: true, recentSince: Date.now() - RECENT_CLOSED_DAYS * 86_400_000 } : {};
@@ -262,11 +265,11 @@ function rememberContactTotals(filters: Prisma.ChatConversationWhereInput[], rec
   while (contactTotals.size > CONTACT_TOTALS_MAX) contactTotals.delete(contactTotals.keys().next().value!);
 }
 
-function cachedContactTotals(filters: Prisma.ChatConversationWhereInput[], recentOnly: boolean): Promise<ContactTotals> {
+function cachedContactTotals(filters: Prisma.ChatConversationWhereInput[], channel: string, recentOnly: boolean): Promise<ContactTotals> {
   const hit = contactTotals.get(JSON.stringify([recentOnly, filters]));
   if (hit && Date.now() - hit.at < CONTACT_TOTALS_TTL_MS) return hit.value;
   // Mesmo recorte da aba "Todas" (sem busca, só abertas + encerradas recentes) para o contador bater com a lista.
-  const fresh = loadByContact(filters, recentOnly);
+  const fresh = loadByContact(filters, channel, recentOnly);
   rememberContactTotals(filters, recentOnly, fresh);
   return fresh;
 }
