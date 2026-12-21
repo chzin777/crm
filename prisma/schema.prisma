@@ -1984,6 +1984,17 @@ model InstagramMedia {
   permalink String?
   imageUrl  String?
   createdAt DateTime?
+  /// IMAGE, VIDEO ou CAROUSEL_ALBUM.
+  mediaType     String?
+  /// FEED, REELS ou STORY (o story fica guardado depois que sai do ar).
+  productType   String?
+  likeCount     Int?
+  commentsCount Int?
+  /// Métricas da Meta ({ views, reach... }), como vieram na última consulta.
+  insights      Json?
+  insightsAt    DateTime?
+
+  @@index([productType, createdAt(sort: Desc)])
 }
 
 /// Comentário de cliente em post (os da própria conta só marcam o comentário como respondido).

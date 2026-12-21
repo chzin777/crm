@@ -84,6 +84,30 @@ export function parseMediaComments(mediaId: string, comments: RawComment[], acco
     .sort((a, b) => Number(a.own) - Number(b.own));
 }
 
+export type RawInsight = { name: string; values?: { value?: unknown }[]; total_value?: { value?: unknown; breakdowns?: { results?: { dimension_values?: string[]; value?: number }[] }[] } };
+
+/** Métricas da Meta em { nome: número }; o que não vier numérico fica de fora (nunca vira zero). */
+export function parseInsights(rows: RawInsight[] | undefined): Record<string, number> {
+  return Object.fromEntries((rows ?? []).flatMap((row) => {
+    const value = row.total_value?.value ?? row.values?.[0]?.value;
+    return typeof value === "number" ? [[row.name, value]] : [];
+  }));
+}
+
+export type RegionCount = { name: string; value: number };
+/** Seguidores por cidade ("Goiânia, Goiás") e somados por estado, do maior para o menor. */
+export function parseRegions(rows: RawInsight[] | undefined): { cities: RegionCount[]; states: RegionCount[] } {
+  const cities = (rows?.[0]?.total_value?.breakdowns?.[0]?.results ?? [])
+    .flatMap((row) => (row.dimension_values?.length && typeof row.value === "number" ? [{ name: row.dimension_values.join(", "), value: row.value }] : []))
+    .sort((a, b) => b.value - a.value);
+  const states = new Map<string, number>();
+  for (const city of cities) {
+    const state = city.name.split(",").pop()!.trim().replace(/ \(state\)$/i, "");
+    states.set(state, (states.get(state) ?? 0) + city.value);
+  }
+  return { cities, states: [...states].map(([name, value]) => ({ name, value })).sort((a, b) => b.value - a.value) };
+}
+
 export type RawConversation = {
   participants?: { data?: { id?: string; username?: string }[] };
   messages?: { data?: { id: string; created_time?: string; message?: string; from?: { id?: string; username?: string }; attachments?: { data?: { mime_type?: string; file_url?: string; image_data?: { url?: string }; video_data?: { url?: string } }[] } }[] };

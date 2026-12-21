@@ -1,6 +1,6 @@
 import { createHmac } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { byteLength, eventDate, parseConversation, parseMediaComments, parseWebhook } from "@/lib/instagram/payload";
+import { byteLength, eventDate, parseConversation, parseInsights, parseMediaComments, parseRegions, parseWebhook } from "@/lib/instagram/payload";
 import { resolveAccess } from "@/lib/permissions";
 
 const db = vi.hoisted(() => ({
@@ -102,5 +102,18 @@ describe("segurança e regras de envio", () => {
     expect(resolveAccess("user", { chat: true }).instagram).toBe(false);
     expect(resolveAccess("user", { chat: true, "chat.viewAll": true }).instagram).toBe(true);
     expect(resolveAccess("user", { "chat.viewAll": true, instagram: false }).instagram).toBe(false);
+  });
+});
+
+describe("números da Meta", () => {
+  it("lê as métricas e não transforma ausência em zero", () => {
+    expect(parseInsights([{ name: "views", values: [{ value: 120 }] }, { name: "reach", total_value: { value: 80 } }, { name: "saved" }])).toEqual({ views: 120, reach: 80 });
+    expect(parseInsights(undefined)).toEqual({});
+  });
+  it("soma os seguidores das cidades por estado", () => {
+    const row = (name: string, value: number) => ({ dimension_values: [name], value });
+    const { cities, states } = parseRegions([{ name: "follower_demographics", total_value: { breakdowns: [{ results: [row("Anápolis, Goiás", 5), row("Palmas, Tocantins", 8), row("Goiânia, Goiás", 20)] }] } }]);
+    expect(cities[0]).toEqual({ name: "Goiânia, Goiás", value: 20 });
+    expect(states).toEqual([{ name: "Goiás", value: 25 }, { name: "Tocantins", value: 8 }]);
   });
 });

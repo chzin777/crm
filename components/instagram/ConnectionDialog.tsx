@@ -9,7 +9,7 @@ import { FormSelect } from "@/components/FormSelect";
 import { useToast } from "@/components/ToastProvider";
 import { dateTime, errorText, type InstagramStatus } from "@/components/instagram/types";
 
-const SCOPES = "instagram_basic, instagram_manage_comments, instagram_manage_messages, pages_show_list, pages_read_engagement, pages_manage_metadata";
+const SCOPES = "instagram_basic, instagram_manage_comments, instagram_manage_messages, pages_show_list, pages_read_engagement, pages_manage_metadata, instagram_manage_insights";
 type Option = { pageId: string; label: string };
 
 export function ConnectionDialog({ status, onClose, onChange }: { status: InstagramStatus; onClose: () => void; onChange: () => void }) {

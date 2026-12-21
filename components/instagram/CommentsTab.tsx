@@ -11,7 +11,7 @@ import { initials, relativeTime } from "@/lib/chat/format";
 import { byteLength, DIRECT_MAX_BYTES, PRIVATE_REPLY_MS } from "@/lib/instagram/payload";
 
 type Action = "reply" | "direct" | "hide" | "show" | "done" | "reopen";
-type CommentPage = { total: number; pageSize: number; counts: Record<CommentFilter, number>; items: Comment[] };
+export type CommentPage = { total: number; pageSize: number; counts: Record<CommentFilter, number>; items: Comment[] };
 const DONE: Record<Action, string> = { reply: "Resposta publicada", direct: "Direct enviado", hide: "Comentário ocultado", show: "Comentário visível de novo", done: "Marcado como tratado", reopen: "Voltou para pendentes" };
 const FILTERS: { id: CommentFilter; label: string }[] = [{ id: "pending", label: "Pendentes" }, { id: "all", label: "Todos" }, { id: "hidden", label: "Ocultos" }];
 const MAX_REPLY = 2200;
@@ -21,7 +21,7 @@ const avatarTone = (name: string) => AVATARS[[...name].reduce((sum, char) => sum
 
 /** Comentários dos posts: posts à esquerda, conversa do post escolhido à direita. */
 export function CommentsTab({ refreshKey, onChange }: { refreshKey: number; onChange: () => void }) {
-  const [filter, setFilter] = useState<CommentFilter>("pending");
+  const [filter, setFilter] = useState<CommentFilter>("all");
   const [postId, setPostId] = useState("");
   const [search, setSearch] = useState("");
   const [term, setTerm] = useState("");
@@ -101,7 +101,7 @@ export function CommentsTab({ refreshKey, onChange }: { refreshKey: number; onCh
             {!current ? (failed ? <EmptyState icon={MessageCircle} title="Não foi possível carregar" text="Tentando de novo em instantes." /> : <div className="py-16"><LoadingSpinner label="Carregando comentários..." /></div>)
               : current.items.length === 0 ? <EmptyState icon={filter === "pending" && !term ? CheckCircle2 : MessageCircle} title={term ? "Nada encontrado" : filter === "pending" ? "Tudo respondido" : "Nenhum comentário"} text={term ? "Tente outra palavra ou outro filtro." : filter === "pending" ? "Comentários novos aparecem aqui sozinhos." : "Nada para mostrar neste filtro."} />
               : current.items.map((comment) => <CommentCard key={comment.id} comment={comment} showPost={!postId} onPost={() => choosePost(comment.mediaId)} onChanged={async () => { await load(); onChange(); }} />)}
-            {current && (current.total > current.pageSize || page > 1) && <Pagination page={page} pageSize={current.pageSize} total={current.total} noun="comentários" onChange={setPage} />}
+            {current && (current.total > current.pageSize || page > 1) && <Pagination page={page - 1} pageSize={current.pageSize} total={current.total} noun="comentários" onChange={(value) => setPage(value + 1)} />}
           </div>
         </div>
       </section>
@@ -125,7 +125,7 @@ function PostButton({ active, onClick, title, subtitle, pending, thumb }: { acti
 
 const actionButton = "inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold text-slate-600 transition-colors hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-50 dark:text-slate-300 dark:hover:bg-white/10";
 
-function CommentCard({ comment, showPost, onPost, onChanged }: { comment: Comment; showPost: boolean; onPost: () => void; onChanged: () => Promise<void> }) {
+export function CommentCard({ comment, showPost, onPost, onChanged }: { comment: Comment; showPost: boolean; onPost: () => void; onChanged: () => Promise<void> }) {
   const toast = useToast();
   const [mode, setMode] = useState<"reply" | "direct" | null>(null);
   const [text, setText] = useState("");
@@ -226,7 +226,7 @@ const Answer = ({ icon, label, text, by }: { icon: React.ReactNode; label: strin
   </div>
 );
 
-function PostThumb({ url, className }: { url: string | null; className: string }) {
+export function PostThumb({ url, className }: { url: string | null; className: string }) {
   const [broken, setBroken] = useState(false);
   return url && !broken
     // eslint-disable-next-line @next/next/no-img-element -- miniatura temporária do Instagram, sem otimização

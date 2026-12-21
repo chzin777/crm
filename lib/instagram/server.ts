@@ -13,8 +13,8 @@ import { signMediaLink } from "@/lib/instagram/media-link";
 import { downloadPublicMedia } from "@/lib/meta-whatsapp";
 import { deleteFile, ensureBucket, uploadFile } from "@/lib/minio";
 import {
-  attachmentLabel, byteLength, DIRECT_MAX_BYTES, parseConversation, parseMediaComments, PRIVATE_REPLY_MS,
-  type InstagramCommentEvent, type InstagramEvent, type InstagramMessageEvent, type RawComment, type RawConversation,
+  attachmentLabel, byteLength, DIRECT_MAX_BYTES, parseConversation, parseInsights, parseMediaComments, parseRegions, PRIVATE_REPLY_MS,
+  type InstagramCommentEvent, type InstagramEvent, type InstagramMessageEvent, type RawComment, type RawConversation, type RawInsight,
 } from "@/lib/instagram/payload";
 
 /**
@@ -310,6 +310,8 @@ async function saveComment(event: InstagramCommentEvent) {
         where: { OR: [{ id: event.parentId }, { parentId: event.parentId }], handledAt: null, createdAt: { lte: event.at } },
         data: { handledAt: event.at, handledByName: "Instagram", replyText: event.text },
       });
+      // Comentário antigo já entra como tratado: guarda a resposta da loja sem mexer no que a equipe tratou aqui.
+      await prisma.instagramComment.updateMany({ where: { id: event.parentId, replyText: null, handledByName: null }, data: { handledByName: "Instagram", replyText: event.text } });
     }
     return;
   }
@@ -321,16 +323,22 @@ async function saveComment(event: InstagramCommentEvent) {
   if (event.hidden !== undefined) await prisma.instagramComment.updateMany({ where: { id: event.id, hidden: !event.hidden }, data: { hidden: event.hidden } });
 }
 
-type RawMedia = { id: string; caption?: string; permalink?: string; media_type?: string; media_url?: string; thumbnail_url?: string; timestamp?: string; comments?: { data?: RawComment[] } };
-const MEDIA_FIELDS = "id,caption,permalink,media_type,media_url,thumbnail_url,timestamp";
+type RawMedia = { id: string; caption?: string; permalink?: string; media_type?: string; media_url?: string; thumbnail_url?: string; timestamp?: string; media_product_type?: string; like_count?: number; comments_count?: number; comments?: CommentPage; children?: { data?: RawChild[] } };
+type RawChild = { id: string; media_type?: string; media_url?: string; thumbnail_url?: string };
+type CommentPage = { data?: RawComment[]; paging?: { next?: string; cursors?: { after?: string } } };
+const MEDIA_FIELDS = "id,caption,permalink,media_type,media_url,thumbnail_url,timestamp,media_product_type,like_count,comments_count";
+const COMMENT_FIELDS = "id,text,timestamp,username,from,hidden";
 
-async function saveMedia(media: RawMedia) {
+async function saveMedia(media: RawMedia, story = false) {
   const data = {
     caption: media.caption ?? "", permalink: media.permalink ?? null,
     imageUrl: media.thumbnail_url ?? (media.media_type === "VIDEO" ? null : media.media_url ?? null),
     createdAt: media.timestamp ? new Date(media.timestamp) : null,
+    mediaType: media.media_type ?? null, productType: story ? "STORY" : media.media_product_type ?? null,
+    // A Meta devolve sempre 0 curtida em story: guardar o zero seria mostrar um número falso.
+    likeCount: story ? null : media.like_count ?? null, commentsCount: story ? null : media.comments_count ?? null,
   };
-  await prisma.instagramMedia.upsert({ where: { id: media.id }, create: { id: media.id, ...data }, update: data });
+  return prisma.instagramMedia.upsert({ where: { id: media.id }, create: { id: media.id, ...data }, update: data });
 }
 
 /** Nome e @ de quem mandou direct; falha aqui não atrapalha a conversa. */
@@ -386,13 +394,13 @@ export async function syncInstagram(): Promise<{ error: string | null } | null> 
     }
   };
   await attempt("Comentários", async (token) => {
-    const fields = "id,text,timestamp,username,from,hidden";
-    const { data = [] } = await graph<{ data?: RawMedia[] }>(`${account.igUserId}/media?limit=20&fields=${MEDIA_FIELDS},comments.limit(50){${fields},replies.limit(50){${fields}}}`, token);
+    const { data = [] } = await graph<{ data?: RawMedia[] }>(`${account.igUserId}/media?limit=20&fields=${MEDIA_FIELDS},comments.limit(50){${COMMENT_FIELDS},replies.limit(50){${COMMENT_FIELDS}}}`, token);
     for (const media of data) {
       await saveMedia(media);
       for (const event of parseMediaComments(media.id, media.comments?.data ?? [], account)) await saveComment(event);
     }
   });
+  await attempt("Stories", async (token) => { await loadStories(account, token); });
   if (!account.directsPendingAt || Date.now() - account.directsPendingAt.getTime() >= DIRECTS_RETRY_MS) await attempt("Directs", async (token) => {
     let pendingAt: Date | null = null;
     try {
@@ -411,6 +419,119 @@ export async function syncInstagram(): Promise<{ error: string | null } | null> 
   const error = errors.length ? errors.join(" ") : null;
   await prisma.instagramAccount.updateMany({ where: { id: ACCOUNT_ID }, data: { lastSyncAt: new Date(), lastError: error } });
   return { error };
+}
+
+// ---- Posts, stories e números ----
+const PAGE_POSTS = 24;
+const INSIGHTS_TTL_MS = 30 * 60 * 1000;
+const STORY_LIFE_MS = 24 * 60 * 60 * 1000;
+const POST_METRICS = "views,reach,likes,comments,shares,saved,total_interactions";
+const STORY_METRICS = "views,reach,replies,shares,total_interactions,follows,profile_visits,navigation";
+/** Páginas de 50 comentários lidas ao abrir um post. */
+const MAX_COMMENT_PAGES = 10;
+
+type StoredMedia = Awaited<ReturnType<typeof saveMedia>>;
+
+/** O token atual lê métricas? Depende da permissão instagram_manage_insights; token trocado é conferido na hora. */
+let insightsCheck: { key: string; ok: boolean; until: number } | null = null;
+async function insightsReady(account: Account, token: string) {
+  if (insightsCheck?.key === account.tokenEnc && Date.now() < insightsCheck.until) return insightsCheck.ok;
+  const ok = await graph(`${account.igUserId}/insights?metric=reach&period=day&metric_type=total_value`, token).then(() => true, () => false);
+  insightsCheck = { key: account.tokenEnc, ok, until: Date.now() + (ok ? 10 : 1) * 60 * 1000 };
+  return ok;
+}
+
+/** Atualiza as métricas vencidas, 6 por vez. Falha em um item (post antigo, story com pouca gente) mantém o que já havia. */
+async function withInsights(rows: StoredMedia[], token: string, ttl = INSIGHTS_TTL_MS): Promise<StoredMedia[]> {
+  const result = [...rows];
+  let next = 0;
+  const worker = async () => {
+    while (next < rows.length) {
+      const index = next++;
+      const row = rows[index];
+      if (row.insightsAt && Date.now() - row.insightsAt.getTime() < ttl) continue;
+      const body = await graph<{ data?: RawInsight[] }>(`${row.id}/insights?metric=${row.productType === "STORY" ? STORY_METRICS : POST_METRICS}`, token).catch(() => null);
+      const values = parseInsights(body?.data);
+      result[index] = await prisma.instagramMedia.update({ where: { id: row.id }, data: { insightsAt: new Date(), ...(Object.keys(values).length ? { insights: values } : {}) } });
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(6, rows.length) }, worker));
+  return result;
+}
+
+const mediaView = (row: StoredMedia) => ({
+  id: row.id, caption: row.caption, permalink: row.permalink, imageUrl: row.imageUrl, createdAt: row.createdAt, mediaType: row.mediaType, productType: row.productType,
+  likeCount: row.likeCount, commentsCount: row.commentsCount, insights: row.insights as Record<string, number> | null,
+});
+
+/** Todos os posts da conta, direto da Meta, do mais novo para o mais antigo. */
+export async function listPosts(after: string | null) {
+  const { account, token } = await requireAccount();
+  const page = await graph<{ data?: RawMedia[]; paging?: { next?: string; cursors?: { after?: string } } }>(`${account.igUserId}/media?limit=${PAGE_POSTS}&fields=${MEDIA_FIELDS}${after ? `&after=${encodeURIComponent(after)}` : ""}`, token);
+  const ready = await insightsReady(account, token);
+  const rows = await Promise.all((page.data ?? []).map((media) => saveMedia(media)));
+  return { insights: ready, next: page.paging?.next ? page.paging.cursors?.after ?? null : null, items: (ready ? await withInsights(rows, token) : rows).map(mediaView) };
+}
+
+/** Abre um post: arquivo, números e todos os comentários dele (que passam a valer também na aba Comentários). */
+export async function openPost(id: string) {
+  const { account, token } = await requireAccount();
+  // Só post que já veio da lista da própria conta.
+  if (!(await prisma.instagramMedia.findUnique({ where: { id }, select: { id: true } }))) throw new InstagramError("Post não encontrado.", 404);
+  const media = await graph<RawMedia>(`${id}?fields=${MEDIA_FIELDS},children.limit(20){id,media_type,media_url,thumbnail_url}`, token);
+  const row = await saveMedia(media);
+  const loadComments = async () => {
+    let after: string | undefined;
+    for (let page = 0; page < MAX_COMMENT_PAGES; page += 1) {
+      const body: CommentPage = await graph<CommentPage>(`${id}/comments?limit=50&fields=${COMMENT_FIELDS},replies.limit(50){${COMMENT_FIELDS}}${after ? `&after=${encodeURIComponent(after)}` : ""}`, token);
+      for (const event of parseMediaComments(id, body.data ?? [], account)) await saveComment(event);
+      after = body.paging?.next ? body.paging.cursors?.after : undefined;
+      if (!after) return false;
+    }
+    return true;
+  };
+  const [ready, moreComments] = await Promise.all([insightsReady(account, token), loadComments()]);
+  const [current] = ready ? await withInsights([row], token, 60_000) : [row];
+  const files = media.children?.data?.length ? media.children.data : [media];
+  return { ...mediaView(current), insightsReady: ready, moreComments, files: files.map((file) => ({ id: file.id, video: file.media_type === "VIDEO", url: file.media_url ?? null, poster: file.thumbnail_url ?? null })) };
+}
+
+/** Stories no ar: guarda cada um com os números, porque a Meta para de informar quando ele sai do ar. */
+async function loadStories(account: Account, token: string) {
+  const { data = [] } = await graph<{ data?: RawMedia[] }>(`${account.igUserId}/stories?limit=100&fields=id,caption,permalink,media_type,media_url,thumbnail_url,timestamp`, token);
+  const ready = await insightsReady(account, token);
+  const rows = await Promise.all(data.map((media) => saveMedia(media, true)));
+  if (ready) await withInsights(rows, token, 10 * 60 * 1000);
+  return { ready, files: new Map(data.map((media) => [media.id, media.media_url ?? null])) };
+}
+
+export async function listStories() {
+  const { account, token } = await requireAccount();
+  const { ready, files } = await loadStories(account, token);
+  const rows = await prisma.instagramMedia.findMany({ where: { productType: "STORY" }, orderBy: { createdAt: "desc" }, take: 120 });
+  return { insights: ready, items: rows.map((row) => ({ ...mediaView(row), live: files.has(row.id), expiresAt: row.createdAt ? new Date(row.createdAt.getTime() + STORY_LIFE_MS) : null, fileUrl: files.get(row.id) ?? null })) };
+}
+
+const OVERVIEW_DAYS = 28;
+type Overview = { username: string; followers: number | null; posts: number | null; days: number; insights: boolean; totals: Record<string, number>; cities: { name: string; value: number }[]; states: { name: string; value: number }[] };
+let overviewCache: { key: string; until: number; data: Overview } | null = null;
+
+/** Resumo da conta: seguidores, totais dos últimos 28 dias e região dos seguidores (a Meta só informa região da conta, não por post). */
+export async function accountOverview(): Promise<Overview> {
+  const { account, token } = await requireAccount();
+  const ready = await insightsReady(account, token);
+  const key = `${account.tokenEnc}:${ready}`;
+  if (overviewCache?.key === key && Date.now() < overviewCache.until) return overviewCache.data;
+  const until = Math.floor(Date.now() / 1000);
+  const insights = (query: string) => (ready ? graph<{ data?: RawInsight[] }>(`${account.igUserId}/insights?${query}`, token).then((body) => body.data, () => undefined) : Promise.resolve(undefined));
+  const [profile, totals, regions] = await Promise.all([
+    graph<{ followers_count?: number; media_count?: number }>(`${account.igUserId}?fields=followers_count,media_count`, token),
+    insights(`metric=views,reach,accounts_engaged,total_interactions&period=day&metric_type=total_value&since=${until - OVERVIEW_DAYS * 24 * 60 * 60}&until=${until}`),
+    insights("metric=follower_demographics&period=lifetime&metric_type=total_value&breakdown=city"),
+  ]);
+  const data = { username: account.username, followers: profile.followers_count ?? null, posts: profile.media_count ?? null, days: OVERVIEW_DAYS, insights: ready, totals: parseInsights(totals), ...parseRegions(regions) };
+  overviewCache = { key, until: Date.now() + 10 * 60 * 1000, data };
+  return data;
 }
 
 // ---- Ações da equipe ----
