@@ -13,7 +13,7 @@ import { EMAIL_STARTERS } from "@/lib/email-marketing/starters";
 import type { EmailUsage } from "@/lib/email-marketing/limits";
 
 type Template = { id: string; name: string; subject: string; mode: string; updatedAt: string };
-type ListResponse = { campaigns: EmailCampaignRow[]; usage: EmailUsage; sender: { address: string; name: string }; webhookConfigured: boolean };
+type ListResponse = { campaigns: EmailCampaignRow[]; usage: EmailUsage; sender: { address: string; name: string }; webhookConfigured: boolean; tracking: { open: boolean; click: boolean } | null };
 
 async function api<T>(url: string, init?: RequestInit): Promise<T> {
   const response = await fetch(url, { cache: "no-store", ...init, headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) } });
@@ -93,9 +93,10 @@ export default function EmailMarketingPage() {
     return list.reduce((acc, item) => ({
       sent: acc.sent + (item.stats?.sent ?? 0),
       delivered: acc.delivered + (item.stats?.delivered ?? 0),
+      bounced: acc.bounced + (item.stats?.bounced ?? 0),
       opened: acc.opened + (item.stats?.opened ?? 0),
       clicked: acc.clicked + (item.stats?.clicked ?? 0),
-    }), { sent: 0, delivered: 0, opened: 0, clicked: 0 });
+    }), { sent: 0, delivered: 0, bounced: 0, opened: 0, clicked: 0 });
   }, [data]);
 
   return (
@@ -128,8 +129,11 @@ export default function EmailMarketingPage() {
               <p className="mt-1 text-lg font-bold tabular-nums text-slate-900 dark:text-white">{card.value}</p>
             </div>
           ))}
-          {data && !data.webhookConfigured && (
-            <p className="col-span-full break-words text-[11px] text-slate-400">Entregas, aberturas e cliques aparecem depois de ligar o webhook do Resend (RESEND_WEBHOOK_SECRET).</p>
+          {totals.sent >= 50 && totals.bounced / totals.sent > 0.05 && (
+            <p role="alert" className="col-span-full flex items-start gap-1.5 break-words text-[11px] font-medium text-[#9a3d12] dark:text-[#F7915E]"><AlertTriangle className="mt-px h-3.5 w-3.5 shrink-0" />{int(totals.bounced)} e-mails voltaram ({pct(totals.bounced, totals.sent)}). Acima de 5% o Resend pode suspender os envios: limpe a lista antes de continuar.</p>
+          )}
+          {data?.tracking && !(data.tracking.open && data.tracking.click) && (
+            <p className="col-span-full break-words text-[11px] text-slate-400">O rastreio de {[!data.tracking.open && "aberturas", !data.tracking.click && "cliques"].filter(Boolean).join(" e ")} está desligado no domínio do Resend: esses números só contam para e-mails enviados depois de ligar.</p>
           )}
         </section>
       </div>

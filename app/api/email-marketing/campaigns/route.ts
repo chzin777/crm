@@ -3,7 +3,7 @@ import { z } from "zod";
 import { Prisma } from "@/generated/prisma/client";
 import { prisma } from "@/lib/prisma";
 import { requireModule } from "@/lib/api-auth";
-import { campaignStats, getEmailUsage, senderPreview } from "@/lib/email-marketing/server";
+import { campaignStats, emailTracking, getEmailUsage, senderPreview } from "@/lib/email-marketing/server";
 import { EMAIL_STARTERS } from "@/lib/email-marketing/starters";
 import { emailError } from "@/app/api/email-marketing/shared";
 
@@ -23,6 +23,7 @@ export async function GET() {
       usage,
       sender: senderPreview(),
       webhookConfigured: Boolean(process.env.RESEND_WEBHOOK_SECRET),
+      tracking: emailTracking(),
     });
   } catch (error) {
     return emailError(error, "listar");

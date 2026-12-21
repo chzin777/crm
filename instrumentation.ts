@@ -67,6 +67,10 @@ export async function register() {
     void import("@/lib/email-marketing/server")
       .then(({ runEmailQueue }) => runEmailQueue())
       .catch((error) => console.error("[process] fila de e-mail marketing:", error));
+    // Entregues, devolvidos, aberturas e cliques: consulta o Resend a cada 10 min.
+    void import("@/lib/email-marketing/server")
+      .then(({ syncResendStatuses }) => syncResendStatuses())
+      .catch((error) => console.error("[process] situação dos e-mails no Resend:", error));
   }, EMAIL_QUEUE_MS).unref();
 
   // NPS da compra no site: 2 dias depois do pedido concluído (horário comercial); a reserva por pedido no banco evita

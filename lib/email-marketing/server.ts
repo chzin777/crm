@@ -492,6 +492,9 @@ export async function applyResendEvent(type: string, emailId: string, at: Date, 
       await prisma.emailSend.update({ where: { id: send.id }, data: { status: "complained", failureReason: "Marcou como spam" } });
       await unsubscribeEmail(send.email);
       break;
+    case "email.suppressed":
+      await prisma.emailSend.update({ where: { id: send.id }, data: { status: "bounced", bouncedAt: at, failureReason: "Endereço bloqueado no Resend por já ter voltado antes" } });
+      break;
     case "email.failed":
       await prisma.emailSend.update({ where: { id: send.id }, data: { status: "failed", failureReason: (detail ?? "Falha no envio").slice(0, 500) } });
       break;
@@ -499,6 +502,70 @@ export async function applyResendEvent(type: string, emailId: string, at: Date, 
       return false;
   }
   return true;
+}
+
+/** Rastreio do domínio no Resend (abertura e clique); null = ainda não consultado. */
+export type EmailTracking = { open: boolean; click: boolean };
+const syncScope = globalThis as typeof globalThis & { __emailStatusSyncAt?: number; __emailStatusSyncing?: boolean; __emailTracking?: EmailTracking | null };
+export const emailTracking = () => syncScope.__emailTracking ?? null;
+
+const STATUS_SYNC_MS = 10 * 60_000;
+const STATUS_SYNC_DAYS = 14;
+const STATUS_SYNC_PAGES = 60;
+/** O Resend aceita poucas chamadas por segundo, e o envio usa a mesma cota. */
+const STATUS_SYNC_PAUSE_MS = 700;
+
+/**
+ * Busca no Resend a situação dos e-mails das campanhas (entregue, voltou, aberto, clicado). Não depende do webhook e
+ * recupera o que já foi enviado; com o webhook ligado, os dois convivem (o status nunca regride).
+ */
+export async function syncResendStatuses(now = Date.now()) {
+  if (!process.env.RESEND_API_KEY || syncScope.__emailStatusSyncing || now - (syncScope.__emailStatusSyncAt ?? 0) < STATUS_SYNC_MS) return 0;
+  syncScope.__emailStatusSyncing = true;
+  syncScope.__emailStatusSyncAt = now;
+  try {
+    const resend = resendClient();
+    const pause = () => new Promise((resolve) => setTimeout(resolve, STATUS_SYNC_PAUSE_MS));
+    const pending = await prisma.emailSend.findMany({
+      where: { resendId: { not: null }, status: { in: ["sent", "delivered", "opened"] }, sentAt: { gte: new Date(now - STATUS_SYNC_DAYS * 86_400_000) } },
+      orderBy: { sentAt: "asc" },
+      select: { resendId: true, status: true, sentAt: true },
+    });
+    if (!pending.length) return 0;
+
+    const domain = senderAddress().address.split("@")[1];
+    const domains = await resend.domains.list();
+    const found = domains.data?.data.find((item) => domain === item.name || domain.endsWith(`.${item.name}`));
+    if (found) {
+      await pause();
+      const detail = (await resend.domains.get(found.id)).data as { open_tracking?: boolean; click_tracking?: boolean } | null;
+      if (detail) syncScope.__emailTracking = { open: !!detail.open_tracking, click: !!detail.click_tracking };
+    }
+
+    const known = new Map(pending.map((item) => [item.resendId as string, item.status]));
+    const oldest = (pending[0].sentAt?.getTime() ?? now) - 3_600_000;
+    let after: string | undefined;
+    let changed = 0;
+    for (let page = 0; page < STATUS_SYNC_PAGES && known.size; page += 1) {
+      await pause();
+      const { data, error } = await resend.emails.list(after ? { limit: 100, after } : { limit: 100 });
+      if (error || !data) throw new Error(error?.message ?? "lista de e-mails indisponível");
+      for (const item of data.data) {
+        const current = known.get(item.id);
+        if (!current) continue;
+        known.delete(item.id);
+        if (item.last_event === current) continue;
+        if (await applyResendEvent(`email.${item.last_event}`, item.id, new Date())) changed += 1;
+      }
+      const last = data.data.at(-1);
+      if (!last || !data.has_more || new Date(last.created_at).getTime() < oldest) break;
+      after = last.id;
+    }
+    if (changed) console.log(`[email] situação atualizada pelo Resend em ${changed} envio(s)`);
+    return changed;
+  } finally {
+    syncScope.__emailStatusSyncing = false;
+  }
 }
 
 export function verifyResendWebhook(payload: string, headers: Headers) {
