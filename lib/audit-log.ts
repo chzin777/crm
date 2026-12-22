@@ -136,6 +136,7 @@ const ACTIONS: [string, RegExp, string][] = [
   ["PATCH", /^\/api\/contacts\/[^/]+$/, "Editou um contato"],
   ["POST", /^\/api\/contacts$/, "Cadastrou um contato"],
   ["POST", /^\/api\/contacts\/sync$/, "Sincronizou contatos"],
+  ["POST", /^\/api\/contacts\/inactive$/, "Exportou clientes sem compra"],
   ["PUT", /^\/api\/crm\/[^/]+$/, "Salvou dados do CRM"],
   ["POST", /^\/api\/dashboard\/conversion$/, "Reanalisou objeções das conversas"],
   ["POST", /^\/api\/dashboard\/customers\/reactivate$/, "Reativou clientes"],

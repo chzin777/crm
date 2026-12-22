@@ -29,10 +29,12 @@ import {
   Ban,
   ShieldCheck,
   Cake,
+  Download,
 } from "lucide-react";
 import Link from "next/link";
 import { ConfirmDialog } from "@/components/ConfirmDialog";
 import { BlockedPanel } from "@/components/chat/BlockedPanel";
+import { InactiveExportDialog } from "@/components/contacts/InactiveExportDialog";
 
 type ContactFilter = "Todos" | "Clientes" | "Leads" | "NPS" | "Inativos";
 
@@ -98,6 +100,17 @@ export default function ContatosPage() {
   const [blockFilter, setBlockFilter] = useState<BlockFilter>("todos");
   const blockFilterRef = useRef<BlockFilter>("todos");
   const [blockTarget, setBlockTarget] = useState<Contact | null>(null);
+  // Exportação de clientes sem compra: só administrador (a API também confere).
+  const [isAdmin, setIsAdmin] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
+  useEffect(() => {
+    let active = true;
+    fetch("/api/me/permissions")
+      .then((response) => (response.ok ? response.json() : null))
+      .then((body: { data?: { isAdmin?: boolean } } | null) => { if (active) setIsAdmin(body?.data?.isAdmin === true); })
+      .catch(() => undefined);
+    return () => { active = false; };
+  }, []);
   const [contacts, setContacts] = useState<Contact[]>([]);
   const { data: segments } = useCrmData<{ id: string; nome: string }[]>("segments", []);
   const segmentOptions = [...new Set([
@@ -338,6 +351,12 @@ export default function ContatosPage() {
                 <Cake className="h-4 w-4" />
                 Aniversariantes
               </Link>
+              {isAdmin && (
+                <button type="button" onClick={() => setExportOpen(true)} title="Planilha de clientes sem compra, por loja" className={pageSecondaryButton}>
+                  <Download className="h-4 w-4" />
+                  Exportar sem compra
+                </button>
+              )}
               <button type="button" onClick={() => { setForm({ nome: "", telefone: "", email: "", dataNascimento: "", categoria: "lead", segmento: [], cpf: "", instagram: "" }); setFormError(""); setIsCreateOpen(true); }} className={pagePrimaryButton}>
                 <Plus className="h-4 w-4" />
                 Novo contato
@@ -670,6 +689,8 @@ export default function ContatosPage() {
           )}
         </EntityDialog>
       )}
+
+      {exportOpen && <InactiveExportDialog onClose={() => setExportOpen(false)} />}
 
       {blockTarget && (
         <ConfirmDialog
