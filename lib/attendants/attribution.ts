@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { rewardFor, type RewardRule } from "@/lib/attendants/reward";
 
 export type VmsetLine = {
   sourceKey: string | null;
@@ -148,7 +149,7 @@ export function isAttendanceEligible(record: Pick<AttendanceAuditFact, "aiStatus
   return record.manualDecision ?? (record.aiStatus === "completed" && record.aiQualified === true);
 }
 
-export function attendantKpis(records: AttendanceAuditFact[], commission: { mode: "sale" | "percentage"; value: number }) {
+export function attendantKpis(records: AttendanceAuditFact[], commission: RewardRule) {
   const validSales = new Map(
     records
       .filter((row) => row.saleKey !== null && isAttendanceEligible(row))
@@ -163,16 +164,13 @@ export function attendantKpis(records: AttendanceAuditFact[], commission: { mode
   );
   const revenueCents = [...validSales.values()].reduce((sum, row) => sum + cents(row.netAmount ?? 0), 0);
   const revenue = revenueCents / 100;
-  const commissionValue = commission.mode === "sale"
-    ? Math.round(commission.value * validSales.size * 100) / 100
-    : Math.round(revenueCents * commission.value / 100) / 100;
   return {
     qualifiedAttendances: qualifiedConversations.size,
     validSales: validSales.size,
     revenue,
     conversionRate: qualifiedConversations.size ? convertedConversations.size / qualifiedConversations.size * 100 : null,
     averageTicket: validSales.size ? revenue / validSales.size : null,
-    commissionForecast: commissionValue,
+    commissionForecast: rewardFor(commission, { validSales: validSales.size, revenue }),
   };
 }
 

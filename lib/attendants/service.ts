@@ -14,26 +14,35 @@ import {
   type VmsetLine,
 } from "@/lib/attendants/attribution";
 
+import type { RewardMode } from "@/lib/attendants/reward";
+import { readGeneralBlock } from "@/lib/attendants/reward-store";
+
 const AI_MODEL = "gpt-4o-mini";
 const SCAN_INTERVAL_MS = 5 * 60_000;
 const UPSERT_BATCH = 500;
 
 export type AttendanceSettings = {
   attributionWindowDays: 7 | 15;
-  commissionMode: "sale" | "percentage";
+  commissionMode: RewardMode;
   commissionValue: number;
+  /** Só na regra por bloco: a cada quantos R$ vendidos o prêmio sai. */
+  commissionStep: number | null;
 };
 
 export async function readAttendanceSettings(): Promise<AttendanceSettings> {
-  const row = await prisma.attendanceSaleSetting.upsert({
-    where: { id: "default" },
-    create: { id: "default" },
-    update: {},
-  });
+  const [row, block] = await Promise.all([
+    prisma.attendanceSaleSetting.upsert({
+      where: { id: "default" },
+      create: { id: "default" },
+      update: {},
+    }),
+    readGeneralBlock(),
+  ]);
   return {
     attributionWindowDays: row.attributionWindowDays === 15 ? 15 : 7,
-    commissionMode: row.commissionMode === "percentage" ? "percentage" : "sale",
-    commissionValue: Number(row.commissionValue),
+    commissionMode: block ? "block" : row.commissionMode === "percentage" ? "percentage" : "sale",
+    commissionValue: block ? block.value : Number(row.commissionValue),
+    commissionStep: block?.step ?? null,
   };
 }
 

@@ -107,6 +107,8 @@ export type TeamRow = {
   conversionRate: number | null;
   averageTicket: number | null;
   reward: number;
+  /** Premiação por bloco (a cada R$ X no mês): o valor é sempre o do mês, não o do período filtrado. */
+  rewardMonthly: boolean;
   goalPercent: number | null;
   goalStatus: GoalStatus;
   /** Precisa de acompanhamento: abaixo do ritmo da meta ou conversão bem abaixo da média da equipe. */
@@ -138,8 +140,9 @@ export function teamComparison(input: {
   const rows = input.members.map((member) => {
     const list = byPeriod.get(member.id) ?? [];
     const goal = input.goals.get(member.id) ?? null;
-    const kpis = attendantKpis(list.map(fact), goal?.reward ?? input.fallback);
-    const month = attendantKpis((byMonth.get(member.id) ?? []).map(fact), goal?.reward ?? input.fallback);
+    const rule = goal?.reward ?? input.fallback;
+    const kpis = attendantKpis(list.map(fact), rule);
+    const month = attendantKpis((byMonth.get(member.id) ?? []).map(fact), rule);
     const progress = goalProgress(goal, { validSales: month.validSales, revenue: month.revenue }, input.today, input.fallback);
     return {
       id: member.id,
@@ -150,7 +153,8 @@ export function teamComparison(input: {
       revenue: kpis.revenue,
       conversionRate: kpis.conversionRate,
       averageTicket: kpis.averageTicket,
-      reward: kpis.commissionForecast,
+      reward: rule.mode === "block" ? month.commissionForecast : kpis.commissionForecast,
+      rewardMonthly: rule.mode === "block",
       goalPercent: progress.percent,
       goalStatus: progress.status,
       attention: false,

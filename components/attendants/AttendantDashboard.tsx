@@ -14,12 +14,12 @@ import { useCrmTheme } from "@/hooks/useCrmTheme";
 import { useToast } from "@/components/ToastProvider";
 import { remainingLabel, type GoalStatus, type ItemCategory } from "@/lib/attendants/performance";
 import { goalFormErrors, goalNumber } from "@/lib/attendants/goal-input";
+import { rewardError, rewardFor, toNextReward, type RewardMode, type RewardRule } from "@/lib/attendants/reward";
 import { buildAttendantPipeline, dashboardSections, orderHeadline, rankLabel, SECTION_LABELS, type DashboardSection, type TeamRow } from "@/lib/attendants/board";
 import { formatPhoneIntl } from "@/lib/chat/phone";
 import { usePhoneDisplay } from "@/hooks/usePhoneDisplay";
 
-type RewardRule = { mode: "sale" | "percentage"; value: number };
-type Settings = { attributionWindowDays: 7 | 15; commissionMode: "sale" | "percentage"; commissionValue: number };
+type Settings = { attributionWindowDays: 7 | 15; commissionMode: RewardMode; commissionValue: number; commissionStep: number | null };
 type Item = {
   id: string;
   category: ItemCategory;
@@ -126,7 +126,21 @@ const decimal = (value: number, digits = 1) => value.toLocaleString("pt-BR", { m
 const shortDay = (day: string | null) => (day ? `${day.slice(8, 10)}/${day.slice(5, 7)}` : "—");
 const dateTime = (value: string) => new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short", timeZone: "America/Sao_Paulo" }).format(new Date(value));
 const monthName = (month: string) => new Intl.DateTimeFormat("pt-BR", { month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(`${month}-15T12:00:00Z`));
-const ruleLabel = (rule: RewardRule | null) => (!rule ? "regra de cada atendente" : rule.mode === "sale" ? `${money(rule.value)} por venda validada` : `${decimal(rule.value, 2)}% do faturamento validado`);
+export const ruleLabel = (rule: RewardRule | null) => {
+  if (!rule) return "regra de cada atendente";
+  if (rule.mode === "block") return `${money(rule.value)} a cada ${money(rule.step)} vendidos no mês`;
+  return rule.mode === "sale" ? `${money(rule.value)} por venda validada` : `${decimal(rule.value, 2)}% do faturamento validado`;
+};
+/** Número salvo → texto do campo no formato brasileiro ("10.000", "0,5"). */
+const fieldNumber = (value: number | null | undefined) => (value === null || value === undefined ? "" : value.toLocaleString("pt-BR", { maximumFractionDigits: 4 }));
+/** Exemplo na tela: quanto a regra paga com um faturamento do mês. */
+function BlockExample({ value, step, revenue }: { value: string; step: string; revenue?: string }) {
+  const rule: RewardRule = { mode: "block", value: goalNumber(value) ?? Number.NaN, step: goalNumber(step) };
+  if (rewardError("block", rule.value, rule.step ?? null)) return null;
+  const target = goalNumber(revenue ?? "");
+  const example = target && target > 0 ? target : rule.step! * 3.5;
+  return <p className="rounded-lg bg-[#C4D600]/15 px-3 py-2 text-xs text-[#051647] dark:text-slate-100">Exemplo: vendendo <strong>{money(example)}</strong> no mês, ganha <strong>{money(rewardFor(rule, { validSales: 0, revenue: example }))}</strong>. Só conta bloco completo, e a soma recomeça todo mês.</p>;
+}
 
 function presetRange(preset: RangePreset) {
   const today = brToday();
@@ -522,6 +536,7 @@ function GoalHero({ goal, manager, scopeName, onConfigure }: { goal: Goal; manag
   const status = STATUS[goal.status];
   const percent = goal.percent ?? 0;
   const bySales = goal.salesTarget !== null;
+  const nextReward = toNextReward(goal.rule, goal.revenue);
   const left = remainingLabel(goal, money);
   return (
     <section className="relative overflow-hidden rounded-2xl bg-[#051647] p-5 text-white shadow-[0_16px_40px_-20px_rgba(5,22,71,0.8)] sm:p-6">
@@ -552,7 +567,7 @@ function GoalHero({ goal, manager, scopeName, onConfigure }: { goal: Goal; manag
       )}
 
       <div className="relative mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <HeroStat icon={Coins} label="Premiação acumulada (estimada)" value={money(goal.reward)} hint={ruleLabel(goal.rule)} highlight />
+        <HeroStat icon={Coins} label="Premiação acumulada (estimada)" value={money(goal.reward)} hint={nextReward === null ? ruleLabel(goal.rule) : `faltam ${money(nextReward)} para +${money(goal.rule?.value)}`} highlight />
         <HeroStat icon={Gauge} label="Ritmo atual" value={bySales ? `${decimal(goal.currentSalesPerDay)} vendas/dia` : `${money(goal.currentRevenuePerDay)}/dia`} hint={`${goal.businessDaysElapsed} ${goal.businessDaysElapsed === 1 ? "dia útil" : "dias úteis"} no mês`} />
         <HeroStat icon={Target} label="Média necessária" value={goal.status === "no_goal" ? "—" : bySales ? `${decimal(goal.requiredSalesPerDay ?? 0)} vendas/dia útil` : `${money(goal.requiredRevenuePerDay)}/dia útil`} hint={goal.status === "achieved" ? "meta já alcançada" : "para bater a meta"} />
         <HeroStat icon={CalendarDays} label="Dias úteis restantes" value={String(goal.businessDaysLeft)} hint="contando hoje (seg. a sáb.)" />
@@ -610,7 +625,7 @@ function TeamRanking({ rows, onFocus }: { rows: TeamRow[]; onFocus: (id: string)
                       </p>
                       <p className="truncate text-[11px] tabular-nums text-slate-500 dark:text-slate-400">{row.attendances} atendimentos · {row.qualifiedAttendances} qualificados<span className="md:hidden"> · {row.validSales} vendas · {row.conversionRate === null ? "—" : `${decimal(row.conversionRate)}%`}</span></p>
                     </div>
-                    <p className="text-right text-sm font-bold tabular-nums text-slate-900 dark:text-white">{money(row.revenue)}<span className="block text-[10px] font-medium text-[#5f6b00] dark:text-[#C4D600]">prêmio {money(row.reward)}</span></p>
+                    <p className="text-right text-sm font-bold tabular-nums text-slate-900 dark:text-white">{money(row.revenue)}<span className="block text-[10px] font-medium text-[#5f6b00] dark:text-[#C4D600]">prêmio{row.rewardMonthly ? " do mês" : ""} {money(row.reward)}</span></p>
                     <p className="hidden text-right text-sm font-semibold tabular-nums text-slate-800 md:block dark:text-slate-100">{row.validSales}</p>
                     <p className="hidden text-right text-sm font-semibold tabular-nums text-slate-800 md:block dark:text-slate-100">{row.conversionRate === null ? "—" : `${decimal(row.conversionRate)}%`}</p>
                     <div className="col-span-2 col-start-2 flex min-w-0 items-center gap-2 md:col-span-1 md:col-start-auto">
@@ -647,7 +662,7 @@ function AttendantPipeline({ columns, openingId, onOpen }: { columns: ReturnType
               <h3 className="min-w-0 truncate text-sm font-bold text-[#051647] dark:text-white">{column.title}</h3>
               <span className="shrink-0 rounded-full bg-white px-2 py-0.5 text-xs font-bold tabular-nums text-slate-600 ring-1 ring-slate-200 dark:bg-white/10 dark:text-slate-200 dark:ring-white/10">{column.cards.length}</span>
             </div>
-            <p className="mt-0.5 truncate text-[11px] text-slate-500 dark:text-slate-400">{column.id === "won" ? `${money(column.total)} · premiação ${money(column.rewards)}` : column.hint}</p>
+            <p className="mt-0.5 truncate text-[11px] text-slate-500 dark:text-slate-400">{column.id === "won" ? `${money(column.total)}${column.rewards > 0 ? ` · premiação ${money(column.rewards)}` : ""}` : column.hint}</p>
           </header>
           <div className="max-h-[60vh] min-h-24 space-y-2 overflow-y-auto overscroll-contain p-2">
             {column.cards.map((card) => (
@@ -875,14 +890,15 @@ export function GoalDialog({ attendants, month, initialAttendant, initial, fallb
   const [sales, setSales] = useState(initial?.salesTarget ? String(initial.salesTarget) : "");
   const [revenue, setRevenue] = useState(initial?.revenueTarget ? String(initial.revenueTarget) : "");
   const [customReward, setCustomReward] = useState(!!initial?.reward);
-  const [mode, setMode] = useState<"sale" | "percentage">(initial?.reward?.mode ?? fallback.mode);
-  const [value, setValue] = useState(String(initial?.reward?.value ?? fallback.value));
+  const [mode, setMode] = useState<RewardMode>(initial?.reward?.mode ?? fallback.mode);
+  const [value, setValue] = useState(fieldNumber(initial?.reward?.value ?? fallback.value));
+  const [step, setStep] = useState(fieldNumber(initial?.reward?.step ?? fallback.step));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
   const toast = useToast();
   const [touched, setTouched] = useState(false);
-  const errors = goalFormErrors({ userId, sales, revenue, customReward, mode, value });
+  const errors = goalFormErrors({ userId, sales, revenue, customReward, mode, value, step });
   const shown = touched ? errors : {};
   const attendantName = attendants.find((item) => item.id === userId)?.name ?? null;
 
@@ -895,7 +911,7 @@ export function GoalDialog({ attendants, month, initialAttendant, initial, fallb
       const response = await fetch("/api/atendentes/goals", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ userId, month, salesTarget: goalNumber(sales), revenueTarget: goalNumber(revenue), rewardMode: customReward ? mode : null, rewardValue: customReward ? goalNumber(value) : null }),
+        body: JSON.stringify({ userId, month, salesTarget: goalNumber(sales), revenueTarget: goalNumber(revenue), rewardMode: customReward ? mode : null, rewardValue: customReward ? goalNumber(value) : null, rewardStep: customReward && mode === "block" ? goalNumber(step) : null }),
       });
       const payload = await response.json() as { error?: string };
       if (!response.ok) throw new Error(payload.error ?? "Não foi possível salvar a meta.");
@@ -967,22 +983,34 @@ export function GoalDialog({ attendants, month, initialAttendant, initial, fallb
             </div>
             {customReward && (
               <div className="grid gap-3 sm:grid-cols-2">
-                <div className="min-w-0">
+                <div className={`min-w-0 ${mode === "block" ? "sm:col-span-2" : ""}`}>
                   <label htmlFor="goal-mode" className={goalLabel}>Como calcular</label>
-                  <select id="goal-mode" value={mode} onChange={(event) => setMode(event.target.value as "sale" | "percentage")} className={`${field(false)} mt-1.5 cursor-pointer px-3`}>
+                  <select id="goal-mode" value={mode} onChange={(event) => setMode(event.target.value as RewardMode)} className={`${field(false)} mt-1.5 cursor-pointer px-3`}>
+                    <option value="block">A cada R$ vendidos, ganha R$</option>
                     <option value="sale">Valor fixo por venda</option>
                     <option value="percentage">% do faturamento</option>
                   </select>
                 </div>
+                {mode === "block" && (
+                  <div className="min-w-0">
+                    <label htmlFor="goal-step" className={goalLabel}>A cada (vendido)</label>
+                    <div className="relative mt-1.5">
+                      <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-xs font-semibold text-slate-400">R$</span>
+                      <input id="goal-step" inputMode="decimal" value={step} onChange={(event) => setStep(event.target.value.replace(/[^\d.,]/g, ""))} placeholder="10.000" aria-invalid={!!shown.step} aria-describedby={shown.step ? "goal-step-error" : undefined} className={`${field(!!shown.step)} pl-10 pr-3`} />
+                    </div>
+                    {fieldError("step")}
+                  </div>
+                )}
                 <div className="min-w-0">
-                  <label htmlFor="goal-reward" className={goalLabel}>{mode === "sale" ? "Valor por venda" : "Percentual"}</label>
+                  <label htmlFor="goal-reward" className={goalLabel}>{mode === "block" ? "Ganha" : mode === "sale" ? "Valor por venda" : "Percentual"}</label>
                   <div className="relative mt-1.5">
-                    {mode === "sale" && <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-xs font-semibold text-slate-400">R$</span>}
-                    <input id="goal-reward" inputMode="decimal" value={value} onChange={(event) => setValue(event.target.value.replace(/[^\d.,]/g, ""))} aria-invalid={!!shown.reward} aria-describedby={shown.reward ? "goal-reward-error" : undefined} className={`${field(!!shown.reward)} ${mode === "sale" ? "pl-10 pr-3" : "pl-3 pr-8"}`} />
+                    {mode !== "percentage" && <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-xs font-semibold text-slate-400">R$</span>}
+                    <input id="goal-reward" inputMode="decimal" value={value} onChange={(event) => setValue(event.target.value.replace(/[^\d.,]/g, ""))} aria-invalid={!!shown.reward} aria-describedby={shown.reward ? "goal-reward-error" : undefined} className={`${field(!!shown.reward)} ${mode !== "percentage" ? "pl-10 pr-3" : "pl-3 pr-8"}`} />
                     {mode === "percentage" && <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs font-semibold text-slate-400">%</span>}
                   </div>
                   {fieldError("reward")}
                 </div>
+                {mode === "block" && <div className="min-w-0 sm:col-span-2"><BlockExample value={value} step={step} revenue={revenue} /></div>}
               </div>
             )}
           </fieldset>
@@ -1004,19 +1032,22 @@ export function GoalDialog({ attendants, month, initialAttendant, initial, fallb
 function RulesDialog({ settings, onClose, onSaved }: { settings: Settings; onClose: () => void; onSaved: () => Promise<void> }) {
   const [windowDays, setWindowDays] = useState<7 | 15>(settings.attributionWindowDays);
   const [mode, setMode] = useState(settings.commissionMode);
-  const [value, setValue] = useState(String(settings.commissionValue));
+  const [value, setValue] = useState(fieldNumber(settings.commissionValue));
+  const [step, setStep] = useState(fieldNumber(settings.commissionStep));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
 
   async function save() {
-    const parsed = Number(value.replace(",", "."));
-    if (!Number.isFinite(parsed) || parsed < 0 || (mode === "percentage" && parsed > 100)) {
-      setError("Informe uma regra de premiação válida.");
+    const parsed = goalNumber(value);
+    const parsedStep = mode === "block" ? goalNumber(step) : null;
+    const invalid = rewardError(mode, parsed, parsedStep);
+    if (invalid) {
+      setError(invalid.error);
       return;
     }
     setSaving(true);
     try {
-      const response = await fetch("/api/atendentes/settings", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ attributionWindowDays: windowDays, commissionMode: mode, commissionValue: parsed }) });
+      const response = await fetch("/api/atendentes/settings", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ attributionWindowDays: windowDays, commissionMode: mode, commissionValue: parsed, commissionStep: parsedStep }) });
       const payload = await response.json() as { error?: string };
       if (!response.ok) throw new Error(payload.error ?? "Não foi possível salvar as regras.");
       await onSaved();
@@ -1034,11 +1065,13 @@ function RulesDialog({ settings, onClose, onSaved }: { settings: Settings; onClo
           <select value={windowDays} onChange={(event) => setWindowDays(Number(event.target.value) as 7 | 15)} className={`${inputClass} cursor-pointer`}><option value={7}>7 dias</option><option value={15}>15 dias</option></select>
         </label>
         <div className="grid gap-3 sm:grid-cols-2">
-          <label className={labelClass}>Premiação geral
-            <select value={mode} onChange={(event) => setMode(event.target.value as "sale" | "percentage")} className={`${inputClass} cursor-pointer`}><option value="sale">R$ por venda validada</option><option value="percentage">% sobre o faturamento</option></select>
+          <label className={`${labelClass} ${mode === "block" ? "sm:col-span-2" : ""}`}>Premiação geral
+            <select value={mode} onChange={(event) => setMode(event.target.value as RewardMode)} className={`${inputClass} cursor-pointer`}><option value="block">A cada R$ vendidos, ganha R$</option><option value="sale">R$ por venda validada</option><option value="percentage">% sobre o faturamento</option></select>
           </label>
-          <label className={labelClass}>{mode === "sale" ? "Valor por venda (R$)" : "Percentual (%)"}<input type="number" min="0" step="0.01" value={value} onChange={(event) => setValue(event.target.value)} className={inputClass} /></label>
+          {mode === "block" && <label className={labelClass}>A cada quanto vendido (R$)<input inputMode="decimal" value={step} onChange={(event) => setStep(event.target.value.replace(/[^\d.,]/g, ""))} placeholder="10.000" className={inputClass} /></label>}
+          <label className={labelClass}>{mode === "block" ? "Ganha (R$)" : mode === "sale" ? "Valor por venda (R$)" : "Percentual (%)"}<input inputMode="decimal" value={value} onChange={(event) => setValue(event.target.value.replace(/[^\d.,]/g, ""))} className={inputClass} /></label>
         </div>
+        {mode === "block" && <BlockExample value={value} step={step} />}
         <p className="text-xs text-slate-500 dark:text-slate-400">Ao salvar, as atribuições do período são recalculadas com a nova janela.</p>
         {error && <p role="alert" className="rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-700 dark:bg-rose-950/30 dark:text-rose-300">{error}</p>}
         <div className="flex justify-end gap-2">

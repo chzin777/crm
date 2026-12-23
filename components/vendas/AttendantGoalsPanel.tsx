@@ -4,10 +4,10 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Headset, Pencil, Plus, Target } from "lucide-react";
 import { EmptyState, Pagination, cardClass } from "@/components/dashboard/DashboardKit";
 import { LoadingSpinner } from "@/components/LoadingSpinner";
-import { GoalDialog } from "@/components/attendants/AttendantDashboard";
+import { GoalDialog, ruleLabel } from "@/components/attendants/AttendantDashboard";
+import type { RewardRule } from "@/lib/attendants/reward";
 import { formatGoal, monthLabel } from "@/lib/seller-goals-shared";
 
-type RewardRule = { mode: "sale" | "percentage"; value: number };
 type Row = {
   id: string;
   name: string;
@@ -15,6 +15,9 @@ type Row = {
   revenueTarget: number | null;
   rewardMode: RewardRule["mode"] | null;
   rewardValue: number | null;
+  rewardStep: number | null;
+  /** Premiação estimada do mês pela regra que vale para o atendente. */
+  reward: number;
   validSales: number;
   revenue: number;
   percent: number | null;
@@ -65,7 +68,11 @@ export function AttendantGoalsPanel({ month, query }: { month: string; query: st
   const safePage = Math.min(page, Math.max(0, Math.ceil(rows.length / perPage) - 1));
   const visible = rows.slice(safePage * perPage, (safePage + 1) * perPage);
   const withGoal = (data?.attendants ?? []).filter((row) => row.status !== "no_goal").length;
-  const ruleText = (row: Row) => (row.rewardMode === null || row.rewardValue === null ? "Regra geral" : row.rewardMode === "sale" ? `${money(row.rewardValue)}/venda` : `${row.rewardValue.toLocaleString("pt-BR")}% do faturamento`);
+  const ownRule = (row: Row): RewardRule | null => (row.rewardMode === null || row.rewardValue === null ? null : { mode: row.rewardMode, value: row.rewardValue, step: row.rewardStep });
+  const ruleText = (row: Row) => {
+    const own = ownRule(row);
+    return own ? ruleLabel(own) : `${ruleLabel(data?.fallback ?? null)} (regra geral)`;
+  };
 
   if (loading && !data) return <div className="flex justify-center py-16"><LoadingSpinner label="Carregando metas dos atendentes..." size={32} /></div>;
   if (error && !data) return <p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700 dark:border-red-500/20 dark:bg-red-500/10 dark:text-red-300">{error}</p>;
@@ -96,7 +103,7 @@ export function AttendantGoalsPanel({ month, query }: { month: string; query: st
               <li key={row.id} className="grid min-w-0 gap-2 px-4 py-3 sm:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,1.2fr)_auto] sm:items-center sm:gap-4">
                 <div className="min-w-0">
                   <p className="flex min-w-0 items-center gap-2"><span className="truncate text-sm font-semibold text-slate-900 dark:text-white">{row.name}</span><span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${status.className}`}>{status.label}</span></p>
-                  <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">Premiação: {ruleText(row)}</p>
+                  <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">Premiação: <strong className="tabular-nums text-[#5f6b00] dark:text-[#C4D600]">{money(row.reward)}</strong> · {ruleText(row)}</p>
                 </div>
                 <div className="min-w-0 text-xs tabular-nums text-slate-600 dark:text-slate-300">
                   <p>Meta: {row.salesTarget !== null ? `${row.salesTarget} vendas` : "—"}{row.revenueTarget !== null ? ` · ${money(row.revenueTarget)}` : ""}</p>
@@ -129,7 +136,7 @@ export function AttendantGoalsPanel({ month, query }: { month: string; query: st
           initial={editing === "new" || editing.status === "no_goal" && editing.salesTarget === null && editing.revenueTarget === null ? null : {
             salesTarget: editing.salesTarget,
             revenueTarget: editing.revenueTarget,
-            reward: editing.rewardMode && editing.rewardValue !== null ? { mode: editing.rewardMode, value: editing.rewardValue } : null,
+            reward: ownRule(editing),
           }}
           fallback={data.fallback}
           onClose={() => setEditing(null)}

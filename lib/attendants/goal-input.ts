@@ -1,6 +1,8 @@
+import { rewardError, type RewardMode } from "@/lib/attendants/reward";
+
 /** Validação da meta mensal do atendente (sem banco: rota PUT /api/atendentes/goals e testes). */
 export function parseGoalBody(body: unknown):
-  { ok: true; value: { userId: string; month: string; salesTarget: number | null; revenueTarget: number | null; rewardMode: "sale" | "percentage" | null; rewardValue: number | null } }
+  { ok: true; value: { userId: string; month: string; salesTarget: number | null; revenueTarget: number | null; rewardMode: RewardMode | null; rewardValue: number | null; rewardStep: number | null } }
   | { ok: false; error: string } {
   if (typeof body !== "object" || body === null) return { ok: false, error: "Corpo da solicitação inválido." };
   const input = body as Record<string, unknown>;
@@ -15,14 +17,17 @@ export function parseGoalBody(body: unknown):
   if (Number.isNaN(salesTarget) || (salesTarget !== null && !Number.isInteger(salesTarget)) || (salesTarget ?? 0) > 100_000) return { ok: false, error: "A meta de vendas deve ser um número inteiro de vendas." };
   if (Number.isNaN(revenueTarget) || (revenueTarget ?? 0) > 100_000_000) return { ok: false, error: "Informe um faturamento válido." };
   if (salesTarget === null && revenueTarget === null) return { ok: false, error: "Defina a meta de vendas, de faturamento ou as duas." };
-  const rewardMode = input.rewardMode === "sale" || input.rewardMode === "percentage" ? input.rewardMode : null;
+  const rewardMode = input.rewardMode === "sale" || input.rewardMode === "percentage" || input.rewardMode === "block" ? input.rewardMode : null;
+  const rewardStep = rewardMode === "block" ? optional(input.rewardStep) : null;
   if (input.rewardMode !== undefined && input.rewardMode !== null && input.rewardMode !== "" && !rewardMode) return { ok: false, error: "Regra de premiação inválida." };
   if (Number.isNaN(rewardValue) || (rewardMode === "percentage" && (rewardValue ?? 0) > 100) || (rewardValue ?? 0) > 1_000_000) return { ok: false, error: "Informe um valor de premiação válido." };
   if ((rewardMode === null) !== (rewardValue === null)) return { ok: false, error: "Informe a regra e o valor da premiação (ou deixe os dois em branco para usar a regra geral)." };
-  return { ok: true, value: { userId, month, salesTarget, revenueTarget: revenueTarget === null ? null : Math.round(revenueTarget * 100) / 100, rewardMode, rewardValue } };
+  const invalid = rewardMode ? rewardError(rewardMode, rewardValue, rewardStep) : null;
+  if (invalid) return { ok: false, error: invalid.error };
+  return { ok: true, value: { userId, month, salesTarget, revenueTarget: revenueTarget === null ? null : Math.round(revenueTarget * 100) / 100, rewardMode, rewardValue, rewardStep } };
 }
 
-export type GoalFormField = "userId" | "sales" | "revenue" | "reward";
+export type GoalFormField = "userId" | "sales" | "revenue" | "reward" | "step";
 /** Texto do campo ("1.500,50", "60", "") → número, null (vazio) ou NaN (inválido). */
 export const goalNumber = (text: string) => {
   const clean = text.trim();
@@ -34,7 +39,7 @@ export const goalNumber = (text: string) => {
 };
 
 /** Erros por campo do formulário "Definir meta do atendente" (mesmas regras de parseGoalBody, antes de enviar). */
-export function goalFormErrors(form: { userId: string; sales: string; revenue: string; customReward: boolean; mode: "sale" | "percentage"; value: string }) {
+export function goalFormErrors(form: { userId: string; sales: string; revenue: string; customReward: boolean; mode: RewardMode; value: string; step?: string }) {
   const errors: Partial<Record<GoalFormField, string>> = {};
   if (!form.userId) errors.userId = "Escolha o atendente.";
   const sales = goalNumber(form.sales);
@@ -43,10 +48,8 @@ export function goalFormErrors(form: { userId: string; sales: string; revenue: s
   if (revenue !== null && (Number.isNaN(revenue) || revenue < 0 || revenue > 100_000_000)) errors.revenue = "Informe um valor em reais válido.";
   if (sales === null && revenue === null) errors.sales = "Defina a meta de vendas, de faturamento ou as duas.";
   if (form.customReward) {
-    const reward = goalNumber(form.value);
-    if (reward === null || Number.isNaN(reward) || reward < 0) errors.reward = "Informe o valor da premiação.";
-    else if (form.mode === "percentage" && reward > 100) errors.reward = "O percentual vai de 0 a 100.";
-    else if (reward > 1_000_000) errors.reward = "Valor de premiação muito alto.";
+    const invalid = rewardError(form.mode, goalNumber(form.value), goalNumber(form.step ?? ""));
+    if (invalid) errors[invalid.field] = invalid.error;
   }
   return errors;
 }

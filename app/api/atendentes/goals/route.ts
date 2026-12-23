@@ -7,6 +7,8 @@ import { readAttendanceSettings } from "@/lib/attendants/service";
 import { brDay } from "@/lib/br-time";
 import { prisma } from "@/lib/prisma";
 import { parseGoalBody } from "@/lib/attendants/goal-input";
+import { equivalentPercent } from "@/lib/attendants/reward";
+import { goalBlockKey, ownReward, readGoalBlocks, saveBlock } from "@/lib/attendants/reward-store";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const dayStart = (day: string) => new Date(`${day}T03:00:00.000Z`);
@@ -27,7 +29,8 @@ export async function GET(request: Request) {
   const bounds = monthBounds(`${month}-01`);
   const until = bounds.end < today ? bounds.end : today;
   try {
-    const [settings, team, goals, rows] = await Promise.all([
+    const [blocks, settings, team, goals, rows] = await Promise.all([
+      readGoalBlocks(month),
       readAttendanceSettings(),
       prisma.user.findMany({ where: { chatAgent: { isNot: null }, NOT: { banned: true } }, select: { id: true, name: true }, orderBy: { name: "asc" } }),
       prisma.attendantGoal.findMany({ where: { month } }),
@@ -38,7 +41,7 @@ export async function GET(request: Request) {
           select: { attendantId: true, conversationId: true, saleKey: true, aiStatus: true, aiQualified: true, manualDecision: true, netAmount: true },
         }),
     ]);
-    const fallback: RewardRule = { mode: settings.commissionMode, value: settings.commissionValue };
+    const fallback: RewardRule = { mode: settings.commissionMode, value: settings.commissionValue, step: settings.commissionStep };
     const byUser = new Map<string, typeof rows>();
     for (const row of rows) if (row.attendantId) byUser.set(row.attendantId, [...(byUser.get(row.attendantId) ?? []), row]);
     const goalByUser = new Map(goals.map((goal) => [goal.userId, goal]));
@@ -48,7 +51,7 @@ export async function GET(request: Request) {
     if (missing.length) for (const user of await prisma.user.findMany({ where: { id: { in: missing } }, select: { id: true, name: true } })) members.set(user.id, user.name);
     const data = [...members].map(([id, name]) => {
       const goal = goalByUser.get(id);
-      const reward = goal && (goal.rewardMode === "sale" || goal.rewardMode === "percentage") && goal.rewardValue !== null ? { mode: goal.rewardMode, value: Number(goal.rewardValue) } as RewardRule : null;
+      const reward = goal ? ownReward(goal, blocks.get(id)) : null;
       const kpis = attendantKpis((byUser.get(id) ?? []).map((row) => ({ ...row, netAmount: num(row.netAmount) })), reward ?? fallback);
       const target = goal ? { salesTarget: goal.salesTarget, revenueTarget: num(goal.revenueTarget), reward } : null;
       const progress = goalProgress(target, { validSales: kpis.validSales, revenue: kpis.revenue }, until, fallback);
@@ -58,6 +61,8 @@ export async function GET(request: Request) {
         revenueTarget: num(goal?.revenueTarget ?? null),
         rewardMode: reward?.mode ?? null,
         rewardValue: reward?.value ?? null,
+        rewardStep: reward?.step ?? null,
+        reward: progress.reward,
         validSales: kpis.validSales,
         revenue: kpis.revenue,
         percent: progress.percent,
@@ -81,15 +86,20 @@ export async function PUT(request: Request) {
   }
   const parsed = parseGoalBody(await request.json().catch(() => null));
   if (!parsed.ok) return Response.json({ error: parsed.error }, { status: 400 });
-  const { userId, month, ...goal } = parsed.value;
+  const { userId, month, rewardMode, rewardValue, rewardStep, ...targets } = parsed.value;
+  const block = rewardMode === "block" && rewardValue !== null && rewardStep !== null ? { value: rewardValue, step: rewardStep } : null;
+  const goal = { ...targets, rewardMode: block ? "percentage" : rewardMode, rewardValue: block ? equivalentPercent(block) : rewardValue };
   const user = await prisma.user.findUnique({ where: { id: userId }, select: { id: true } });
   if (!user) return Response.json({ error: "Atendente não encontrado." }, { status: 404 });
   try {
-    const saved = await prisma.attendantGoal.upsert({
-      where: { userId_month: { userId, month } },
-      create: { id: randomUUID(), userId, month, ...goal, updatedById: guard.user.id },
-      update: { ...goal, updatedById: guard.user.id },
-    });
+    const [saved] = await prisma.$transaction([
+      prisma.attendantGoal.upsert({
+        where: { userId_month: { userId, month } },
+        create: { id: randomUUID(), userId, month, ...goal, updatedById: guard.user.id },
+        update: { ...goal, updatedById: guard.user.id },
+      }),
+      saveBlock(goalBlockKey(month, userId), block),
+    ]);
     return Response.json({ data: { userId: saved.userId, month: saved.month } });
   } catch (error) {
     console.error("[atendentes] falha ao salvar meta:", error);

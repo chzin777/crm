@@ -7,6 +7,7 @@ import {
 } from "@/lib/attendants/performance";
 import { teamComparison } from "@/lib/attendants/board";
 import { backfillCurrentMonthIfDue, readAttendanceSettings, refreshAttendanceAttributions } from "@/lib/attendants/service";
+import { ownReward, readGoalBlocks } from "@/lib/attendants/reward-store";
 import { prisma } from "@/lib/prisma";
 import { brDay } from "@/lib/br-time";
 import { storeFriendlyLabel } from "@/lib/stores";
@@ -35,10 +36,10 @@ const num = (value: { toString(): string } | null) => (value === null ? null : N
 const fact = (row: PerformanceRecord): AttendanceAuditFact => ({
   conversationId: row.conversationId, saleKey: row.saleKey, aiStatus: row.aiStatus, aiQualified: row.aiQualified, manualDecision: row.manualDecision, netAmount: row.netAmount,
 });
-const goalOf = (row: { salesTarget: number | null; revenueTarget: { toString(): string } | null; rewardMode: string | null; rewardValue: { toString(): string } | null }): AttendantGoal => ({
+const goalOf = (row: { salesTarget: number | null; revenueTarget: { toString(): string } | null; rewardMode: string | null; rewardValue: { toString(): string } | null }, block: RewardRule | undefined): AttendantGoal => ({
   salesTarget: row.salesTarget,
   revenueTarget: num(row.revenueTarget),
-  reward: (row.rewardMode === "sale" || row.rewardMode === "percentage") && row.rewardValue !== null ? { mode: row.rewardMode, value: Number(row.rewardValue) } : null,
+  reward: ownReward(row, block),
 });
 
 /**
@@ -72,7 +73,8 @@ export async function GET(request: Request) {
     }
 
     const month = monthBounds(dates.today);
-    const [rows, monthRows, goals, nps, team] = await Promise.all([
+    const [blocks, rows, monthRows, goals, nps, team] = await Promise.all([
+      readGoalBlocks(dates.today.slice(0, 7)),
       prisma.attendanceSaleAttribution.findMany({
         where: { attendanceAt: { gte: from, lt: toEnd }, ...attendantFilter },
         orderBy: [{ attendanceAt: "desc" }, { saleDate: "desc" }],
@@ -107,13 +109,13 @@ export async function GET(request: Request) {
     }));
     const scoped = records.filter((row) => matchesStore(row, store));
     const facts = scoped.map(fact);
-    const fallback: RewardRule = { mode: settings.commissionMode, value: settings.commissionValue };
+    const fallback: RewardRule = { mode: settings.commissionMode, value: settings.commissionValue, step: settings.commissionStep };
     const kpis = attendantKpis(facts, fallback);
 
     // Meta do mês: atendente = a dele; equipe = soma das metas, premiação somada por atendente (cada um com a sua regra).
     const monthRecords: PerformanceRecord[] = monthRows.map((row) => ({ ...row, attendanceAt: row.attendanceAt.toISOString(), saleDate: row.saleDate?.toISOString().slice(0, 10) ?? null, netAmount: num(row.netAmount) }));
     const monthKpis = attendantKpis(monthRecords.map(fact), fallback);
-    const goalByUser = new Map(goals.map((row) => [row.userId, goalOf(row)]));
+    const goalByUser = new Map(goals.map((row) => [row.userId, goalOf(row, blocks.get(row.userId))]));
     const ownGoal = scope.attendantId ? goalByUser.get(scope.attendantId) ?? null : sumGoals([...goalByUser.values()]);
     const progress = goalProgress(ownGoal, { validSales: monthKpis.validSales, revenue: monthKpis.revenue }, dates.today, fallback);
     if (!scope.attendantId) {
@@ -130,6 +132,11 @@ export async function GET(request: Request) {
     for (const member of team) names.set(member.id, member.name);
     for (const row of records) if (row.attendantId && row.attendantName && !names.has(row.attendantId)) names.set(row.attendantId, row.attendantName);
 
+    // Premiação de uma venda só: por bloco não existe (o prêmio sai da soma do mês).
+    const saleReward = (attendantId: string | null, revenue: number) => {
+      const rule = (attendantId ? goalByUser.get(attendantId)?.reward : null) ?? fallback;
+      return rule.mode === "block" ? null : rewardFor(rule, { validSales: 1, revenue });
+    };
     const items = categorizeRecords(scoped).map(({ record: row, category }) => ({
       id: row.id,
       category,
@@ -148,7 +155,7 @@ export async function GET(request: Request) {
       seller: row.seller,
       netAmount: row.netAmount,
       // Premiação da venda válida pela regra do atendente (ou a geral).
-      reward: category === "confirmed" ? rewardFor((row.attendantId ? goalByUser.get(row.attendantId)?.reward : null) ?? fallback, { validSales: 1, revenue: row.netAmount ?? 0 }) : null,
+      reward: category === "confirmed" ? saleReward(row.attendantId, row.netAmount ?? 0) : null,
       windowDays: row.windowDays,
       aiStatus: row.aiStatus,
       aiQualified: row.aiQualified,

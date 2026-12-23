@@ -4,6 +4,7 @@
  * Testado em tests/attendants-performance.test.ts.
  */
 import { isAttendanceEligible } from "@/lib/attendants/attribution";
+import { rewardFor, type RewardRule } from "@/lib/attendants/reward";
 
 /* ------------------------------------------------------------------ */
 /* Escopo (RBAC)                                                       */
@@ -84,16 +85,10 @@ export function negotiationBreakdown(records: PerformanceRecord[]) {
 /* Meta, premiação e ritmo                                             */
 /* ------------------------------------------------------------------ */
 
-export type RewardRule = { mode: "sale" | "percentage"; value: number };
+export { rewardFor, type RewardRule };
 export type AttendantGoal = { salesTarget: number | null; revenueTarget: number | null; reward: RewardRule | null };
 
-const cents = (value: number) => Math.round(value * 100);
 const round2 = (value: number) => Math.round(value * 100) / 100;
-
-/** Premiação das vendas válidas: R$ por venda ou % do faturamento líquido. */
-export function rewardFor(rule: RewardRule, actual: { validSales: number; revenue: number }) {
-  return rule.mode === "sale" ? round2(rule.value * actual.validSales) : Math.round(cents(actual.revenue) * rule.value / 100) / 100;
-}
 
 const DAY_MS = 86_400_000;
 const dayIndex = (day: string) => Date.parse(`${day}T12:00:00Z`);
