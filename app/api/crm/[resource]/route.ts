@@ -73,7 +73,8 @@ export async function PUT(request: Request, context: RouteContext<"/api/crm/[res
 
   const rawBody = await request.text();
   const payloadSize = new TextEncoder().encode(rawBody).byteLength;
-  const maxPayloadSize = resource === "pipeline" ? 20_000_000 : 2_000_000;
+  // Segmentos guardam a lista de contatos das planilhas (~28 bytes cada, todos os segmentos juntos): 2 MB acabavam em ~70 mil.
+  const maxPayloadSize = resource === "pipeline" || resource === "segments" ? 20_000_000 : 2_000_000;
   if (payloadSize > maxPayloadSize) {
     return Response.json({ error: "Os dados excedem o tamanho permitido." }, { status: 413 });
   }
