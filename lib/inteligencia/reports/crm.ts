@@ -15,19 +15,16 @@ const UPLIFT_DAYS = 8;
 const DELIVERED = `cm."sentAt" IS NOT NULL AND cm.status::text <> 'failed' AND (cm."deliveredAt" IS NOT NULL OR cm."readAt" IS NOT NULL OR cm."repliedAt" IS NOT NULL)`;
 // As datas do CRM são timestamp em UTC, sem fuso: o fuso vai explícito para não depender do relógio do servidor.
 const brDayOf = (column: string) => `(${column} AT TIME ZONE 'UTC' AT TIME ZONE 'America/Sao_Paulo')::date`;
-/** Lojas que contam nos relatórios (ver SALES_LIVE_STORE_FILTER em lib/campaign-metrics). */
-const STORES = `COALESCE(CASE WHEN s.store ~ '^[0-9]{1,9}$' THEN s.store::bigint END NOT BETWEEN 100 AND 199
-  AND CASE WHEN s.store ~ '^[0-9]{1,9}$' THEN s.store::bigint END NOT BETWEEN 1000 AND 2999, true)`;
 
 type OrderRow = { day: string; amount: number; seen: Date | null; phone: string | null; cpf: string | null; recurring: boolean };
 
-/** Pedidos do ERP (sem itens devolvidos) com a identidade do comprador. */
+/** Pedidos do ERP (sem itens devolvidos), de toda loja que vendeu, com a identidade do comprador. */
 const loadOrders = (from: string, to: string) =>
   query<OrderRow>(
     `WITH o AS (
        SELECT s."sourceKey" AS sk, s."orderDate" AS d, sum(s.amount)::float8 AS amount, min(s."syncedAt") AS seen
        FROM "VmsetSale" s
-       WHERE s.type = 'Venda' AND s."orderDate" BETWEEN $1::date AND $2::date AND ${STORES}
+       WHERE s.type = 'Venda' AND s."orderDate" BETWEEN $1::date AND $2::date
          AND NOT EXISTS (SELECT 1 FROM "VmsetSale" r WHERE r.type = 'Devolucao Cliente' AND r."sourceKey" = s."sourceKey"
            AND r."orderDate" = s."orderDate" AND r."orderNumber" = s."orderNumber" AND r."productCode" = s."productCode")
        GROUP BY s."sourceKey", s.store, s."orderNumber", s."orderDate"

@@ -28,6 +28,13 @@ export async function storeRefs(): Promise<Map<number, StoreRef>> {
   return new Map(rows.map((r) => [r.codigo, { code: r.codigo, label: label ? label(String(r.codigo)) : r.rotulo, sub: label ? "" : r.sub, region: r.regiao }]));
 }
 
+/** Só lojas em operação (com estoque): compra, remanejo e gaps não sugerem nada para loja encerrada. */
+export async function operatingStoreRefs(): Promise<Map<number, StoreRef>> {
+  const [refs, rows] = await Promise.all([storeRefs(), query<{ loja: number }>("SELECT DISTINCT loja FROM inteligencia.estoque")]);
+  const operating = new Set(rows.map((r) => r.loja));
+  return new Map([...refs].filter(([code]) => operating.has(code)));
+}
+
 export async function stockAsOf(): Promise<string | null> {
   const rows = await query<{ valor: string | null }>("SELECT valor FROM inteligencia.sync_estado WHERE chave = 'estoque'");
   const at = Number(rows[0]?.valor);

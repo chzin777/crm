@@ -7,8 +7,8 @@ import { fetchProducts, fetchReturns, fetchSales, fetchStock, type ReturnItem } 
 import { closedStoreCodes } from "@/lib/sales-live/live-db";
 
 /**
- * Lojas encerradas (inativas em /lojas) ficam fora do painel inteiro: não entram no espelho e, quando uma loja é
- * encerrada, os dados dela já espelhados são apagados (vendas, devoluções e estoque), então nenhuma métrica as conta.
+ * Lojas encerradas (inativas em /lojas): as vendas e devoluções que fizeram contam no faturamento (loja que vendeu
+ * entra, como no /vendas/ao-vivo); só o estoque delas fica fora, então não entram em compra, remanejo nem gaps.
  */
 let closedStores = new Set<number>();
 const isClosed = (store: number | string) => closedStores.has(Number(store));
@@ -22,11 +22,7 @@ async function refreshClosedStores(): Promise<boolean> {
   const rows = await query<{ valor: string | null }>("SELECT valor FROM inteligencia.sync_estado WHERE chave = 'lojas-encerradas'");
   if ((rows[0]?.valor ?? "") === signature) return false;
   await transaction(async (c) => {
-    if (list.length) {
-      for (const table of ["venda_item", "devolucao", "estoque", "estoque_diario", "loja"]) {
-        await c.query(`DELETE FROM inteligencia.${table} WHERE ${table === "loja" ? "codigo" : "loja"} = ANY($1::int[])`, [list]);
-      }
-    }
+    if (list.length) await c.query("DELETE FROM inteligencia.estoque WHERE loja = ANY($1::int[])", [list]);
     await c.query(
       "INSERT INTO inteligencia.sync_estado (chave, valor, atualizado_em) VALUES ('lojas-encerradas', $1, now()) ON CONFLICT (chave) DO UPDATE SET valor = EXCLUDED.valor, atualizado_em = now()",
       [signature],
@@ -165,30 +161,39 @@ export async function syncStock() {
   return rows.length;
 }
 
-/** Dias que faltam (ou que precisam ser relidos), agrupados em páginas contíguas de até 7 dias. */
-async function pendingPages(): Promise<[string, string][]> {
-  const start = historyStart();
-  const last = addDays(todayBR(), -1);
-  const rows = await query<{ dia: string; sincronizado_em: Date }>(
-    "SELECT to_char(dia, 'YYYY-MM-DD') AS dia, sincronizado_em FROM inteligencia.sync_dia WHERE dia >= $1",
-    [start],
-  );
-  const synced = new Map(rows.map((r) => [r.dia, r.sincronizado_em.getTime()]));
-  const recentFrom = addDays(last, -(RECENT_DAYS - 1));
-  const pending: string[] = [];
-  for (let d = start; d <= last; d = addDays(d, 1)) {
-    const at = synced.get(d);
-    if (at === undefined || (d >= recentFrom && Date.now() - at > RECENT_EVERY_MS)) pending.push(d);
-  }
-  // Mais recentes primeiro: a tela fica útil logo, e o histórico antigo vem nas rodadas seguintes.
-  pending.reverse();
+/** Dias (do mais recente ao mais antigo) agrupados em páginas contíguas de até 7 dias. */
+export function pagesOf(days: string[]): [string, string][] {
   const pages: [string, string][] = [];
-  for (const d of pending) {
+  for (const d of days) {
     const page = pages[pages.length - 1];
     if (page && addDays(page[0], -1) === d && (parseDay(page[1]).getTime() - parseDay(d).getTime()) / DAY < PAGE_DAYS) page[0] = d;
     else pages.push([d, d]);
   }
   return pages;
+}
+
+/**
+ * Páginas a ler: missing = dias que faltam ou recentes a reler; partial = dias já espelhados sem todas as lojas
+ * (antes de as encerradas e os códigos 100-199/1000-2999 contarem), relidos uma única vez.
+ */
+async function pendingPages(): Promise<{ missing: [string, string][]; partial: [string, string][] }> {
+  const start = historyStart();
+  const last = addDays(todayBR(), -1);
+  const rows = await query<{ dia: string; sincronizado_em: Date; todas_lojas: boolean }>(
+    "SELECT to_char(dia, 'YYYY-MM-DD') AS dia, sincronizado_em, todas_lojas FROM inteligencia.sync_dia WHERE dia >= $1",
+    [start],
+  );
+  const synced = new Map(rows.map((r) => [r.dia, r]));
+  const recentFrom = addDays(last, -(RECENT_DAYS - 1));
+  const missing: string[] = [];
+  const partial: string[] = [];
+  // Mais recentes primeiro: a tela fica útil logo, e o histórico antigo vem nas rodadas seguintes.
+  for (let d = last; d >= start; d = addDays(d, -1)) {
+    const row = synced.get(d);
+    if (!row || (d >= recentFrom && Date.now() - row.sincronizado_em.getTime() > RECENT_EVERY_MS)) missing.push(d);
+    else if (!row.todas_lojas) partial.push(d);
+  }
+  return { missing: pagesOf(missing), partial: pagesOf(partial) };
 }
 
 /** Identidade da devolução no espelho: um registro por loja, pedido, dia, marca e produto. */
@@ -219,12 +224,14 @@ async function fillReturnReasons(): Promise<boolean> {
   return true;
 }
 
-export async function syncSalesPage(from: string, to: string, productByDescription: Map<string, { code: string; brand: string }>) {
-  const { items, returns = [] } = await fetchSales(from, to);
+/** requireAll: dia já espelhado só é regravado se a API mandar todas as lojas (senão nada muda e fica para depois). */
+export async function syncSalesPage(from: string, to: string, productByDescription: Map<string, { code: string; brand: string }>, requireAll = false) {
+  const { items, returns = [], allStores = false } = await fetchSales(from, to);
+  if (requireAll && !allStores) throw new Error("a API do VMSet ainda não manda todas as lojas");
   const sales = new Map<string, unknown[]>();
   for (const s of items) {
     const store = Number(s.store);
-    if (!s.id || !s.date || !Number.isFinite(store) || s.date < from || s.date > to || isClosed(store)) continue;
+    if (!s.id || !s.date || !Number.isFinite(store) || s.date < from || s.date > to) continue;
     const product = productByDescription.get(normalize(s.description));
     sales.set(s.id, [
       s.id,
@@ -244,7 +251,7 @@ export async function syncSalesPage(from: string, to: string, productByDescripti
   const devolutions = new Map<string, unknown[]>();
   for (const r of returns) {
     const store = Number(r.store);
-    if (!r.date || !Number.isFinite(store) || r.date < from || r.date > to || isClosed(store)) continue;
+    if (!r.date || !Number.isFinite(store) || r.date < from || r.date > to) continue;
     const product = productByDescription.get(normalize(r.description));
     const id = returnId(store, r);
     const prev = devolutions.get(id);
@@ -266,7 +273,7 @@ export async function syncSalesPage(from: string, to: string, productByDescripti
   const saleCount = perDay(sales.values());
   const returnCount = perDay(devolutions.values());
 
-  await writePage(from, to, days, sales, devolutions, saleCount, returnCount);
+  await writePage(from, to, days, sales, devolutions, saleCount, returnCount, allStores);
   return { items: sales.size, returns: devolutions.size };
 }
 
@@ -279,8 +286,16 @@ async function writePage(
   devolutions: Map<string, unknown[]>,
   saleCount: Map<string, number>,
   returnCount: Map<string, number>,
+  allStores: boolean,
 ) {
+  const codes = [...new Set([...sales.values(), ...devolutions.values()].map((row) => row[2] as number))];
   await transaction(async (c) => {
+    // Loja sem estoque (encerrada) também precisa existir na lista de lojas para aparecer nos relatórios.
+    for (const code of codes) {
+      const name = `LJ ${code}`;
+      const { label, sub } = storeLabels(String(code), name);
+      await c.query("INSERT INTO inteligencia.loja (codigo, nome, regiao, rotulo, sub) VALUES ($1, $2, $3, $4, $5) ON CONFLICT (codigo) DO NOTHING", [code, name, regionOf(code), label, sub]);
+    }
     await c.query("DELETE FROM inteligencia.venda_item WHERE dia BETWEEN $1 AND $2", [from, to]);
     await c.query("DELETE FROM inteligencia.devolucao WHERE dia BETWEEN $1 AND $2", [from, to]);
     await c.query("DELETE FROM inteligencia.sync_dia WHERE dia BETWEEN $1 AND $2", [from, to]);
@@ -309,8 +324,9 @@ async function writePage(
         { name: "dia", type: "date" },
         { name: "itens", type: "int" },
         { name: "devolucoes", type: "int" },
+        { name: "todas_lojas", type: "boolean" },
       ],
-      days.map((d) => [d, saleCount.get(d) ?? 0, returnCount.get(d) ?? 0]),
+      days.map((d) => [d, saleCount.get(d) ?? 0, returnCount.get(d) ?? 0, allStores]),
     );
   });
 }
@@ -354,12 +370,13 @@ export async function runSync(options: { maxPages?: number } = {}): Promise<Sync
       result.errors.push(`estoque: ${(error as Error).message}`);
     }
     try {
-      const pages = await pendingPages();
+      const { missing, partial } = await pendingPages();
+      const pages = [...missing.map((page) => ({ page, requireAll: false })), ...partial.map((page) => ({ page, requireAll: true }))];
       const index = pages.length ? await productIndex() : new Map();
       const limit = options.maxPages ?? MAX_PAGES_PER_RUN;
-      for (const [from, to] of pages.slice(0, limit)) {
+      for (const { page: [from, to], requireAll } of pages.slice(0, limit)) {
         try {
-          await syncSalesPage(from, to, index);
+          await syncSalesPage(from, to, index, requireAll);
           result.pages++;
           changed = true;
         } catch (error) {

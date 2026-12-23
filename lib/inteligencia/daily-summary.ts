@@ -8,6 +8,7 @@ import { addDays, daysBetween, shiftMonths, todayBR, type Periods } from "@/lib/
 import { query } from "@/lib/inteligencia/db";
 import { revenueReport } from "@/lib/inteligencia/reports/revenue";
 import { overviewReport } from "@/lib/inteligencia/reports/overview";
+import { operatingStoreRefs } from "@/lib/inteligencia/reports/common";
 import { runSync } from "@/lib/inteligencia/sync";
 
 /**
@@ -73,7 +74,8 @@ export async function buildSummary(today = todayBR()): Promise<SummaryContent> {
   const monthStart = `${day.slice(0, 8)}01`;
   const prevMonthStart = shiftMonths(monthStart, -1);
   const prevMonthTo = shiftMonths(day, -1);
-  const [daily, month, stock] = await Promise.all([
+  const [operating, daily, month, stock] = await Promise.all([
+    operatingStoreRefs(),
     revenueReport(periods(day, day, weekBefore, weekBefore)),
     revenueReport(periods(monthStart, day, prevMonthStart, prevMonthTo)),
     overviewReport(periods(addDays(day, -29), day, addDays(day, -59), addDays(day, -30))),
@@ -85,7 +87,8 @@ export async function buildSummary(today = todayBR()): Promise<SummaryContent> {
   const monthDays = new Date(Date.UTC(Number(day.slice(0, 4)), Number(day.slice(5, 7)), 0)).getUTCDate();
   const projection = elapsed > 0 ? (monthTotal / elapsed) * monthDays : monthTotal;
   const best = [...daily.stores].sort((a, b) => b.revenue - a.revenue)[0];
-  const worst = month.stores.filter((s) => s.diff < 0).sort((a, b) => a.diff - b.diff)[0];
+  // Loja encerrada cai 100% por definição: não é o alerta do dia.
+  const worst = month.stores.filter((s) => s.diff < 0 && operating.has(s.code)).sort((a, b) => a.diff - b.diff)[0];
   const name = (s: { label: string; sub: string }) => `${s.label}${s.sub ? ` ${s.sub}` : ""}`;
   const prevMonthName = MONTHS[Number(prevMonthStart.slice(5, 7)) - 1];
 

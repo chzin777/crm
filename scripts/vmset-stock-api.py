@@ -757,8 +757,8 @@ WHERE T.TIPO = 'Devolucao Cliente' AND T.DATA_NOTA >= :a AND T.DATA_NOTA < :b
   AND T.LOJA NOT BETWEEN 100 AND 199 AND T.LOJA NOT BETWEEN 1000 AND 2999
 GROUP BY T.LOJA, T.NUM_PEDIDO, T.DATA_NOTA, T.MARCA, T.NOME_CATEGORIA, T.DESCRICAO, NVL(MI.MTDV_DESCRICAO, MN.MTDV_DESCRICAO)
 """
-# Vendas ao vivo (all=1): loja que vendeu entra, inclusive códigos 100-199 e 1000-2999. Sem all=1, as demais telas
-# (Inteligência etc.) seguem com o recorte de sempre.
+# Vendas ao vivo e Inteligência (all=1): loja que vendeu entra, inclusive códigos 100-199 e 1000-2999. Sem all=1, as demais telas
+# seguem com o recorte de sempre.
 STORE_FILTER = "  AND T.LOJA NOT BETWEEN 100 AND 199 AND T.LOJA NOT BETWEEN 1000 AND 2999\n"
 ALL_SALES_SQL = SALES_SQL.replace(STORE_FILTER, "")
 ALL_RETURNS_SQL = RETURNS_SQL.replace(STORE_FILTER, "")

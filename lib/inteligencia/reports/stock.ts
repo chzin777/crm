@@ -1,11 +1,11 @@
 import { query } from "@/lib/inteligencia/db";
 import type { CatStats, IdleItem, Page, StockReport, StoreStock } from "@/lib/inteligencia/types";
-import { dataStatus, num, stockAsOf, storeRefs } from "@/lib/inteligencia/reports/common";
+import { dataStatus, num, operatingStoreRefs, stockAsOf } from "@/lib/inteligencia/reports/common";
 
 /** Estoque × vendas do período por loja e categoria (o que está parado, o que está curto). */
 export async function stockReport(from: string, to: string, days: number): Promise<StockReport> {
   const [refs, stockRows, soldRows, data, at] = await Promise.all([
-    storeRefs(),
+    operatingStoreRefs(),
     query<{ loja: number; categoria: string; estoque: string; valor: string; parado: string; parado_valor: string }>(
       `WITH s AS (
          SELECT loja, produto FROM inteligencia.venda_item
@@ -65,7 +65,7 @@ export async function idleItems(store: number, categories: string[], from: strin
     query<{ produto: string; descricao: string; marca: string; categoria: string; qtd: string; valor: string; regiao: string }>(
       `SELECT e.produto, p.descricao, p.marca, p.categoria, e.qtd, e.qtd * p.preco valor,
               (SELECT COALESCE(SUM(v.qtd), 0) FROM inteligencia.venda_item v JOIN inteligencia.loja l ON l.codigo = v.loja
-               WHERE v.produto = e.produto AND v.loja <> e.loja AND v.dia BETWEEN $3 AND $4
+               WHERE v.produto = e.produto AND v.loja <> e.loja AND v.dia BETWEEN $3 AND $4 AND v.loja IN (SELECT loja FROM inteligencia.estoque)
                  AND l.regiao = (SELECT regiao FROM inteligencia.loja WHERE codigo = $1)) regiao
        FROM inteligencia.estoque e JOIN inteligencia.produto p ON p.codigo = e.produto
        WHERE ${where}

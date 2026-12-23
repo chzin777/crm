@@ -94,6 +94,7 @@ CREATE INDEX IF NOT EXISTS devolucao_dia_loja ON inteligencia.devolucao (dia, lo
 CREATE TABLE IF NOT EXISTS inteligencia.sync_dia (
   dia date PRIMARY KEY, itens int NOT NULL, devolucoes int NOT NULL, sincronizado_em timestamptz NOT NULL DEFAULT now()
 );
+ALTER TABLE inteligencia.sync_dia ADD COLUMN IF NOT EXISTS todas_lojas boolean NOT NULL DEFAULT false;
 CREATE TABLE IF NOT EXISTS inteligencia.sync_estado (
   chave text PRIMARY KEY, valor text, atualizado_em timestamptz NOT NULL DEFAULT now()
 );

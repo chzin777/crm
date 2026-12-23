@@ -1,7 +1,7 @@
 import { query } from "@/lib/inteligencia/db";
 import { buildGaps, shortagesOf, type GapReport, type Idle } from "@/lib/inteligencia/gaps";
 import { addDays, type Periods } from "@/lib/inteligencia/periods";
-import { dataStatus, num, storeRefs } from "@/lib/inteligencia/reports/common";
+import { dataStatus, num, operatingStoreRefs } from "@/lib/inteligencia/reports/common";
 import { historyStart } from "@/lib/inteligencia/sync";
 
 /** Armações e solares: o que a loja precisa ter na vitrine (lentes e serviços são sob encomenda). */
@@ -14,7 +14,7 @@ export async function gapReport(p: Periods): Promise<GapReport> {
   const yearBefore = addDays(p.from, -365);
   const profileOk = yearBefore >= historyStart();
   const [refs, sales, profile, returns, stock, idle, data] = await Promise.all([
-    storeRefs(),
+    operatingStoreRefs(),
     query<{ loja: number; receita: string | null; pedidos: string; pedidos_antes: string }>(
       `SELECT loja, SUM(valor) FILTER (WHERE dia BETWEEN $1 AND $2) receita,
               COUNT(DISTINCT pedido) FILTER (WHERE dia BETWEEN $1 AND $2) pedidos, COUNT(DISTINCT pedido) FILTER (WHERE dia BETWEEN $3 AND $4) pedidos_antes
@@ -48,7 +48,7 @@ export async function gapReport(p: Periods): Promise<GapReport> {
     query<{ loja: number; marca: string; categoria: string; pecas: string; valor: string; outras: string }>(
       `WITH s AS (
          SELECT v.loja, v.produto, l.regiao FROM inteligencia.venda_item v JOIN inteligencia.loja l ON l.codigo = v.loja
-         WHERE v.dia BETWEEN $1 AND $2 AND v.produto IS NOT NULL GROUP BY 1, 2, 3
+         WHERE v.dia BETWEEN $1 AND $2 AND v.produto IS NOT NULL AND v.loja IN (SELECT loja FROM inteligencia.estoque) GROUP BY 1, 2, 3
        ), r AS (SELECT DISTINCT regiao, produto FROM s)
        SELECT e.loja, p.marca, p.categoria, SUM(e.qtd) pecas, SUM(e.qtd * p.preco) valor, COALESCE(SUM(e.qtd) FILTER (WHERE r.produto IS NOT NULL), 0) outras
        FROM inteligencia.estoque e

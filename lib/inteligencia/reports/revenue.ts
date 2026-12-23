@@ -26,8 +26,8 @@ export async function revenueReport(p: Periods): Promise<RevenueReport> {
          FROM inteligencia.devolucao
          WHERE dia BETWEEN $1 AND $2 OR dia BETWEEN $3 AND $4
          GROUP BY loja)
-       SELECT v.loja, COALESCE(v.a, 0) - COALESCE(d.a, 0) AS a, COALESCE(v.b, 0) - COALESCE(d.b, 0) AS b, v.oa, v.ob
-       FROM v LEFT JOIN d ON d.loja = v.loja`,
+       SELECT loja, COALESCE(v.a, 0) - COALESCE(d.a, 0) AS a, COALESCE(v.b, 0) - COALESCE(d.b, 0) AS b, v.oa, v.ob
+       FROM v FULL JOIN d USING (loja)`,
       [p.from, p.to, p.cmpFrom, p.cmpTo],
     ),
     dataStatus(p.from, p.to, p.cmpFrom, p.cmpTo),

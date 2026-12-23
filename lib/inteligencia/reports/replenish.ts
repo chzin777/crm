@@ -1,6 +1,6 @@
 import { query } from "@/lib/inteligencia/db";
 import type { BuyLine, NeedRow, NoSalesRow, ReplenishSummary, StoreRef, TransferLine } from "@/lib/inteligencia/types";
-import { dataStatus, num, SHELF_CATEGORIES, storeRefs } from "@/lib/inteligencia/reports/common";
+import { dataStatus, num, operatingStoreRefs, SHELF_CATEGORIES } from "@/lib/inteligencia/reports/common";
 
 export type ReplenishResult = { summary: ReplenishSummary; rows: NeedRow[]; noSales: NoSalesRow[] };
 
@@ -17,7 +17,7 @@ type Product = { description: string; brand: string; category: string; price: nu
  */
 export async function replenishReport(from: string, to: string, days: number, targetMonths = 4, minOriginMonths = 2): Promise<ReplenishResult> {
   const [refs, stockRows, salesRows, data] = await Promise.all([
-    storeRefs(),
+    operatingStoreRefs(),
     query<{ loja: number; produto: string; qtd: string; descricao: string; marca: string; categoria: string; preco: string }>(
       `SELECT e.loja, e.produto, e.qtd, p.descricao, p.marca, p.categoria, p.preco
        FROM inteligencia.estoque e JOIN inteligencia.produto p ON p.codigo = e.produto

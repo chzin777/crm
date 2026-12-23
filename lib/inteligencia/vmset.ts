@@ -36,6 +36,6 @@ export const fetchProducts = () => get<{ at: number; items: ProductRow[] }>("/ca
 export const fetchStock = () => get<{ at: number; items: StockRow[] }>("/catalog/stock", 120_000);
 /** Só as devoluções do intervalo, com o motivo (completa o histórico espelhado sem reler as vendas). */
 export const fetchReturns = (from: string, to: string) => get<{ items: ReturnItem[] }>(`/returns/range?from=${from}&to=${to}`, 120_000);
-/** Vendas e devoluções de um intervalo fechado de datas (YYYY-MM-DD, inclusivo). */
+/** Vendas e devoluções de um intervalo fechado de datas (YYYY-MM-DD, inclusivo), de toda loja que vendeu (all=1; allStores confirma). */
 export const fetchSales = (from: string, to: string) =>
-  get<{ at: number; items: SaleItem[]; returns?: ReturnItem[] }>(`/sales/range?from=${from}&to=${to}`, 300_000);
+  get<{ at: number; items: SaleItem[]; returns?: ReturnItem[]; allStores?: boolean }>(`/sales/range?from=${from}&to=${to}&all=1`, 300_000);
