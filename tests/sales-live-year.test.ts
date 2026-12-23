@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { buildOrders, parseReturns, type SaleItem } from "@/lib/sales-live/feed";
-import { aggregateMonth, buildYear, changeLabel, summarizeYear, yearPlan, yearStores, type MonthSales } from "@/lib/sales-live/year";
+import { rankLeaders } from "@/lib/sales-live/leaderboard";
+import { aggregateMonth, buildYear, changeLabel, summarizeYear, yearPlan, yearStoreLeaders, yearStores, type MonthSales } from "@/lib/sales-live/year";
 
 const sales = (day: string, list: [store: string, amount: number][], returned = 0, campaign = false): MonthSales => {
   const items = list.map(([store, amount], index): SaleItem => ({ id: `${day}${index}`, store, order: String(index), time: "10:00:00", seller: "ANA SILVA", brand: "RAY BAN", description: null, category: null, quantity: 1, amount, date: day }));
@@ -45,6 +46,21 @@ describe("visão Este ano do /vendas/ao-vivo", () => {
     expect(summarizeYear(snapshot, ["7"], "campaign").orders).toBe(0);
     expect(yearStores(snapshot, "campaign")[0]).toMatchObject({ store: "4", amount: 300, orders: 1 });
     expect(summarizeYear(snapshot, [], "campaign").sellers.find((cell) => cell.store === "4")).toMatchObject({ amount: 300, orders: 1 });
+  });
+
+  it("loja encerrada que só vendeu no ano passado entra no total do ano passado e no ranking", () => {
+    const closed = buildYear({
+      today: "2026-02-10", cutoff: "15:00", updatedAt: "2026-02-10T18:00:00Z",
+      closed: [sales("2026-01-05", [["4", 1000]])],
+      current: sales("2026-02-05", [["4", 300]]),
+      lastPartial: sales("2025-02-05", [["4", 400]]),
+      lastYear: Array.from({ length: 12 }, (_, index) => sales(`2025-${String(index + 1).padStart(2, "0")}-05`, index < 1 ? [["4", 900], ["302", 700]] : [["4", 900]])),
+    });
+    expect(summarizeYear(closed, []).last.revenue).toBe(2000);
+    expect(summarizeYear(closed, ["302"])).toMatchObject({ revenue: 0, last: { revenue: 700 }, lastFull: 700 });
+    const row = rankLeaders(yearStoreLeaders(yearStores(closed), 2026)).find((item) => item.key === "302");
+    expect(row).toMatchObject({ position: 2, amount: 0, progress: 0 });
+    expect(row?.subtitle.replace(/\s/g, " ")).toBe("Sem vendas em 2026 · vendeu R$ 700 em 2025");
   });
 
   it("filtra por loja e soma loja e vendedor no ano", () => {

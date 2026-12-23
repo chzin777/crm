@@ -150,7 +150,7 @@ export function summarizeYear(full: YearSnapshot, stores: string[], source: Sale
   };
 }
 
-/** Lojas do ano com faturamento líquido, pedidos e o mesmo período do ano passado. */
+/** Lojas do ano com faturamento líquido, pedidos, o mesmo período do ano passado e o ano passado cheio (inclui lojas encerradas). */
 export function yearStores(full: YearSnapshot, source: SaleSource | null = null) {
   const snapshot = sourceYear(full, source);
   const sum = (pick: (month: YearMonth) => StoreCell[]) => {
@@ -165,9 +165,10 @@ export function yearStores(full: YearSnapshot, source: SaleSource | null = null)
   };
   const now = sum((month) => month.current);
   const last = sum((month) => month.last);
+  const lastFull = sum((month) => month.lastFull);
   return snapshot.stores
-    .map((store) => ({ ...store, ...(now.get(store.store) ?? { amount: 0, orders: 0 }), lastYear: last.get(store.store)?.amount ?? 0 }))
-    .sort((a, b) => b.amount - a.amount || b.orders - a.orders);
+    .map((store) => ({ ...store, ...(now.get(store.store) ?? { amount: 0, orders: 0 }), lastYear: last.get(store.store)?.amount ?? 0, lastFull: lastFull.get(store.store)?.amount ?? 0 }))
+    .sort((a, b) => b.amount - a.amount || b.orders - a.orders || b.lastFull - a.lastFull);
 }
 
 /** "+12,5%", "Novo" (sem venda no ano passado) ou "—". */
@@ -179,7 +180,15 @@ export function changeLabel(current: number, previous: number) {
 const plural = (count: number, one: string, many: string) => `${count.toLocaleString("pt-BR")} ${count === 1 ? one : many}`;
 
 export const yearStoreLeaders = (stores: ReturnType<typeof yearStores>, year: number): LeaderItem[] =>
-  stores.map((store) => ({ key: store.store, name: store.storeLabel, subtitle: `${plural(store.orders, "pedido", "pedidos")} · ${changeLabel(store.amount, store.lastYear)} vs. ${year - 1}`, amount: store.amount, orders: store.orders, search: store.search }));
+  stores.map((store) => ({
+    key: store.store,
+    name: store.storeLabel,
+    // Loja que fechou: sem pedido neste ano, mostra quanto vendeu no ano passado (já somado no total do ano passado).
+    subtitle: store.orders === 0 && store.lastFull > 0
+      ? `Sem vendas em ${year} · vendeu ${store.lastFull.toLocaleString("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 })} em ${year - 1}`
+      : `${plural(store.orders, "pedido", "pedidos")} · ${changeLabel(store.amount, store.lastYear)} vs. ${year - 1}`,
+    amount: store.amount, orders: store.orders, search: store.search, keep: store.lastFull > 0,
+  }));
 
 export function yearSellerLeaders(sellers: SellerCell[], stores: StoreInfo[]): LeaderItem[] {
   const labels = new Map(stores.map((store) => [store.store, store.storeLabel]));

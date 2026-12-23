@@ -6,14 +6,14 @@ import { normalizeSearch } from "@/lib/sales-live/filters";
 import type { LiveOrder } from "@/lib/sales-live/feed";
 
 export type LeaderSort = "amount" | "orders";
-export type LeaderItem = { key: string; name: string; subtitle: string; amount: number; orders: number; search?: string };
+export type LeaderItem = { key: string; name: string; subtitle: string; amount: number; orders: number; search?: string; /** Fica no ranking mesmo sem pedido no período (loja encerrada que vendeu no ano passado). */ keep?: boolean };
 export type LeaderRow = LeaderItem & { position: number; share: number; progress: number };
 
 /** Ordena por faturamento ou por pedidos e calcula posição, % do total e barra proporcional ao líder (100%). */
 export function rankLeaders(items: LeaderItem[], sort: LeaderSort = "amount"): LeaderRow[] {
   const metric = (item: LeaderItem) => (sort === "amount" ? item.amount : item.orders);
   const sorted = items
-    .filter((item) => item.orders > 0)
+    .filter((item) => item.orders > 0 || item.keep)
     .sort((a, b) => metric(b) - metric(a) || (sort === "amount" ? b.orders - a.orders : b.amount - a.amount) || a.name.localeCompare(b.name, "pt-BR", { numeric: true }));
   const total = sorted.reduce((sum, item) => sum + metric(item), 0);
   const leader = sorted[0] ? metric(sorted[0]) : 0;
@@ -21,7 +21,7 @@ export function rankLeaders(items: LeaderItem[], sort: LeaderSort = "amount"): L
     ...item,
     position: index + 1,
     share: total ? (metric(item) / total) * 100 : 0,
-    progress: leader ? Math.max(2, (metric(item) / leader) * 100) : 0,
+    progress: leader > 0 && metric(item) > 0 ? Math.max(2, (metric(item) / leader) * 100) : 0,
   }));
 }
 

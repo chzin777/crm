@@ -249,7 +249,7 @@ export const YearView = memo(function YearView({ state, stores, codes, selectedS
         <aside className="min-w-0 lg:col-span-5">
           <LeaderboardCard
             title="Top lojas do ano" icon={Trophy} kind="store" items={storeRanking} hint="toque para filtrar" activeKeys={selectedStores} emptyText="Sem vendas no ano."
-            countLabel={(count) => `${count} ${count === 1 ? "loja ativa" : "lojas ativas"}`}
+            countLabel={(count) => `${count} ${count === 1 ? "loja" : "lojas"}`}
             onSelect={(key) => onPickStores(selectedStores.includes(key) ? selectedStores.filter((code) => code !== key) : [...selectedStores, key])}
           />
         </aside>
