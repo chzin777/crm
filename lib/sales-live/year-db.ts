@@ -2,7 +2,7 @@ import "server-only";
 import { cached } from "@/lib/cache";
 import { brDay } from "@/lib/br-time";
 import { ecommerceSnapshot } from "@/lib/sales-live/ecommerce";
-import { periodOrders } from "@/lib/sales-live/live-db";
+import { PartialStoresError, periodOrders } from "@/lib/sales-live/live-db";
 import { shiftDay } from "@/lib/sales-live/feed";
 import { aggregateMonth, buildYear, yearPlan, type MonthRange, type MonthSales, type YearResponse } from "@/lib/sales-live/year";
 import { clockOf, ordersUntil } from "@/lib/sales-live/yoy";
@@ -26,11 +26,12 @@ type Job = { running: Promise<void> | null; failedAt: number };
 const globalYear = globalThis as unknown as { __salesYear?: { months: Map<string, { at: number; data: MonthSales }>; jobs: Map<YearNetwork, Job> } };
 const memory = (globalYear.__salesYear ??= { months: new Map(), jobs: new Map() });
 
-const keyOf = (network: YearNetwork, range: MonthRange) => `v2:${network}:${range.from}:${range.to}`;
+/** v3 (rede própria): inclui as lojas 100-199 e 1000-2999 que venderam. */
+const keyOf = (network: YearNetwork, range: MonthRange, version = network === "own" ? "v3" : "v2") => `${version}:${network}:${range.from}:${range.to}`;
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
-async function loadMonth(network: YearNetwork, range: MonthRange, cutoff: string | null = null): Promise<MonthSales> {
-  const data = network === "ecommerce" ? await ecommerceSnapshot(range.from, range.to) : await periodOrders(range.from, range.to, network);
+async function loadMonth(network: YearNetwork, range: MonthRange, cutoff: string | null = null, requireAll = false): Promise<MonthSales> {
+  const data = network === "ecommerce" ? await ecommerceSnapshot(range.from, range.to) : await periodOrders(range.from, range.to, network, requireAll);
   return aggregateMonth({ ...data, orders: ordersUntil(data.orders, range.to, cutoff) });
 }
 
@@ -45,8 +46,14 @@ function ensureMonths(network: YearNetwork, ranges: MonthRange[], today: string)
     for (const range of due) {
       const ttl = range.to >= shiftDay(today, -RECENT_DAYS) ? 6 * HOUR : 30 * 24 * HOUR;
       const started = Date.now();
-      const data = await cached(`vendas:ano:${keyOf(network, range)}`, ttl, () => loadMonth(network, range));
-      memory.months.set(keyOf(network, range), { at: Date.now(), data });
+      let at = 0;
+      const data = await cached(`vendas:ano:${keyOf(network, range)}`, ttl, () => loadMonth(network, range, null, network === "own")).catch((error) => {
+        if (!(error instanceof PartialStoresError)) throw error;
+        // API ainda na versão anterior: usa o mês antigo por 1 min e tenta de novo, sem guardar mês incompleto por dias.
+        at = Date.now() - MEMORY_MS + 60_000;
+        return cached(`vendas:ano:${keyOf(network, range, "v2")}`, ttl, () => loadMonth(network, range));
+      });
+      memory.months.set(keyOf(network, range), { at: at || Date.now(), data });
       if (Date.now() - started > 500) await sleep(PAUSE_MS);
     }
   })()
@@ -69,7 +76,7 @@ export async function yearSales(network: YearNetwork): Promise<YearResponse> {
   if (job && months().some((month) => !month)) await Promise.race([job, sleep(WAIT_MS)]);
   const loaded = months().filter((month): month is MonthSales => !!month);
   if (loaded.length < ranges.length) return { ready: loaded.length, total: ranges.length, snapshot: null };
-  const snapshot = await cached(`vendas:ano:retrato:v2:${network}:${today}`, 60, async () => {
+  const snapshot = await cached(`vendas:ano:retrato:v3:${network}:${today}`, 60, async () => {
     const now = new Date().toISOString();
     const cutoff = clockOf(now);
     const current = await loadMonth(network, plan.current);

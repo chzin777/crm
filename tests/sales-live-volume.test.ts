@@ -75,4 +75,13 @@ describe("loja 4 em novembro/2026: cancelamento retroativo, devoluções e opera
     expect(salesSql).not.toMatch(/Bonificacao/);
     expect(salesSql).toMatch(/T\.LOJA NOT BETWEEN 100 AND 199 AND T\.LOJA NOT BETWEEN 1000 AND 2999/);
   });
+
+  it("vendas ao vivo pede todas as lojas que venderam (all=1); o filtro removido é o mesmo das duas consultas", () => {
+    const filter = "  AND T.LOJA NOT BETWEEN 100 AND 199 AND T.LOJA NOT BETWEEN 1000 AND 2999\n";
+    expect(salesSql).toContain(filter);
+    expect(returnsSql).toContain(filter);
+    const live = readFileSync(join(process.cwd(), "lib", "sales-live", "live-db.ts"), "utf8");
+    expect(live).toContain("/sales/today?all=1");
+    expect(live).toContain('network === "own" ? "&all=1" : ""');
+  });
 });

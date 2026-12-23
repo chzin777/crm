@@ -6,7 +6,7 @@ import { getMetaPricing, priceFor } from "@/lib/meta-pricing";
 import { storeNameForErpCode } from "@/lib/stores";
 import { Prisma } from "@/generated/prisma/client";
 
-/** Lojas fora do faturamento do /vendas/ao-vivo (scripts/vmset-stock-api.py: LOJA NOT BETWEEN 100 AND 199 / 1000 AND 2999). */
+/** Códigos fora da atribuição de campanhas: 100-199 e 1000-2999 (só o /vendas/ao-vivo inclui os que venderam, com all=1). */
 export const SALES_LIVE_STORE_FILTER = Prisma.sql`COALESCE(CASE WHEN "store" ~ '^[0-9]{1,9}$' THEN "store"::bigint END NOT BETWEEN 100 AND 199
   AND CASE WHEN "store" ~ '^[0-9]{1,9}$' THEN "store"::bigint END NOT BETWEEN 1000 AND 2999, true)`;
 

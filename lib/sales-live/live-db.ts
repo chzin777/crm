@@ -241,14 +241,15 @@ const storesOf = (orders: LiveSnapshot["orders"], rows: StoreRow[]) =>
  */
 async function fetchPeriod(from: string, to: string, network: SalesNetwork = "own") {
   const path = network === "franchise" ? "/franchise/sales/range" : "/sales/range";
-  const url = `${API_URL()}${path}?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`;
+  // all=1: loja que vendeu entra, inclusive as já fechadas de código 100-199 e 1000-2999 (fora das demais telas).
+  const url = `${API_URL()}${path}?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}${network === "own" ? "&all=1" : ""}`;
   const response = await fetch(url, { headers: { "x-api-key": API_TOKEN() }, signal: AbortSignal.timeout(30_000), cache: "no-store" });
   if (!response.ok) {
     const body = (await response.json().catch(() => ({}))) as { error?: string };
     throw new Error(body.error === "franchise_not_configured" ? "franchise_not_configured" : `API do VMSet respondeu ${response.status}`);
   }
-  const body = (await response.json()) as { items?: SaleItem[]; returns?: unknown; stores?: Record<string, string> };
-  return { items: Array.isArray(body.items) ? body.items : [], returns: body.returns, names: body.stores && typeof body.stores === "object" ? body.stores : {} };
+  const body = (await response.json()) as { items?: SaleItem[]; returns?: unknown; stores?: Record<string, string>; allStores?: boolean };
+  return { allStores: network !== "own" || body.allStores === true, items: Array.isArray(body.items) ? body.items : [], returns: body.returns, names: body.stores && typeof body.stores === "object" ? body.stores : {} };
 }
 
 /** Rede própria (banco do VMSet) ou franquias (banco das franquias, mesma estrutura). */
@@ -297,12 +298,16 @@ export async function periodSnapshot(from: string, to: string, network: SalesNet
   return cached(`vendas:periodo:${network}:${from}:${to}`, to >= brDay() ? 20 : 300, () => loadPeriodSnapshot(from, to, network));
 }
 
+/** A API do VMSet ainda é a versão anterior (reinicia logo depois do deploy): respondeu sem todas as lojas. */
+export class PartialStoresError extends Error {}
+
 /**
  * Pedidos, devoluções e lojas do período para a visão "Este ano". O mês somado fica guardado por dias: se o cruzamento
  * com CRM ou campanhas falhar, a consulta falha (e é refeita) em vez de guardar WhatsApp zerado.
  */
-export async function periodOrders(from: string, to: string, network: SalesNetwork): Promise<Pick<LiveSnapshot, "orders" | "returns" | "stores">> {
+export async function periodOrders(from: string, to: string, network: SalesNetwork, requireAll = false): Promise<Pick<LiveSnapshot, "orders" | "returns" | "stores">> {
   const body = await fetchPeriod(from, to, network);
+  if (requireAll && !body.allStores) throw new PartialStoresError();
   const rows = network === "franchise" ? [] : await storeRows();
   const storeLabel = network === "franchise" ? franchiseLabeler(body.names) : labelerFor(rows);
   const draft = buildOrders(body.items, from, { storeLabel });
@@ -351,7 +356,7 @@ function emit(event: LiveEvent) {
 }
 
 async function tick() {
-  const response = await fetch(`${API_URL()}/sales/today`, { headers: { "x-api-key": API_TOKEN() }, signal: AbortSignal.timeout(15_000), cache: "no-store" });
+  const response = await fetch(`${API_URL()}/sales/today?all=1`, { headers: { "x-api-key": API_TOKEN() }, signal: AbortSignal.timeout(15_000), cache: "no-store" });
   if (!response.ok) throw new Error(`API do VMSet respondeu ${response.status}`);
   const body = (await response.json()) as { day?: string; items?: SaleItem[]; returns?: unknown };
   const day = body.day && /^\d{4}-\d{2}-\d{2}$/.test(body.day) ? body.day : brDay();

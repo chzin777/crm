@@ -32,6 +32,7 @@ GET /orders/credit/history?date=YYYY-MM-DD  (cabeçalho x-api-key)  ->  {"at", "
   - solicitações de crédito enviadas no dia (resumo do painel: tempo de resposta, por analista, por loja);
 GET /sales/today  (cabeçalho x-api-key)  ->  {"at", "day", "items": [{"id", "store", "order", "invoice", "date", "time", "seller", "customer", "cpf", "phone", "brand", "description", "category", "quantity", "amount", "payment", "terms", "orderTotal", "orderDate", "invoiceTime"}]}
 GET /sales/range?from=YYYY-MM-DD&to=YYYY-MM-DD  (cabeçalho x-api-key)  ->  {"at", "from", "to", "items": [...mesmo formato]} (até 93 dias)
+  - all=1 (também no /sales/today) inclui os códigos 100-199 e 1000-2999 (lojas já fechadas que venderam) e responde "allStores": true;
   - itens das vendas faturadas (PEDIDO_SAIDA, emissão em horário de Brasília) para o painel ao vivo e os períodos;
     Oracle no máximo a cada 10 s (hoje), 60 s (período com hoje) ou 10 min (período fechado);
 GET /sellers/active?days=60  (cabeçalho x-api-key)  ->  {"at", "days", "items": [{"id", "name", "store", "stores", "orders", "amount", "lastSale"}]}
@@ -756,6 +757,11 @@ WHERE T.TIPO = 'Devolucao Cliente' AND T.DATA_NOTA >= :a AND T.DATA_NOTA < :b
   AND T.LOJA NOT BETWEEN 100 AND 199 AND T.LOJA NOT BETWEEN 1000 AND 2999
 GROUP BY T.LOJA, T.NUM_PEDIDO, T.DATA_NOTA, T.MARCA, T.NOME_CATEGORIA, T.DESCRICAO, NVL(MI.MTDV_DESCRICAO, MN.MTDV_DESCRICAO)
 """
+# Vendas ao vivo (all=1): loja que vendeu entra, inclusive códigos 100-199 e 1000-2999. Sem all=1, as demais telas
+# (Inteligência etc.) seguem com o recorte de sempre.
+STORE_FILTER = "  AND T.LOJA NOT BETWEEN 100 AND 199 AND T.LOJA NOT BETWEEN 1000 AND 2999\n"
+ALL_SALES_SQL = SALES_SQL.replace(STORE_FILTER, "")
+ALL_RETURNS_SQL = RETURNS_SQL.replace(STORE_FILTER, "")
 # Motivo: o do item da nota de devolução; sem ele, o da nota (mesma regra da BI_DEVOLUCAO do VMSet).
 # Por item (marca, categoria, produto e quantidade): o total segue igual ao do BI; os filtros de produto/marca/
 # categoria do painel abatem só a devolução do recorte.
@@ -794,19 +800,19 @@ def sale_item(row):
     }
 
 
-def sales_between(start, end, source=None):
+def sales_between(start, end, source=None, all_stores=False):
     """Itens de venda da tab_dados_dinamicos com DATA_NOTA em [start, end) (datas de Brasília)."""
     with (source or pool).acquire() as conn:
         cur = conn.cursor()
-        cur.execute(SALES_SQL, a=datetime.datetime.combine(start, datetime.time()), b=datetime.datetime.combine(end, datetime.time()))
+        cur.execute(ALL_SALES_SQL if all_stores else SALES_SQL, a=datetime.datetime.combine(start, datetime.time()), b=datetime.datetime.combine(end, datetime.time()))
         return [item for item in (sale_item(row) for row in cur.fetchall()) if item["id"]]
 
 
-def returns_between(start, end, source=None):
+def returns_between(start, end, source=None, all_stores=False):
     """Devoluções de cliente com data em [start, end): [{"store", "order", "date", "amount"}] (amount positivo)."""
     with (source or pool).acquire() as conn:
         cur = conn.cursor()
-        cur.execute(RETURNS_SQL, a=datetime.datetime.combine(start, datetime.time()), b=datetime.datetime.combine(end, datetime.time()))
+        cur.execute(ALL_RETURNS_SQL if all_stores else RETURNS_SQL, a=datetime.datetime.combine(start, datetime.time()), b=datetime.datetime.combine(end, datetime.time()))
         rows = cur.fetchall()
     return [
         {"store": text(store), "order": text(order), "date": day.strftime("%Y-%m-%d") if day else None, "amount": round(-float(total or 0), 2),
@@ -820,9 +826,10 @@ class SalesCache:
     """Vendas por período em memória: o Oracle é consultado no máximo uma vez por janela (hoje a cada 10 s, períodos
     que incluem hoje a cada 60 s, períodos fechados a cada 10 min), não importa quantos navegadores estejam abertos."""
 
-    def __init__(self, source=None):
+    def __init__(self, source=None, all_stores=False):
         self.lock = threading.Lock()
         self.entries = {}
+        self.all_stores = all_stores
         # Sem source: banco do VMSet. Com source (função que devolve o pool ou None): outro banco, ex.: franquias.
         self.source = source
 
@@ -836,13 +843,14 @@ class SalesCache:
                 source = self.source() if self.source else None
                 if self.source and source is None:
                     raise LookupError("franchise_not_configured")
-                entry = {"at": time.time(), "items": sales_between(start, end, source), "returns": returns_between(start, end, source)}
+                entry = {"at": time.time(), "items": sales_between(start, end, source, self.all_stores), "returns": returns_between(start, end, source, self.all_stores)}
                 self.entries = {k: v for k, v in self.entries.items() if time.time() - v["at"] < 600}
                 self.entries[key] = entry
             return entry
 
 
 sales_cache = SalesCache()
+all_sales_cache = SalesCache(all_stores=True)
 franchise_sales_cache = SalesCache(franchise_pool)
 
 FRANCHISE_STORES_SQL = """
@@ -954,9 +962,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(503, {"error": "oracle_unavailable"})
         if url.path == "/sales/today":
             today = br_today()
+            all_stores = parse_qs(url.query).get("all", [""])[0] == "1"
             try:
-                entry = sales_cache.get(today, today + datetime.timedelta(days=1))
-                return self._send(200, {"at": int(entry["at"] * 1000), "day": today.isoformat(), "items": entry["items"], "returns": entry["returns"]})
+                entry = (all_sales_cache if all_stores else sales_cache).get(today, today + datetime.timedelta(days=1))
+                return self._send(200, {"at": int(entry["at"] * 1000), "day": today.isoformat(), "items": entry["items"], "returns": entry["returns"], "allStores": all_stores})
             except Exception as error:
                 log(f"ERRO vendas do dia: {str(error)[:200]}")
                 return self._send(503, {"error": "oracle_unavailable"})
@@ -977,8 +986,9 @@ class Handler(BaseHTTPRequestHandler):
                     log(f"ERRO devoluções do período: {str(error)[:200]}")
                     return self._send(503, {"error": "oracle_unavailable"})
             try:
-                entry = (franchise_sales_cache if franchise else sales_cache).get(start, last + datetime.timedelta(days=1))
-                payload = {"at": int(entry["at"] * 1000), "from": start.isoformat(), "to": last.isoformat(), "items": entry["items"], "returns": entry["returns"]}
+                all_stores = not franchise and query.get("all", [""])[0] == "1"
+                entry = (franchise_sales_cache if franchise else all_sales_cache if all_stores else sales_cache).get(start, last + datetime.timedelta(days=1))
+                payload = {"at": int(entry["at"] * 1000), "from": start.isoformat(), "to": last.isoformat(), "items": entry["items"], "returns": entry["returns"], "allStores": all_stores}
                 if franchise:
                     try:
                         payload["stores"] = franchise_stores()

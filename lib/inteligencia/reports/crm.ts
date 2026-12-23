@@ -15,7 +15,7 @@ const UPLIFT_DAYS = 8;
 const DELIVERED = `cm."sentAt" IS NOT NULL AND cm.status::text <> 'failed' AND (cm."deliveredAt" IS NOT NULL OR cm."readAt" IS NOT NULL OR cm."repliedAt" IS NOT NULL)`;
 // As datas do CRM são timestamp em UTC, sem fuso: o fuso vai explícito para não depender do relógio do servidor.
 const brDayOf = (column: string) => `(${column} AT TIME ZONE 'UTC' AT TIME ZONE 'America/Sao_Paulo')::date`;
-/** Mesmas lojas do /vendas/ao-vivo (ver SALES_LIVE_STORE_FILTER em lib/campaign-metrics). */
+/** Lojas que contam nos relatórios (ver SALES_LIVE_STORE_FILTER em lib/campaign-metrics). */
 const STORES = `COALESCE(CASE WHEN s.store ~ '^[0-9]{1,9}$' THEN s.store::bigint END NOT BETWEEN 100 AND 199
   AND CASE WHEN s.store ~ '^[0-9]{1,9}$' THEN s.store::bigint END NOT BETWEEN 1000 AND 2999, true)`;
 
