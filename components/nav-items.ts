@@ -54,12 +54,37 @@ export type NavGroup = { id: string; label: string; icon: LucideIcon; hrefs: str
  */
 export const NAV_GROUPS: NavGroup[] = [
   { id: "atendimento", label: "Atendimento", icon: Headphones, hrefs: ["/chat", "/chat/agenda", "/instagram", "/filas", "/respostas-rapidas", "/metricas-atendimento", "/atendentes"] },
-  { id: "vendas", label: "Vendas", icon: TrendingUp, hrefs: ["/", "/vendas/ao-vivo", "/produtos", "/vendas/metas", "/vendas/campanhas"] },
-  { id: "clientes", label: "Clientes", icon: Contact, hrefs: ["/contatos", "/aniversariantes", "/segmentos", "/clientes-vip", "/indicacoes", "/brasil-points"] },
+  { id: "vendas", label: "Vendas", icon: TrendingUp, hrefs: ["/", "/vendas/ao-vivo", "/produtos", "/vendas/metas", "/vendas/campanhas", "/brasil-points"] },
+  { id: "clientes", label: "Clientes", icon: Contact, hrefs: ["/contatos", "/aniversariantes", "/segmentos", "/clientes-vip", "/indicacoes"] },
   { id: "marketing", label: "Marketing", icon: Megaphone, hrefs: ["/campanhas", "/campanhas/email", "/modelos", "/automacoes", "/nps"] },
   { id: "financeiro", label: "Financeiro", icon: Wallet, hrefs: ["/financeiro/regua", "/financeiro/campanhas", "/financeiro/inadimplentes", "/financeiro/logs"] },
   { id: "administracao", label: "Administração", icon: ShieldCheck, hrefs: ["/lojas", "/usuarios", "/permissoes", "/logs", "/ia", "/configuracoes"] },
 ];
+/**
+ * Telas do mesmo assunto que dividem um único botão no menu e viram abas dentro da página (SectionTabs). Cada uma
+ * mantém o próprio endereço, permissão e resultado na busca.
+ */
+export const NAV_SECTIONS: { label: string; hrefs: string[] }[] = [
+  { label: "Métricas da equipe", hrefs: ["/metricas-atendimento", "/atendentes"] },
+  { label: "Metas e premiações", hrefs: ["/vendas/metas", "/vendas/campanhas"] },
+  { label: "Campanhas e e-mail", hrefs: ["/campanhas", "/campanhas/email"] },
+  { label: "Usuários e acessos", hrefs: ["/usuarios", "/permissoes"] },
+];
+export const sectionOf = (href: string | null) => NAV_SECTIONS.find((section) => href !== null && section.hrefs.includes(href));
+
+/** Botão do menu: `hrefs` = telas que ele representa (mais de uma quando junta uma seção). */
+export type MenuButton = NavItem & { hrefs: string[] };
+
+/** Junta as telas da mesma seção num botão só. Recebe só as telas liberadas: com uma, o botão continua com o nome dela. */
+export function menuButtons(items: NavItem[]): MenuButton[] {
+  return items.flatMap((item) => {
+    const section = sectionOf(item.href);
+    const siblings = section ? items.filter((other) => section.hrefs.includes(other.href)) : [item];
+    if (siblings[0].href !== item.href) return [];
+    return [{ ...item, ...(siblings.length > 1 && { label: section!.label, title: section!.label }), hrefs: siblings.map((other) => other.href) }];
+  });
+}
+
 /** Itens soltos no topo, fora dos grupos. */
 export const TOP_ITEMS = ["/painel", "/inteligencia"];
 

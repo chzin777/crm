@@ -11,7 +11,7 @@ import { updateSidebarPrefs, useSidebarPrefs } from "@/lib/sidebar-prefs";
 import { PresenceSelector } from "@/components/PresenceSelector";
 import { SidebarFlyout, type FlyoutAnchor } from "@/components/SidebarFlyout";
 import { ChevronDown, LogOut, User as UserIcon, BookOpen, Search } from "lucide-react";
-import { MENU_ITEMS, NAV_GROUPS, TOP_ITEMS, activeNavHref } from "@/components/nav-items";
+import { MENU_ITEMS, NAV_GROUPS, TOP_ITEMS, activeNavHref, menuButtons } from "@/components/nav-items";
 
 const FOCUS = "outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#C4D600]";
 const ITEM_ACTIVE = "bg-[#C4D600] text-[#051647]";
@@ -82,12 +82,12 @@ export function Sidebar({ collapsed, mobile = false, onSearch }: { collapsed?: b
 
   // Grupos por domínio (components/nav-items.ts), só com o que o perfil pode acessar.
   const navGroups = NAV_GROUPS
-    .map((group) => ({ ...group, items: group.hrefs.map(byHref).filter((item) => item && canAccess(item.href)) }))
+    .map((group) => ({ ...group, items: menuButtons(group.hrefs.map(byHref).filter((item) => item && canAccess(item.href))) }))
     .filter((group) => group.items.length > 0);
 
   // Item ativo = o mais específico para a rota atual (inclui subrotas, ex.: /vendas/metas/123).
   const activeHref = activeNavHref(pathname);
-  const activeGroupId = navGroups.find((group) => group.items.some((item) => item.href === activeHref))?.id;
+  const activeGroupId = navGroups.find((group) => group.items.some((item) => activeHref !== null && item.hrefs.includes(activeHref)))?.id;
   const isGroupExpanded = (id: string) => expandedGroups[id] ?? id === activeGroupId;
   const toggleGroup = (id: string) => {
     const open = !isGroupExpanded(id);
@@ -229,7 +229,7 @@ export function Sidebar({ collapsed, mobile = false, onSearch }: { collapsed?: b
                     <div className={`space-y-0.5 pb-1 pl-4 pt-0.5 transition-opacity duration-200 ease-out motion-reduce:transition-none ${expanded ? "opacity-100" : "opacity-0"}`}>
                       {group.items.map((item) => {
                         const Icon = item.icon;
-                        const itemActive = activeHref === item.href;
+                        const itemActive = activeHref !== null && item.hrefs.includes(activeHref);
                         return (
                           <Link
                             key={item.href}

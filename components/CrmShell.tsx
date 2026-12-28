@@ -3,6 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { ChevronRight } from "lucide-react";
 import { Sidebar } from "@/components/Sidebar";
+import { SectionTabs } from "@/components/SectionTabs";
 import { TabSystem } from "@/components/TabSystem";
 import { LoadingSpinner } from "@/components/LoadingSpinner";
 import { MobileBottomBar, MobileDrawer, MobileHeader, useIsDesktop } from "@/components/MobileNav";
@@ -70,7 +71,10 @@ export function CrmShell({ children }: { children: React.ReactNode }) {
             {isLoading && moduleKey !== null ? (
               <div className="flex h-64 items-center justify-center"><LoadingSpinner label="Verificando permissões..." /></div>
             ) : allowed ? (
-              children
+              <>
+                <SectionTabs />
+                {children}
+              </>
             ) : homePath && homePath !== pathname ? (
               <div className="flex h-64 items-center justify-center"><LoadingSpinner label="Abrindo sua tela..." /></div>
             ) : (

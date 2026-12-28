@@ -1,4 +1,4 @@
-import { MENU_ITEMS, activeNavHref } from "@/components/nav-items";
+import { MENU_ITEMS, activeNavHref, sectionOf } from "@/components/nav-items";
 
 /** Abas do topo (desktop). O endereço da tela é o identificador: toda tela do menu ganha aba, sem lista paralela. */
 export const EXTRA_TABS: Record<string, string> = { "/manual": "Manual", "/perfil": "Meu perfil" };
@@ -19,6 +19,14 @@ export function parseTabs(raw: string | null): string[] {
   } catch {
     return [DEFAULT_TAB];
   }
+}
+
+/** Abre a aba da tela atual. Tela da mesma seção (ex.: Metas e Premiações) troca de lugar com a irmã, sem abrir outra. */
+export function openTab(open: string[], active: string | null): string[] {
+  if (!active || open.includes(active)) return open;
+  const section = sectionOf(active);
+  const sibling = open.findIndex((href) => section?.hrefs.includes(href));
+  return sibling < 0 ? [...open, active] : open.map((href, index) => (index === sibling ? active : href));
 }
 
 /** Fecha uma aba. `next` = tela a abrir quando a aba fechada era a atual (a vizinha da esquerda, ou a seguinte). */

@@ -66,7 +66,7 @@ describe("grupos da sidebar", () => {
     expect(groupOf("/filas")).toBe("atendimento");
     expect(groupOf("/vendas/metas")).toBe("vendas");
     expect(groupOf("/contatos")).toBe("clientes");
-    expect(groupOf("/brasil-points")).toBe("clientes");
+    expect(groupOf("/brasil-points")).toBe("vendas");
     expect(groupOf("/campanhas")).toBe("marketing");
     expect(groupOf("/financeiro/regua")).toBe("financeiro");
     expect(groupOf("/permissoes")).toBe("administracao");

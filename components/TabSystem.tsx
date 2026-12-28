@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { BookOpen, UserRound, X, type LucideIcon } from "lucide-react";
 import { navByHref } from "@/components/nav-items";
-import { EXTRA_TABS, closeTab, parseTabs, tabForPath } from "@/lib/crm-tabs";
+import { EXTRA_TABS, closeTab, openTab, parseTabs, tabForPath } from "@/lib/crm-tabs";
 
 const STORAGE_KEY = "crm_tabs";
 const EXTRA_ICONS: Record<string, LucideIcon> = { "/manual": BookOpen, "/perfil": UserRound };
@@ -28,10 +28,7 @@ export function TabSystem() {
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- a tela aberta entra nas abas guardadas
-    setOpen((current) => {
-      const tabs = current ?? readTabs();
-      return !active || tabs.includes(active) ? tabs : [...tabs, active];
-    });
+    setOpen((current) => openTab(current ?? readTabs(), active));
   }, [active]);
 
   useEffect(() => {

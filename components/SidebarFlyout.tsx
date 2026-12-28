@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
-import type { NavItem } from "@/components/nav-items";
+import type { MenuButton } from "@/components/nav-items";
 
 export type FlyoutAnchor = { id: string; top: number; left: number; focus: boolean };
 
@@ -11,9 +11,9 @@ export type FlyoutAnchor = { id: string; top: number; left: number; focus: boole
 export function SidebarFlyout({ anchor, label, items, activeHref, badge, onEnter, onLeave, onClose }: {
   anchor: FlyoutAnchor;
   label: string;
-  items: NavItem[];
+  items: MenuButton[];
   activeHref: string | null;
-  badge: (item: NavItem) => React.ReactNode;
+  badge: (item: MenuButton) => React.ReactNode;
   onEnter: () => void;
   onLeave: () => void;
   onClose: (returnFocus: boolean) => void;
@@ -49,7 +49,7 @@ export function SidebarFlyout({ anchor, label, items, activeHref, badge, onEnter
         <p className="px-3 pb-1.5 pt-1 text-[13px] font-bold text-white">{label}</p>
         {items.map((item) => {
           const Icon = item.icon;
-          const active = item.href === activeHref;
+          const active = activeHref !== null && item.hrefs.includes(activeHref);
           return (
             <Link key={item.href} href={item.href} onClick={() => onClose(false)} aria-current={active ? "page" : undefined} className={`flex cursor-pointer items-center gap-2.5 rounded-lg px-3 py-2 text-[13px] font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-[#C4D600] ${active ? "bg-[#C4D600] text-[#051647]" : "text-white/80 hover:bg-white/10 hover:text-white"}`}>
               <Icon className="h-4 w-4 shrink-0" />
