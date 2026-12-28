@@ -1,8 +1,9 @@
 "use client";
 
 import { PageHeader, pageSecondaryButton } from "@/components/PageHeader";
+import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
-import { Check, ChevronLeft, ChevronRight, CloudCheck, Copy, LayoutGrid, List, Loader2, PackageSearch, RefreshCw, Search, Store, X } from "lucide-react";
+import { ChartColumn, Check, ChevronLeft, ChevronRight, CloudCheck, Copy, LayoutGrid, List, Loader2, PackageSearch, RefreshCw, Search, Store, X } from "lucide-react";
 import { FormSelect } from "@/components/FormSelect";
 import { SearchableSelect } from "@/components/SearchableSelect";
 import { useToast } from "@/components/ToastProvider";
@@ -206,6 +207,9 @@ export default function ProdutosPage() {
           </span>
         )}
       >
+          <Link href="/produtos/estoque" title="Estoque das lojas ativas por marca" className={pageSecondaryButton}>
+            <ChartColumn className="h-4 w-4" /> Estoque por marca
+          </Link>
           <div role="radiogroup" aria-label="Visualização" className="inline-flex rounded-xl border border-slate-200 bg-white p-1 dark:border-slate-700 dark:bg-slate-800">
             {([["grade", LayoutGrid, "Grade"], ["lista", List, "Lista"]] as const).map(([value, Icon, label]) => (
               <button key={value} type="button" role="radio" aria-checked={view === value} aria-label={label} title={label} onClick={() => changeView(value)} className={`inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold transition ${view === value ? "bg-[#051647] text-white dark:bg-[#C4D600] dark:text-[#051647]" : "text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"}`}>

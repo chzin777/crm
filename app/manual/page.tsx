@@ -578,6 +578,7 @@ export default function ManualPage() {
                 "Alterne entre Grade e Lista; o ícone ao lado da referência copia o código em 1 clique para colar no atendimento.",
                 "Ao clicar no produto abre a ficha com especificações, preço por loja e estoque de todas as lojas (com saldo primeiro), além do botão Copiar resumo para WhatsApp.",
                 "Os saldos são atualizados a cada minuto; “Atualizar do VMSET” força uma nova leitura de produtos, preços e estoque.",
+                <>Em <Kbd>Estoque por marca</Kbd> (botão no topo do Catálogo), veja peças e valor de cada marca nas lojas ativas, por marca ou por loja. Clique numa linha para ver a distribuição e os produtos, ou exporte a planilha.</>,
               ]} />
             </Sub>
           </Chapter>
