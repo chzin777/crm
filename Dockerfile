@@ -13,6 +13,9 @@ WORKDIR /app
 ENV NEXT_TELEMETRY_DISABLED=1
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
+# Outra marca com o mesmo código (brands/<marca>): --build-arg BRAND=zeiss. Vazio = Óticas Brasil, sem nenhuma troca.
+ARG BRAND=
+RUN if [ -n "$BRAND" ]; then node scripts/apply-brand.mjs "$BRAND" --dir /app; fi
 # Versão do deploy (commit) para o Next detectar a troca blue/green: aba aberta na versão anterior recarrega a página
 # inteira em vez de misturar as duas versões ("This page couldn't load" ao navegar logo depois de um deploy).
 ARG GIT_COMMIT=unknown

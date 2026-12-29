@@ -1,0 +1,145 @@
+{
+  "name": "ZEISS Vision Center",
+  "text": [
+    [
+      "qualquer loja Óticas Brasil",
+      "qualquer loja ZEISS Vision Center"
+    ],
+    [
+      "nas Óticas Brasil",
+      "na ZEISS Vision Center"
+    ],
+    [
+      "das Óticas Brasil",
+      "da ZEISS Vision Center"
+    ],
+    [
+      "as Óticas Brasil",
+      "a ZEISS Vision Center"
+    ],
+    [
+      "Óticas Brasil",
+      "ZEISS Vision Center"
+    ],
+    [
+      "Óticas Centro",
+      "ZEISS Marista"
+    ],
+    [
+      "crm.oticasbrasil.com.br",
+      "zeiss.oticasbrasil.com.br"
+    ],
+    [
+      "voce@oticasbrasil.com.br",
+      "voce@empresa.com.br"
+    ]
+  ],
+  "colors": {
+    "#051647": "#2A3279",
+    "#002187": "#4450B8",
+    "#C4D600": "#C7CCF2",
+    "#07194F": "#232A68",
+    "#0D255E": "#232A68",
+    "#0B1D55": "#232A68",
+    "#0D2468": "#232A68",
+    "#0B245F": "#232A68",
+    "#0A2360": "#232A68",
+    "#0A2160": "#232A68",
+    "#0A2060": "#232A68",
+    "#0A1F5C": "#232A68",
+    "#07163B": "#1E2459",
+    "#071440": "#1E2459",
+    "#0A1D4D": "#1E2459",
+    "#051440": "#1E2459",
+    "#061748": "#1E2459",
+    "#0A1D52": "#1E2459",
+    "#0B1A3A": "#1E2459",
+    "#0B1736": "#1E2459",
+    "#0A1A3E": "#1E2459",
+    "#030D29": "#161B45",
+    "#040E2E": "#161B45",
+    "#041238": "#161B45",
+    "#8E9C00": "#8F98DD",
+    "#8FB800": "#8F98DD",
+    "#B3C400": "#B3BAEB",
+    "#C8E600": "#B3BAEB",
+    "#D4E600": "#B3BAEB",
+    "#D4E400": "#B3BAEB",
+    "#D4E320": "#B3BAEB",
+    "#C5CF5A": "#B3BAEB",
+    "#CFDB6D": "#DDE0F8",
+    "#D4E33A": "#DDE0F8",
+    "#E2F25C": "#DDE0F8",
+    "#EAF28B": "#DDE0F8",
+    "#E0E7A3": "#DDE0F8",
+    "#FBFCF5": "#F7F8FE",
+    "#F4F9E0": "#F7F8FE",
+    "#9FB000": "#6A74CC",
+    "#9AA800": "#6A74CC",
+    "#9AAA00": "#6A74CC",
+    "#9FAE00": "#6A74CC",
+    "#7C8800": "#6A74CC",
+    "#6F7A00": "#6A74CC",
+    "#5B6400": "#343D94",
+    "#5F6B00": "#343D94",
+    "#5D6600": "#343D94",
+    "#4D5500": "#343D94",
+    "#4D5600": "#343D94"
+  },
+  "edits": [
+    {
+      "file": "components/nav-items.ts",
+      "from": "  { title: \"Instagram\", href: \"/instagram\", icon: AtSign },\n",
+      "to": ""
+    },
+    {
+      "file": "components/nav-items.ts",
+      "from": "\"/instagram\", ",
+      "to": ""
+    },
+    {
+      "file": "components/nav-items.ts",
+      "from": "  { title: \"Brasil Points\", href: \"/brasil-points\", icon: Coins },\n",
+      "to": ""
+    },
+    {
+      "file": "components/nav-items.ts",
+      "from": ", \"/brasil-points\"",
+      "to": ""
+    },
+    {
+      "file": "lib/ai/store-location.ts",
+      "from": "/\\boticas\\s+brasil\\b/g",
+      "to": "/\\b(zeiss(\\s+vision(\\s+center)?)?|oticas\\s+brasil)\\b/g"
+    },
+    {
+      "file": "lib/ai/business-guard.ts",
+      "from": "|oticas|brasil|",
+      "to": "|oticas|brasil|zeiss|vision|center|"
+    },
+    {
+      "file": "components/Sidebar.tsx",
+      "from": "backgroundSize: \"210px 210px\", backgroundPosition: \"-77px -73px\"",
+      "to": "backgroundSize: \"66px 66px\", backgroundPosition: \"center\""
+    }
+  ],
+  "requiredFiles": [
+    "public/logos/logo-login-oticas-brasil.png",
+    "public/logos/principal-logo-white.png",
+    "public/logos/logo-no-text.png",
+    "public/logos/simbolo-oticas-brasil.png",
+    "public/favicon.ico",
+    "app/icon.png"
+  ],
+  "forbidden": [
+    "Óticas Brasil",
+    "crm.oticasbrasil.com.br",
+    "@oticasbrasil.com.br",
+    "https://oticasbrasil.com.br",
+    "instagram.com/oticasbrasil"
+  ],
+  "allowed": [
+    "lib/ecommerce-order-notify.ts",
+    "lib/ecommerce-engagement.ts"
+  ]
+}
