@@ -25,4 +25,10 @@ describe("vendido da campanha = mesma fonte e filtros do /vendas/ao-vivo", () =>
     expect(metrics).toMatch(/NOT BETWEEN 100 AND 199[\s\S]*NOT BETWEEN 1000 AND 2999/);
     expect(metrics).toContain("AND ${SALES_LIVE_STORE_FILTER}");
   });
+
+  it("venda nova de qualquer loja entra pela data da nota (o ID do item tem uma sequência por loja)", () => {
+    const sync = read("scripts", "vmset-sync.py");
+    expect(sync).toContain("WHERE DATA_NOTA >= TRUNC(SYSDATE) - :d");
+    expect(sync).not.toContain("ITEM_MOVI_ESTOQUE_ID > :");
+  });
 });

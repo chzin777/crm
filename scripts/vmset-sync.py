@@ -4,7 +4,7 @@
 REGRA: apenas SELECT no Oracle. Nenhuma escrita na VMSET.
 
 Roda no host de produção como serviço (crm-vmset-sync.service):
-  - a cada 60 s: busca só as linhas novas pelo índice único do Oracle (ITEM_MOVI_ESTOQUE_ID), consulta leve;
+  - a cada 60 s: lê as notas de ontem e hoje e traz só o que ainda não está no espelho;
   - a cada 2 h: reconcilia os últimos 62 dias (alterações e cancelamentos);
   - 1x por dia (a partir das 03h) e na primeira execução: espelho completo da tabela.
 
@@ -153,16 +153,15 @@ def psql(script_head, rows, script_tail):
     return out.strip(), count
 
 
-def oracle_rows(days, after=None):
+def oracle_rows(days, by_invoice=False):
     conn = oracledb.connect(
         user=os.environ["ORACLE_USER"], password=os.environ["ORACLE_PASSWORD"], dsn=os.environ["ORACLE_DSN"],
     )
     try:
         cur = conn.cursor()
         cur.arraysize = 5000
-        if after is not None:
-            # Linhas novas: o ID do item cresce a cada inserção e tem índice único (consulta sem varrer a tabela).
-            cur.execute("SELECT * FROM tab_dados_dinamicos WHERE ITEM_MOVI_ESTOQUE_ID > :a", a=after)
+        if by_invoice:
+            cur.execute("SELECT * FROM tab_dados_dinamicos WHERE DATA_NOTA >= TRUNC(SYSDATE) - :d", d=days)
         elif days is None:
             cur.execute("SELECT * FROM tab_dados_dinamicos")
         else:
@@ -178,17 +177,34 @@ def oracle_rows(days, after=None):
         conn.close()
 
 
+def new_rows():
+    """Linhas das notas de ontem e hoje que ainda não estão no espelho.
+
+    O ITEM_MOVI_ESTOQUE_ID é texto com uma sequência por loja: "maior que o último" só enxergava as vendas de uma loja.
+    """
+    rows = {}
+    for row in oracle_rows(1, by_invoice=True):
+        item = clean(row.get("ITEM_MOVI_ESTOQUE_ID"))
+        if item and re.fullmatch(r"[A-Za-z0-9]+", item):
+            rows[item] = row
+    if not rows:
+        return []
+    known, _ = psql('SELECT "itemMovementId" FROM "VmsetSale" WHERE "itemMovementId" COLLATE "C" = ANY(\'{' + ",".join(rows) + "}\');\n", None, "")
+    known = set(known.split())
+    return [row for item, row in rows.items() if item not in known]
+
+
 def quoted(cols):
     return ", ".join(f'"{c}"' for c in cols)
 
 
-def sync(days, after=None):
-    """Espelha no CRM as linhas do Oracle (todas ou as dos últimos `days` dias). Retorna as contagens."""
+def sync(days, rows=None):
+    """Espelha no CRM as linhas do Oracle (todas, as dos últimos `days` dias ou só as de `rows`). Retorna as contagens."""
     today = dt.date.today()
     raw_since = (today - dt.timedelta(days=SLOW_DAYS)).isoformat()
-    scope = "FALSE" if after is not None else "TRUE" if days is None else f"v.\"orderDate\" >= DATE '{(today - dt.timedelta(days=days)).isoformat()}'"
+    scope = "FALSE" if rows is not None else "TRUE" if days is None else f"v.\"orderDate\" >= DATE '{(today - dt.timedelta(days=days)).isoformat()}'"
     ordinal = {}
-    records = (to_record(row, ordinal, raw_since) for row in oracle_rows(days, after))
+    records = (to_record(row, ordinal, raw_since) for row in (oracle_rows(days) if rows is None else rows))
     changed_cols = [c for c in SALE_COLS if c != "key"]
     head = f"""
 BEGIN;
@@ -297,16 +313,17 @@ def refresh_summaries(every=0):
     summaries.update(pending=False, at=time.monotonic())
 
 
-def run(days, refresh_daily=False, after=None, summary_every=0):
+def run(days, refresh_daily=False, new=False, summary_every=0):
     started = time.monotonic()
-    stats = sync(days, after)
+    rows = new_rows() if new else None
+    stats = {} if rows == [] else sync(days, rows)
     if stats.get("upserted", 0) or stats.get("removed", 0):
         summaries["pending"] = True
     refresh_summaries(summary_every)
     if refresh_daily:
         refresh("DailySalesSummary")
-    label = "novas" if after is not None else "completo" if days is None else f"{days}d"
-    if after is None or stats.get("read", 0):
+    label = "novas" if new else "completo" if days is None else f"{days}d"
+    if not new or stats.get("read", 0):
         log(f"sync {label}: {stats} em {time.monotonic() - started:.1f}s")
     return stats
 
@@ -322,13 +339,13 @@ def main():
         run(int(args[1]) if len(args) > 1 else SLOW_DAYS)
         return
     if args[:1] == ["--new"]:
-        run(None, after=latest_item_id() or "")
+        run(None, new=True)
         return
 
     # Ao iniciar: espelho completo só se o espelho ainda estiver vazio; senão, reconcilia os últimos dias.
     # O resumo diário antigo (varre todo o histórico) só é recalculado na carga completa das 03h.
     last_full = None if latest_item_id() is None else dt.date.today()
-    last_slow = 0.0
+    last_slow = float("-inf")
     while True:
         cycle = time.monotonic()
         now = dt.datetime.now()
@@ -337,12 +354,12 @@ def main():
                 run(None, refresh_daily=True)
                 last_full, last_slow = now.date(), time.monotonic()
             elif time.monotonic() - last_slow >= SLOW_EVERY:
+                # A conferência demora: as vendas novas entram antes dela.
+                run(None, new=True, summary_every=SUMMARY_EVERY)
                 run(SLOW_DAYS, summary_every=SUMMARY_EVERY)
                 last_slow = time.monotonic()
             else:
-                after = latest_item_id()
-                if after:
-                    run(None, after=after, summary_every=SUMMARY_EVERY)
+                run(None, new=True, summary_every=SUMMARY_EVERY)
         except Exception as error:  # noqa: BLE001 - o serviço não pode parar por uma falha pontual
             log(f"erro: {error}")
         time.sleep(max(5.0, FAST_EVERY - (time.monotonic() - cycle)))
