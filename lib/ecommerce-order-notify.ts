@@ -109,7 +109,12 @@ const paramsFor = (kind: NoticeKind, order: Record<string, unknown>, firstName: 
         ? "O valor já foi devolvido para a conta que fez o Pix."
         : "O estorno já foi solicitado no seu cartão e aparece na fatura em até 2 ciclos.")
       : paymentStatus === "refund_pending"
-        ? "Nossa equipe vai entrar em contato para devolver o valor do boleto."
+        // Devolução manual: boleto sempre; Pix e cartão quando o estorno automático não foi feito.
+        ? (order.paymentMethod === "pix"
+          ? "Nossa equipe vai entrar em contato por aqui para devolver o valor que você pagou no Pix."
+          : order.paymentMethod === "boleto"
+            ? "Nossa equipe vai entrar em contato para devolver o valor do boleto."
+            : "Nossa equipe vai entrar em contato por aqui para devolver o valor que você pagou.")
         : "Como o pagamento não foi concluído, nenhum valor foi cobrado.";
     return [firstName, shortId, refund];
   }
