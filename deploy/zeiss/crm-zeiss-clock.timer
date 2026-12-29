@@ -1,0 +1,6 @@
+[Unit]
+Description=CRM ZEISS - rotinas por minuto
+[Timer]
+OnCalendar=*-*-* *:*:30
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,11 @@
+[Unit]
+Description=CRM ZEISS - filtro de lojas sobre a API do VMSet (somente leitura)
+After=docker.service crm-vmset-stock.service
+[Service]
+EnvironmentFile=/etc/crm-zeiss-vmset.env
+Environment=PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
+ExecStart=/usr/bin/python3 /opt/crm/scripts/vmset-store-gateway.py
+Restart=always
+RestartSec=5
+[Install]
+WantedBy=multi-user.target

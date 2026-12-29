@@ -1,0 +1,5 @@
+[Unit]
+Description=CRM ZEISS - rotinas por minuto
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -c "curl -fsS -o /dev/null -m 20 -X POST -H \"x-cron-token: $(grep ^CHAT_CRON_TOKEN= /opt/crm-zeiss/.env | cut -d= -f2)\" http://127.0.0.1:3010/api/chat/clock"

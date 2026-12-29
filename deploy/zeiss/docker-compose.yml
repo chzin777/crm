@@ -83,6 +83,8 @@ services:
         condition: service_started
       redis:
         condition: service_healthy
+    # Filtro de lojas do VMSet (scripts/vmset-store-gateway.py) roda no host.
+    extra_hosts: ["host.docker.internal:host-gateway"]
     env_file: [/opt/crm-zeiss/.env]
     environment:
       NODE_ENV: production
