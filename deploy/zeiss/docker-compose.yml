@@ -67,7 +67,7 @@ services:
     cpus: 0.5
     ports: ["127.0.0.1:3010:80"]
     volumes:
-    - /opt/crm/deploy/nginx/crm.conf:/etc/nginx/conf.d/default.conf:ro
+    - /opt/crm/deploy/zeiss/nginx.conf:/etc/nginx/conf.d/default.conf:ro
     - /opt/crm-zeiss/runtime/proxy:/etc/nginx/crm-runtime:ro
     networks: [crm-zeiss-network]
   crm-zeiss-app-blue: &app

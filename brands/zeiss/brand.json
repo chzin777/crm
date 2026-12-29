@@ -153,6 +153,11 @@
       "file": "components/Sidebar.tsx",
       "from": "backgroundSize: \"210px 210px\", backgroundPosition: \"-77px -73px\"",
       "to": "backgroundSize: \"66px 66px\", backgroundPosition: \"center\""
+    },
+    {
+      "file": "lib/release-notes.ts",
+      "from": "items.filter((item) => modules?.[item.module]);",
+      "to": "items.filter((item) => item.module !== \"instagram\" && modules?.[item.module]);"
     }
   ],
   "requiredFiles": [
