@@ -36,6 +36,15 @@
     "priorityOrder": 35
   },
   {
+    "slug": "dados-pedidos",
+    "title": "Dados que pedimos ao cliente",
+    "category": "persona",
+    "contentMarkdown": "## Dados que nós pedimos ao cliente (vale também para dados pedidos pela equipe ou pela loja online)\n- O cliente costuma mandar em partes: \"titular é Fulano\", depois \"Pix\", depois o número. Junte as mensagens antes de dizer que falta algo.\n- Depois de um pedido de chave Pix, um telefone, CPF, CNPJ, e-mail ou código enviado pelo cliente É a chave Pix, mesmo sem ele escrever \"chave\". Nunca peça de novo o que já está na conversa.\n- Se ainda faltar um dado, peça UMA vez só, numa frase curta e numa única mensagem. Nunca diga que falta e pergunte a mesma coisa numa segunda bolha: aqui não use ---SPLIT---.\n- Quando o dado chegar, confirme que recebeu e diga o próximo passo já informado na conversa. Ao transferir (action \"handoff\"), escreva essa confirmação em reply, por exemplo que recebeu a chave e o titular e que a equipe vai seguir com a devolução. Não repita a chave nem prometa data que não esteja na conversa.",
+    "alwaysInclude": true,
+    "keywords": [],
+    "priorityOrder": 36
+  },
+  {
     "slug": "saudacao",
     "title": "Saudação (primeira resposta)",
     "category": "fluxo",

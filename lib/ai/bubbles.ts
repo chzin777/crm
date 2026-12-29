@@ -167,19 +167,23 @@ export const bubbleDelay = (random = Math.random) => Math.round(BUBBLE_DELAY_MIN
 /**
  * Envia as bolhas em ordem: a primeira pelo envio principal (pode ser foto com legenda); antes de cada uma das
  * seguintes, "digitando..." e pausa de 600 a 1000 ms. Falha do indicador não interrompe o envio.
+ * customerWrote: o cliente escreveu durante a pausa; a pergunta/oferta que faltava é descartada (informação sai igual).
  */
 export async function sendBubbles(
   parts: string[],
-  deps: { sendFirst: (text: string) => Promise<unknown>; sendNext: (text: string) => Promise<unknown>; typing?: () => Promise<unknown>; sleep?: (ms: number) => Promise<void>; delay?: (next: string) => number },
+  deps: { sendFirst: (text: string) => Promise<unknown>; sendNext: (text: string) => Promise<unknown>; typing?: () => Promise<unknown>; sleep?: (ms: number) => Promise<void>; delay?: (next: string) => number; customerWrote?: () => Promise<boolean> },
 ) {
   if (!parts.length) return 0;
   const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
   await deps.sendFirst(parts[0]);
+  let sent = 1;
   for (const part of parts.slice(1)) {
     await Promise.resolve().then(() => deps.typing?.()).catch(() => undefined);
     await sleep(deps.delay ? deps.delay(part) : bubbleDelay());
+    if (deps.customerWrote && isFollowUp(part) && (await deps.customerWrote().catch(() => false))) continue;
     await deps.sendNext(part);
+    sent += 1;
   }
-  return parts.length;
+  return sent;
 }
 

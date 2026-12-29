@@ -99,6 +99,14 @@ const PROMPT_UPGRADES: { id: string; run: () => Promise<void> }[] = [
     id: "ai-prompt-upgrade:2026-11-27-fotos-envio-leitura",
     run: splitCombinedPhotoSkill,
   },
+  {
+    // Cliente mandando em partes os dados que pedimos (nome, chave Pix): um pedido só, sem repetir, e confirmar ao receber.
+    id: "ai-prompt-upgrade:2026-12-29-dados-pedidos",
+    run: async () => {
+      const row = (seed as SeedRow[]).find((item) => item.slug === "dados-pedidos");
+      if (row) await prisma.aiPromptModule.createMany({ data: [{ ...row, isActive: true }], skipDuplicates: true });
+    },
+  },
 ];
 
 export async function migratePhotoModules() {

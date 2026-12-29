@@ -70,6 +70,7 @@ import { applySkillsToSettings, filterToolsBySkills, photoSkillState, skillEnabl
 import { loadSkills, loadStudioContext } from "@/lib/ai/studio-db";
 import { createMessageBuffer } from "@/lib/ai/message-debounce";
 import { joinBubbles, sendBubbles, splitBubbles } from "@/lib/ai/bubbles";
+import { PIX_KEY_RECEIVED, receivedPixKey } from "@/lib/ai/pix-key";
 import { AI_AUTHOR_NAME, sanitizeAiResponse } from "@/lib/ai/sanitize";
 import { listFieldDefinitions, setContactFields } from "@/lib/contact-fields-db";
 import { type ProductImage } from "@/lib/ai/product-image";
@@ -1504,8 +1505,11 @@ async function respond(conversationId: string, messageId: string) {
 
   if (outcome.action === "handoff") {
     // Sem fluxo de transbordo ativo, a resposta da IA é o aviso; com fluxo, o aviso é o do fluxo (/automacoes).
-    const replied = !!outcome.reply && !(await hasActiveHandoffFlow().catch(() => false));
-    if (replied) await sendAiReply(fresh, outcome.reply, null, latest.externalId);
+    // Cliente acabou de mandar a chave Pix que pedimos: confirma o recebimento em vez do aviso genérico do fluxo.
+    const pixKey = await pixKeyReceived(conversationId).catch(() => false);
+    const reply = outcome.reply || (pixKey ? PIX_KEY_RECEIVED : "");
+    const replied = !!reply && (pixKey || !(await hasActiveHandoffFlow().catch(() => false)));
+    if (replied) await sendAiReply(fresh, reply, null, latest.externalId);
     return handoff(fresh, settings, outcome.reason, outcome.queue, !replied);
   }
   // Encerramento pela IA (só atendimento exclusivo dela): despedida → encerramento oficial → pesquisa de satisfação,
@@ -1528,6 +1532,25 @@ async function respond(conversationId: string, messageId: string) {
     return;
   }
   await sendAiReply(fresh, outcome.reply, run.image, latest.externalId, run.location, run.interactiveList, run.singleReply, run.visualCatalog);
+}
+
+/** A empresa pediu a chave Pix nos últimos dias (inclusive por modelo, antes da conversa reabrir) e o cliente mandou. */
+async function pixKeyReceived(conversationId: string) {
+  const recent = await prisma.chatMessage.findMany({
+    where: { conversationId, internal: false, author: { in: ["customer", "bot", "agent"] }, createdAt: { gte: new Date(Date.now() - 3 * 24 * 60 * 60_000) } },
+    orderBy: { createdAt: "desc" },
+    take: 15,
+    select: { author: true, text: true },
+  });
+  return receivedPixKey(recent.reverse().map((item) => ({ fromCustomer: item.author === "customer", text: item.text })));
+}
+
+/** O cliente escreveu depois do que a IA leu para montar esta resposta. */
+async function customerWroteAgain(conversationId: string) {
+  const consumed = consumedUntil.get(conversationId);
+  if (!consumed) return false;
+  const newer = await prisma.chatMessage.findFirst({ where: { conversationId, author: "customer", OR: [{ authorName: null }, { authorName: { not: NOISE_AUTHOR } }], createdAt: { gt: consumed } }, select: { id: true } });
+  return !!newer;
 }
 
 /**
@@ -1579,6 +1602,8 @@ async function sendAiReply(conversation: ChatConversation, text: string, image?:
     sendNext: (part) => sendText_(part),
     typing: () => sendTypingIndicator(typingMessageId),
     delay: (next) => bubbleDelayFor(cadence, next),
+    // Cliente escreveu entre uma bolha e outra: a pergunta que faltava ficou velha; a próxima resposta já lê a mensagem nova.
+    customerWrote: () => customerWroteAgain(conversation.id),
   });
   if (location) await sendStoreLocation(conversation, location);
   return sent;
