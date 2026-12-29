@@ -1,16 +1,16 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Bot, Loader2, Minus, Plus, Settings2, TrendingUp, UserRound } from "lucide-react";
+import { Bot, Loader2, Settings2, UserRound } from "lucide-react";
 import { TierBadge } from "@/components/TierBadge";
 import { RfvpDetail, type ContactRfvpView } from "@/components/RfvpBadge";
+import { ScoreAdjustForm } from "@/components/ScoreAdjustForm";
 import { useToast } from "@/components/ToastProvider";
 import { isTier, TIER_META, TIERS, type Tier, type TierThresholds } from "@/lib/scoring";
 
 type Log = { id: string; delta: number; scoreAfter: number; tierBefore: string; tierAfter: string; reason: string; source: string; createdAt: string };
 type Data = { score: number; tier: string; scoreUpdatedAt: string | null; thresholds: TierThresholds; rfvp: ContactRfvpView | null; logs: Log[] };
 
-const INPUT = "h-9 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-sm text-slate-900 outline-none focus:border-[#002187] dark:border-slate-700 dark:bg-slate-800 dark:text-white dark:focus:border-[#C4D600]";
 const when = (value: string) => new Date(value).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short", timeZone: "America/Sao_Paulo" });
 const SOURCE: Record<string, { label: string; icon: typeof Bot }> = {
   automacao: { label: "Automação", icon: Bot },
@@ -41,9 +41,6 @@ export function ContactScoreTab({ contactId, onChanged }: { contactId: string; o
   const toast = useToast();
   const [data, setData] = useState<Data | null>(null);
   const [failed, setFailed] = useState(false);
-  const [delta, setDelta] = useState("");
-  const [reason, setReason] = useState("");
-  const [saving, setSaving] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -57,25 +54,18 @@ export function ContactScoreTab({ contactId, onChanged }: { contactId: string; o
   }, [contactId]);
   useEffect(() => { void load(); }, [load]);
 
-  const points = Number(delta);
-  const valid = delta.trim() !== "" && Number.isInteger(points) && points !== 0 && reason.trim().length > 0;
-
-  const adjust = async () => {
-    if (!valid) return;
-    setSaving(true);
+  const adjust = async (delta: number, reason: string) => {
     try {
-      const response = await fetch(`/api/scoring/${contactId}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ delta: points, reason }) });
+      const response = await fetch(`/api/scoring/${contactId}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ delta, reason }) });
       const body = (await response.json().catch(() => ({}))) as { error?: string; change?: { score: number; tier: string } };
       if (!response.ok || !body.change) throw new Error(body.error ?? "Não foi possível ajustar.");
       toast.success("Pontos ajustados", `Novo saldo: ${body.change.score.toLocaleString("pt-BR")} pts (${TIER_META[body.change.tier as Tier]?.label ?? body.change.tier}).`);
-      setDelta("");
-      setReason("");
       await load();
       onChanged?.();
+      return true;
     } catch (error) {
       toast.error("Ajustar pontos", error instanceof Error ? error.message : "Tente de novo.");
-    } finally {
-      setSaving(false);
+      return false;
     }
   };
 
@@ -112,20 +102,7 @@ export function ContactScoreTab({ contactId, onChanged }: { contactId: string; o
         {data.rfvp ? <RfvpDetail rfvp={data.rfvp} /> : <section className="rounded-xl border border-dashed border-slate-200 p-4 text-xs text-slate-500 dark:border-slate-700">Matriz RFV-P indisponível para este contato.</section>}
       </div>
 
-      <section className="space-y-2 rounded-xl border border-slate-200 p-4 dark:border-slate-700" aria-label="Ajuste manual de pontos">
-        <p className="text-[11px] font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400">Ajuste manual</p>
-        <div className="grid gap-2 sm:grid-cols-[140px_1fr_auto]">
-          <div className="flex items-center gap-1">
-            <button type="button" onClick={() => setDelta(String((Number(delta) || 0) - 10))} aria-label="Tirar 10 pontos" className="grid h-9 w-9 shrink-0 cursor-pointer place-items-center rounded-lg border border-slate-200 text-slate-500 hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-white/5"><Minus className="h-3.5 w-3.5" /></button>
-            <input type="number" value={delta} onChange={(event) => setDelta(event.target.value)} placeholder="+50 / -20" aria-label="Pontos (positivo soma, negativo tira)" className={`${INPUT} text-center`} />
-            <button type="button" onClick={() => setDelta(String((Number(delta) || 0) + 10))} aria-label="Somar 10 pontos" className="grid h-9 w-9 shrink-0 cursor-pointer place-items-center rounded-lg border border-slate-200 text-slate-500 hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-white/5"><Plus className="h-3.5 w-3.5" /></button>
-          </div>
-          <input value={reason} onChange={(event) => setReason(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") void adjust(); }} placeholder="Justificativa (ex.: indicou um amigo)" aria-label="Justificativa" maxLength={200} className={INPUT} />
-          <button type="button" onClick={() => void adjust()} disabled={!valid || saving} className="inline-flex h-9 cursor-pointer items-center justify-center gap-1.5 rounded-lg bg-[#051647] px-4 text-sm font-semibold text-white hover:bg-[#002187] disabled:cursor-not-allowed disabled:opacity-40 dark:bg-[#C4D600] dark:text-[#051647]">
-            {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <TrendingUp className="h-4 w-4" />}Aplicar
-          </button>
-        </div>
-      </section>
+      <ScoreAdjustForm score={data.score} tier={data.tier} thresholds={data.thresholds} onApply={adjust} />
 
       <section className="space-y-2" aria-label="Histórico de pontos">
         <p className="text-[11px] font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400">Histórico de movimentações</p>

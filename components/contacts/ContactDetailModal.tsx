@@ -470,8 +470,8 @@ export function ContactEditTabs({
         )}
       </div>
 
-      {/* Footer actions — always visible */}
-      <footer className="mt-4 flex shrink-0 justify-end gap-2 border-t border-slate-100 pt-4 dark:border-slate-800">
+      {/* Rodapé do cadastro: em Pontuação só aparece com alteração pendente, para não competir com "Adicionar pontos". */}
+      <footer className={`mt-4 ${activeTab === "pontuacao" && !hasChanges ? "hidden" : "flex"} shrink-0 justify-end gap-2 border-t border-slate-100 pt-4 dark:border-slate-800`}>
         <button
           type="button"
           onClick={() => {
