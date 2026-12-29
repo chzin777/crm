@@ -32,6 +32,38 @@
     [
       "voce@oticasbrasil.com.br",
       "voce@empresa.com.br"
+    ],
+    [
+      "mailto:privacidade@oticasbrasil.com.br",
+      "mailto:"
+    ],
+    [
+      "privacidade@oticasbrasil.com.br",
+      "e-mail a definir"
+    ],
+    [
+      "contato@oticasbrasil.com.br",
+      "e-mail a definir"
+    ],
+    [
+      "suporte@oticasbrasil.com.br",
+      "e-mail de suporte a definir"
+    ],
+    [
+      "\"https://instagram.com/oticasbrasil\"",
+      "\"\""
+    ],
+    [
+      "\"https://oticasbrasil.com.br\"",
+      "\"\""
+    ],
+    [
+      "https://oticasbrasil.com.br/promocao",
+      "https://..."
+    ],
+    [
+      "(https://oticasbrasil.com.br)",
+      "(https://...)"
     ]
   ],
   "colors": {
@@ -141,5 +173,6 @@
   "allowed": [
     "lib/ecommerce-order-notify.ts",
     "lib/ecommerce-engagement.ts"
-  ]
+  ],
+  "pending": "Definir com o usuário: e-mails públicos (contato, suporte, privacidade) e o domínio dos links do cliente."
 }

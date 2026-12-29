@@ -1,0 +1,7 @@
+[Unit]
+Description=CRM ZEISS - backup diario as 03:40
+[Timer]
+OnCalendar=*-*-* 03:40:00 America/Sao_Paulo
+Persistent=true
+[Install]
+WantedBy=timers.target

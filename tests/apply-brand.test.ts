@@ -39,7 +39,7 @@ describe("montagem do CRM por marca", () => {
   it("não publica com a marca antiga sobrando nem sem as logos", () => {
     const dir = sandbox();
     rmSync(join(dir, "brands/zeiss/files"), { recursive: true, force: true });
-    writeFileSync(join(dir, "lib/contato.ts"), 'export const email = "contato@oticasbrasil.com.br";');
+    writeFileSync(join(dir, "lib/contato.ts"), 'export const email = "vendas@oticasbrasil.com.br";');
     expect(() => applyBrand({ dir, name: "zeiss" })).toThrow(/lib\/contato\.ts:1: sobrou[\s\S]*falta o arquivo/);
   });
 

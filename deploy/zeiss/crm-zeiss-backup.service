@@ -1,0 +1,7 @@
+[Unit]
+Description=CRM ZEISS - backup diario do banco
+After=docker.service
+[Service]
+Type=oneshot
+Environment=CRM_DIR=/opt/crm-zeiss PG_CONTAINER=crm-zeiss-postgres PG_USER=crm_zeiss_user PG_DB=crm_zeiss BACKUP_DIR=/var/backups/crm-zeiss-db BACKUP_LOG=/var/log/crm-zeiss-backup.log
+ExecStart=/bin/bash /opt/crm/scripts/backup-db.sh

@@ -1,0 +1,112 @@
+# CRM ZEISS: mesmo código do CRM, com banco, cache, rede e senhas próprios. Nada aqui é compartilhado com a Óticas Brasil.
+# Dados e .env ficam em /opt/crm-zeiss (fora do repositório). Uso:
+#   docker compose -p crm-zeiss --project-directory /opt/crm-zeiss -f /opt/crm/deploy/zeiss/docker-compose.yml up -d
+# Nunca usar "down -v" nem apagar /opt/crm-zeiss/postgres.
+name: crm-zeiss
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: crm-zeiss-postgres
+    restart: unless-stopped
+    command: ["postgres", "-c", "shared_buffers=256MB", "-c", "effective_cache_size=768MB", "-c", "work_mem=8MB", "-c", "maintenance_work_mem=128MB", "-c", "random_page_cost=1.1"]
+    shm_size: 256mb
+    mem_limit: 1g
+    cpus: 1.5
+    environment:
+      POSTGRES_DB: ${DB_NAME:?Configure DB_NAME no .env}
+      POSTGRES_USER: ${DB_USER:?Configure DB_USER no .env}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Configure DB_PASSWORD no .env}
+    volumes:
+    - /opt/crm-zeiss/postgres/data:/var/lib/postgresql/data
+    networks: [crm-zeiss-network]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+  pgbouncer:
+    image: edoburu/pgbouncer:latest
+    container_name: crm-zeiss-pgbouncer
+    restart: unless-stopped
+    mem_limit: 128m
+    cpus: 0.5
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://${DB_USER}:${DB_PASSWORD}@postgres:5432/${DB_NAME}
+      POOL_MODE: transaction
+      MAX_CLIENT_CONN: 200
+      DEFAULT_POOL_SIZE: 20
+      SERVER_IDLE_TIMEOUT: 600
+      AUTH_TYPE: scram-sha-256
+    networks: [crm-zeiss-network]
+  redis:
+    image: redis:7-alpine
+    container_name: crm-zeiss-redis
+    restart: unless-stopped
+    mem_limit: 200m
+    cpus: 0.5
+    command: ["sh", "-c", "exec redis-server --appendonly yes --maxmemory 128mb --maxmemory-policy allkeys-lru --requirepass \"$${REDIS_PASSWORD}\""]
+    environment:
+      REDIS_PASSWORD: ${CRM_REDIS_PASSWORD:?Configure CRM_REDIS_PASSWORD no .env}
+    volumes:
+    - /opt/crm-zeiss/redis/data:/data
+    networks: [crm-zeiss-network]
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$$REDIS_PASSWORD\" --no-auth-warning ping | grep -q PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+  # Porta 3010 só no próprio servidor (o Cloudflare Tunnel aponta para ela). A cor ativa vem de runtime/proxy/active.conf.
+  crm-proxy:
+    image: nginx:1.27-alpine
+    container_name: crm-zeiss-proxy
+    restart: unless-stopped
+    mem_limit: 64m
+    cpus: 0.5
+    ports: ["127.0.0.1:3010:80"]
+    volumes:
+    - /opt/crm/deploy/nginx/crm.conf:/etc/nginx/conf.d/default.conf:ro
+    - /opt/crm-zeiss/runtime/proxy:/etc/nginx/crm-runtime:ro
+    networks: [crm-zeiss-network]
+  crm-zeiss-app-blue: &app
+    image: crm-zeiss-app:blue
+    container_name: crm-zeiss-app-blue
+    profiles: [blue]
+    restart: unless-stopped
+    stop_grace_period: 30s
+    mem_limit: 1536m
+    cpus: 2.0
+    depends_on:
+      pgbouncer:
+        condition: service_started
+      redis:
+        condition: service_healthy
+    env_file: [/opt/crm-zeiss/.env]
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      BETTER_AUTH_URL: https://zeiss.oticasbrasil.com.br
+      NEXT_PUBLIC_APP_URL: https://zeiss.oticasbrasil.com.br
+      DATABASE_URL: postgres://${DB_USER}:${DB_PASSWORD}@pgbouncer:5432/${DB_NAME}
+      DB_HOST: pgbouncer
+      DB_PORT: "5432"
+      DIRECT_DB_HOST: postgres
+      DIRECT_DB_PORT: "5432"
+      REDIS_URL: redis://:${CRM_REDIS_PASSWORD}@redis:6379/0
+      MINIO_ENDPOINT: 172.30.20.15
+      # Funções da loja online: a ZEISS não usa.
+      NPS_SITE_DISABLED: "1"
+      CART_REMINDER_DISABLED: "1"
+    networks: [crm-zeiss-network]
+    ports: ["127.0.0.1:3011:3000"]
+  crm-zeiss-app-green:
+    <<: *app
+    image: crm-zeiss-app:green
+    container_name: crm-zeiss-app-green
+    profiles: [green]
+    ports: ["127.0.0.1:3012:3000"]
+networks:
+  crm-zeiss-network:
+    name: crm-zeiss-network
