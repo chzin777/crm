@@ -20,6 +20,7 @@ import { applyNpsDispatchStatus } from "@/lib/nps-dispatch";
 import { applyBillingDispatchStatus } from "@/lib/billing/service";
 import { attachReferralFromMessage } from "@/lib/referrals/server";
 import { sendEcommerceIntegrationEvent } from "@/lib/ecommerce-integration";
+import { isOwnWhatsAppAccount } from "@/lib/whatsapp-webhook-account";
 
 /** Descadastro/reativação de campanhas pedido pelo próprio cliente. */
 async function handleOptOutCommand(conversationId: string, phone: string, command: OptOutCommand, text: string) {
@@ -188,7 +189,7 @@ export async function POST(request: Request) {
   }
   try {
     const payload = JSON.parse(raw) as {
-      entry?: { changes?: { field?: string; value?: {
+      entry?: { id?: string; changes?: { field?: string; value?: {
         statuses?: StatusEvent[];
         messages?: (InboundMessageEvent & MetaInboundMessage)[];
         message_echoes?: (MetaInboundMessage & { to?: string })[];
@@ -202,6 +203,11 @@ export async function POST(request: Request) {
       } }[] }[];
     };
     for (const entry of payload.entry ?? []) {
+      // Evento de outra conta do mesmo app (ex.: ZEISS): 200 sem gravar, para não misturar os CRMs.
+      if (!isOwnWhatsAppAccount(entry.id)) {
+        console.warn(`[whatsapp/webhook] evento da conta ${entry.id ?? "?"} ignorado: não é a conta deste CRM.`);
+        continue;
+      }
       for (const change of entry.changes ?? []) {
         const profiles = change.value?.contacts ?? [];
         console.log(`[whatsapp/webhook] evento ${change.field ?? "?"}: ${change.value?.messages?.length ?? 0} mensagem(ns), ${change.value?.statuses?.length ?? 0} status`);
