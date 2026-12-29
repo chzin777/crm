@@ -47,7 +47,8 @@ describe("montagem do CRM por marca", () => {
     const dir = sandbox();
     applyBrand({ dir, name: "zeiss", draft: true });
     const menu = readFileSync(join(dir, "components/nav-items.ts"), "utf8");
-    expect(menu).not.toMatch(/"\/instagram"|"\/brasil-points"/);
+    expect(menu).not.toContain('"/brasil-points"');
+    expect(menu).toContain('"/instagram"');
     expect(menu).toContain('"/vendas/campanhas"]');
   });
 

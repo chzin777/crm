@@ -1,4 +1,5 @@
 import { after } from "next/server";
+import { forwardTargets, forwardWebhook } from "@/lib/instagram/forward";
 import { parseWebhook } from "@/lib/instagram/payload";
 import { applyEvents, enrichEvents, getAccount, validWebhookSignature, webhookVerifyToken } from "@/lib/instagram/server";
 import { reportError } from "@/lib/monitoring/error-reporter";
@@ -21,6 +22,9 @@ export async function POST(request: Request) {
     return new Response("Invalid signature", { status: 401 });
   }
   try {
+    // Perfil de outro CRM (ZEISS): segue para lá, sem gravar aqui.
+    const targets = forwardTargets(raw);
+    if (targets.length) after(() => forwardWebhook(raw, request.headers.get("x-hub-signature-256"), targets));
     const account = await getAccount();
     if (!account) return Response.json({ ok: true, ignored: true });
     const events = parseWebhook(JSON.parse(raw), account);

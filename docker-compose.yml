@@ -120,6 +120,8 @@ services:
         BETTER_AUTH_SECRET: fyxYszaRyn2UT0NXuiK3oFVgjXruvCt3ZLkGK_Q9LWa7n6eevE4Pee5Q8T6ZV7rZ
         BETTER_AUTH_URL: https://crm.oticasbrasil.com.br
         NEXT_PUBLIC_APP_URL: https://crm.oticasbrasil.com.br
+        # Avisos do Instagram da ZEISS (@zeissvisioncenter_goiania): o app da Meta é o mesmo e só tem um endereço.
+        INSTAGRAM_FORWARD: "17841405682669073=https://zeiss.oticasbrasil.com.br/api/instagram/webhook"
         DATABASE_URL: postgres://${DB_USER:-crm_user}:${DB_PASSWORD:?Configure DB_PASSWORD no .env}@pgbouncer:5432/${DB_NAME:-crm}
         # O app conecta pelo PgBouncer (pool em modo transação); DIRECT_* fica para o que exigir conexão direta.
         DB_HOST: pgbouncer
