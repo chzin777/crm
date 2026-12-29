@@ -180,17 +180,45 @@ function ProgressTrack({ pct, label }: { pct: number; label?: string }) {
   );
 }
 
+/** Linha "2025: 1.234 ↗ +5,0%" dos cards de Pedidos e Ticket médio. */
+function LastYearLine({ label, current, previous, format, title }: { label: string; current: number; previous: number; format: (value: number) => string; title: string }) {
+  const change = yoyChange(current, previous);
+  const down = change.direction === "down";
+  const Arrow = down ? ArrowDownRight : ArrowUpRight;
+  return (
+    <p className="mt-1 flex min-w-0 flex-wrap items-center gap-x-1.5 text-[11px] tabular-nums text-white/70" title={title}>
+      <span className="min-w-0 truncate">{label}: {previous > 0 ? format(previous) : "—"}</span>
+      {change.pct !== null && (
+        <span className={`inline-flex shrink-0 items-center gap-0.5 font-bold ${down ? "text-red-300" : "text-emerald-300"}`}><Arrow className="h-3 w-3" />{formatPct(change.pct)}</span>
+      )}
+    </p>
+  );
+}
+
 /** "Este mês": faturamento do mês cheio do ano passado e quanto dele já foi feito (mesmos filtros de loja e itens). */
 function LastYearMonthBar({ revenue, fullMonth, month, error }: { revenue: number; fullMonth: number | null; month: { from: string; to: string }; error: string }) {
   const pct = fullMonth === null ? null : monthReachPct(revenue, fullMonth);
+  // Crescimento ou queda sobre o valor FECHADO do mês (o card acima compara só os mesmos dias).
+  const change = fullMonth === null ? null : yoyChange(revenue, fullMonth);
+  const down = change?.direction === "down";
+  const Arrow = down ? ArrowDownRight : ArrowUpRight;
   const short = (day: string) => `${day.slice(8, 10)}/${day.slice(5, 7)}`;
   const label = `Mês cheio ${month.from.slice(5, 7)}/${month.from.slice(0, 4)}`;
   return (
     <div className="mt-3" title={`${label}: ${short(month.from)} a ${short(month.to)}/${month.from.slice(0, 4)} (faturamento líquido do VMSet)`}>
       <div className="flex items-center justify-between gap-2 text-[11px] text-white/70">
         <span className="flex min-w-0 items-center gap-1 font-semibold uppercase tracking-wide"><CalendarDays className="h-3.5 w-3.5 shrink-0 text-[#C4D600]" /><span className="truncate">{label}</span></span>
-        <span className="shrink-0 px-1.5 py-0.5 font-semibold tabular-nums text-white">
+        <span className="flex shrink-0 items-center gap-1.5 py-0.5 font-semibold tabular-nums text-white">
           {fullMonth !== null ? formatMoney(fullMonth) : error ? <span className="font-medium text-white/60">{error}</span> : <Loader2 className="inline h-3.5 w-3.5 animate-spin text-white/60" aria-label="Carregando mês do ano passado" />}
+          {change && change.pct !== null && (
+            <span
+              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-sm font-bold ${down ? "bg-red-400/15 text-red-300" : "bg-emerald-400/15 text-emerald-300"}`}
+              title="Faturamento deste mês até agora em relação ao mês inteiro fechado do ano passado"
+              aria-label={`${formatPct(change.pct)} em relação ao mês fechado do ano passado`}
+            >
+              <Arrow className="h-4 w-4" />{formatPct(change.pct)}
+            </span>
+          )}
         </span>
       </div>
       <ProgressTrack pct={pct ?? 0} label={`${label} atingido`} />
@@ -850,13 +878,13 @@ export default function LiveSalesPage() {
     const full = yoyCutoff ? dayKpis(lastYearScoped.orders, lastYearScoped.returns).revenue : kpisUntil.revenue;
     return { ...kpisUntil, fullRevenue: full };
   }, [lastYear, lastYearScoped, yoyCutoff]);
-  // Faturamento líquido do mês cheio do ano passado, com os mesmos filtros de loja e itens.
-  const lastYearMonthRevenue = useMemo(() => {
+  // Faturamento líquido, pedidos e ticket do mês cheio do ano passado, com os mesmos filtros de loja e itens.
+  const lastYearMonthKpis = useMemo(() => {
     if (!lastYearMonth || !lastYearData || lastYearData.key !== lastYearKey) return null;
     const inMonth = (day: string) => day >= lastYearMonth.from && day <= lastYearMonth.to;
     const orders = ordersInStores(filterOrdersByItems(ordersOfSource(lastYearData.orders, source), itemFilter), scopeCodes).filter((order) => inMonth(order.day ?? dayOfInstant(order.at)));
     const returns = source ? [] : filterReturnsByItems(lastYearData.returns, itemFilter).filter((item) => (!scopeCodes.length || scopeCodes.includes(item.store)) && inMonth(item.day));
-    return dayKpis(orders, returns).revenue;
+    return dayKpis(orders, returns);
   }, [lastYearMonth, lastYearData, lastYearKey, itemFilter, scopeCodes, source]);
   // Hoje: hora a hora; períodos: dia a dia (destaque no dia de hoje, se estiver no intervalo).
   // Série "Ano passado": cada barra recebe o dia pareado (mesmo pareamento do card; nunca mistura outro mês).
@@ -1190,15 +1218,19 @@ export default function LiveSalesPage() {
               <div className="min-w-0 overflow-hidden rounded-2xl bg-white/[0.07] p-2.5 ring-1 ring-white/10 @xl:p-3">
                 <p className="flex min-w-0 items-center gap-1 text-[10px] font-medium uppercase tracking-wide text-white/60"><ShoppingBag className="h-3.5 w-3.5 shrink-0" /><span className="truncate">Pedidos</span></p>
                 <p className="mt-0.5 truncate whitespace-nowrap text-base font-bold tabular-nums @xl:text-xl @3xl:text-2xl">{kpis.orders}</p>
+                {lastYear && lastYearKpis && <LastYearLine label={lastYear.lastOfTo.slice(0, 4)} current={kpis.orders} previous={lastYearKpis.orders} format={(value) => value.toLocaleString("pt-BR")} title="Pedidos no mesmo período do ano passado" />}
+                {lastYearMonth && lastYearMonthKpis && <LastYearLine label="Mês cheio" current={kpis.orders} previous={lastYearMonthKpis.orders} format={(value) => value.toLocaleString("pt-BR")} title="Pedidos do mês inteiro fechado do ano passado" />}
               </div>
               <div className="min-w-0 overflow-hidden rounded-2xl bg-white/[0.07] p-2.5 ring-1 ring-white/10 @xl:p-3">
                 <p className="flex min-w-0 items-center gap-1 text-[10px] font-medium uppercase tracking-wide text-white/60"><Receipt className="h-3.5 w-3.5 shrink-0" /><span className="truncate">Ticket médio</span></p>
                 <p className="mt-0.5 truncate whitespace-nowrap text-base font-bold tabular-nums @xl:text-xl @3xl:text-2xl" title={kpis.orders ? formatMoney(kpis.ticket) : undefined}>{kpis.orders ? compactMoney(kpis.ticket) : "—"}</p>
+                {lastYear && lastYearKpis && <LastYearLine label={lastYear.lastOfTo.slice(0, 4)} current={kpis.ticket} previous={lastYearKpis.ticket} format={formatMoney} title="Ticket médio no mesmo período do ano passado" />}
+                {lastYearMonth && lastYearMonthKpis && <LastYearLine label="Mês cheio" current={kpis.ticket} previous={lastYearMonthKpis.ticket} format={formatMoney} title="Ticket médio do mês inteiro fechado do ano passado" />}
               </div>
               <SourceCards shares={shares} active={source} onToggle={toggleSource} />
             </div>
             {lastYear && <YoyCompare current={kpis.revenue} previous={lastYearKpis?.revenue ?? null} fullDay={yoyCutoff && lastYearKpis ? lastYearKpis.fullRevenue : null} period={period} label={yoyLabel(period, { from: lastYear.pairs[0].last, to: lastYear.lastOfTo }, yoyCutoff)} pairs={yoyPairsDetail(lastYear.pairs)} error={lastYearError} />}
-            {lastYearMonth && <LastYearMonthBar revenue={kpis.revenue} fullMonth={lastYearMonthRevenue} month={lastYearMonth} error={lastYearError} />}
+            {lastYearMonth && <LastYearMonthBar revenue={kpis.revenue} fullMonth={lastYearMonthKpis?.revenue ?? null} month={lastYearMonth} error={lastYearError} />}
           </div>
         </section>
 
