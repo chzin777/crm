@@ -360,7 +360,7 @@ async function attendedConversations(from: Date, to: Date) {
       FROM "Contact" c, LATERAL (SELECT ltrim(CASE WHEN length(regexp_replace(COALESCE(c.phone, ''), '[^0-9]', '', 'g')) >= 12 AND regexp_replace(COALESCE(c.phone, ''), '[^0-9]', '', 'g') LIKE '55%'
         THEN substr(regexp_replace(c.phone, '[^0-9]', '', 'g'), 3) ELSE regexp_replace(COALESCE(c.phone, ''), '[^0-9]', '', 'g') END, '0') AS digits) d
       WHERE c.phone IS NOT NULL OR c.cpf IS NOT NULL
-    )
+    ),
     matches AS (
       SELECT k.id, e."sourceKey" FROM keyed k JOIN erp e ON e.pkey = k.pkey WHERE k.pkey IS NOT NULL
       UNION

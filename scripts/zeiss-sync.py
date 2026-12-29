@@ -91,9 +91,13 @@ WITH up AS (
 WITH up AS (
   INSERT INTO "Contact" ({CONTACT}, "updatedAt") SELECT {CONTACT}, now() FROM s_contact ON CONFLICT DO NOTHING RETURNING 1)
 SELECT 'clientes=' || count(*) FROM up;
+-- A tabela não tem chave única e a origem tem linhas iguais: só entra o que falta para igualar a quantidade da origem.
 WITH up AS (
-  INSERT INTO "ImportedSale" ({IMPORTED}) SELECT {IMPORTED} FROM s_imported i
-  WHERE EXISTS (SELECT 1 FROM "Contact" c WHERE c."sourceKey" = i."sourceKey") ON CONFLICT DO NOTHING RETURNING 1)
+  INSERT INTO "ImportedSale" ({IMPORTED}) SELECT {IMPORTED} FROM (
+    SELECT i.*, md5(i."data"::text) AS hash, row_number() OVER (PARTITION BY i."sourceKey", i."sourceFile", i."sourceRow", md5(i."data"::text)) AS n FROM s_imported i) i
+  WHERE EXISTS (SELECT 1 FROM "Contact" c WHERE c."sourceKey" = i."sourceKey")
+    AND i.n > (SELECT count(*) FROM "ImportedSale" e WHERE e."sourceKey" = i."sourceKey" AND e."sourceFile" = i."sourceFile" AND e."sourceRow" = i."sourceRow" AND md5(e."data"::text) = i.hash)
+  RETURNING 1)
 SELECT 'historico=' || count(*) FROM up;
 WITH agg AS (
   SELECT v."sourceKey", (array_agg(v."store" ORDER BY v."orderDate" DESC NULLS LAST))[1] AS store,

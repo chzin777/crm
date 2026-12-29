@@ -30,4 +30,11 @@ describe("filtro de lojas ZEISS", () => {
     expect(script.match(/run\(SOURCE/g)).toHaveLength(1);
     expect(script).toContain("BEGIN TRANSACTION READ ONLY");
   });
+
+  it("o histórico não se repete a cada sincronização (a tabela não tem chave única)", () => {
+    const script = readFileSync("scripts/zeiss-sync.py", "utf8");
+    const insert = script.slice(script.indexOf('INSERT INTO "ImportedSale"'), script.indexOf("'historico='"));
+    expect(insert).toContain("row_number()");
+    expect(insert).not.toContain("ON CONFLICT");
+  });
 });
