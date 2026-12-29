@@ -150,6 +150,21 @@
       "to": "|oticas|brasil|zeiss|vision|center|"
     },
     {
+      "file": "lib/ai/agent.ts",
+      "from": "if (!catalogState.preferredCity && input.knownCity) catalogState.preferredCity = extractPreferredCity(input.knownCity, cities) ?? \"\";",
+      "to": "if (!catalogState.preferredCity && input.knownCity) catalogState.preferredCity = extractPreferredCity(input.knownCity, cities) ?? \"\";\n  if (!catalogState.preferredCity && new Set(cities.filter(Boolean)).size === 1) catalogState.preferredCity = cities.find(Boolean) ?? \"\";"
+    },
+    {
+      "file": "lib/ai/business-guard.ts",
+      "from": "const place = store.neighborhood?.trim() || store.name;",
+      "to": "const place = store.name.match(/ZEISS Vision Center\\s+(.+)$/i)?.[1]?.trim() || store.neighborhood?.trim() || store.name;"
+    },
+    {
+      "file": "lib/ai/stock.ts",
+      "from": "const place = store.neighborhood ? titleCase(store.neighborhood) : `${code}`;",
+      "to": "const place = store.name?.match(/ZEISS Vision Center\\s+(.+)$/i)?.[1]?.trim() || (store.neighborhood ? titleCase(store.neighborhood) : `${code}`);"
+    },
+    {
       "file": "components/Sidebar.tsx",
       "from": "backgroundSize: \"210px 210px\", backgroundPosition: \"-77px -73px\"",
       "to": "backgroundSize: \"66px 66px\", backgroundPosition: \"center\""

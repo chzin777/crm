@@ -51,6 +51,16 @@ describe("montagem do CRM por marca", () => {
     expect(menu).toContain('"/vendas/campanhas"]');
   });
 
+  it("a IA chama cada loja ZEISS pelo nome do shopping, não pelo setor", () => {
+    const dir = sandbox();
+    applyBrand({ dir, name: "zeiss", draft: true });
+    for (const file of ["lib/ai/stock.ts", "lib/ai/business-guard.ts"]) {
+      const source = readFileSync(join(dir, file), "utf8").match(/match\((\/ZEISS Vision Center.+?\/i)\)/)?.[1] ?? "";
+      const pattern = new RegExp(source.slice(1, -2), "i");
+      expect("LJ 38 - ZEISS Vision Center Goiânia Shopping".match(pattern)?.[1]).toBe("Goiânia Shopping");
+    }
+  });
+
   it("o build da Óticas Brasil não passa pela troca", () => {
     const docker = readFileSync("Dockerfile", "utf8");
     expect(docker).toMatch(/ARG BRAND=\n/);
