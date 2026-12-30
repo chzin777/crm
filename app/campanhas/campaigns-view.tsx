@@ -329,6 +329,12 @@ const formatFileSize = (size: number) => {
 };
 const int = (value: number) => value.toLocaleString("pt-BR");
 const formatDateTime = (value?: string) => (value ? new Date(value).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short", timeZone: "America/Sao_Paulo" }) : "—");
+/** Data (sem hora) para a prestação de contas da campanha. Retorna null quando não dá para ler. */
+const shortDate = (value?: string | null) => {
+  if (!value) return null;
+  const time = new Date(value).getTime();
+  return Number.isNaN(time) ? null : new Date(value).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit", year: "numeric", timeZone: "America/Sao_Paulo" });
+};
 
 const displayStyles: Record<DisplayStatus, string> = {
   Rascunho: "bg-[#F7915E]/15 text-[#9a3d12] dark:text-[#F7915E]",
@@ -1765,6 +1771,12 @@ export function CampaignsView({ results }: { results?: CampaignResult[] } = {}) 
                       </span>
                     )}
                     <FunnelCell stats={row.stats} />
+                    {(() => {
+                      const sent = shortDate(result?.firstSentAt);
+                      const upd = shortDate(row.updatedLabel);
+                      const label = sent ? `Enviada em ${sent}` : upd ? `Atualizada em ${upd}` : null;
+                      return label ? <span className="inline-flex items-center gap-1 text-[10px] text-slate-400"><CalendarClock className="h-3 w-3" />{label}</span> : null;
+                    })()}
                     {result && (
                       <span className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] tabular-nums">
                         <span className="inline-flex items-center gap-1 font-bold text-emerald-700 dark:text-emerald-300"><ShoppingBag className="h-3 w-3" />{brl(result.revenue)}</span>
@@ -1815,6 +1827,7 @@ export function CampaignsView({ results }: { results?: CampaignResult[] } = {}) 
                   </th>
                   <th className="px-4 py-3"><button type="button" onClick={() => handleSort("nome")} className="inline-flex items-center gap-1 cursor-pointer hover:text-slate-600 dark:hover:text-slate-200">Campanha{sortIcon(sortConfig, "nome")}</button></th>
                   <th className="px-4 py-3"><button type="button" onClick={() => handleSort("status")} className="inline-flex items-center gap-1 cursor-pointer hover:text-slate-600 dark:hover:text-slate-200">Status{sortIcon(sortConfig, "status")}</button></th>
+                  <th className="px-4 py-3"><button type="button" onClick={() => handleSort("atualizacao")} className="inline-flex items-center gap-1 cursor-pointer hover:text-slate-600 dark:hover:text-slate-200">Data{sortIcon(sortConfig, "atualizacao")}</button></th>
                   <th className="w-40 px-4 py-3"><button type="button" onClick={() => handleSort("total")} className="inline-flex items-center gap-1 cursor-pointer hover:text-slate-600 dark:hover:text-slate-200">Progresso{sortIcon(sortConfig, "total")}</button></th>
                   <th className="w-52 px-4 py-3"><button type="button" onClick={() => handleSort("enviados")} className="inline-flex items-center gap-1 cursor-pointer hover:text-slate-600 dark:hover:text-slate-200">Funil{sortIcon(sortConfig, "enviados")}</button></th>
                   <th className="px-4 py-3">Vendas no ERP</th>
@@ -1829,6 +1842,7 @@ export function CampaignsView({ results }: { results?: CampaignResult[] } = {}) 
                   const percent =row.total > 0 ? Math.min(100, Math.round((row.processed / row.total) * 100)) : 0;
                   const busy = jobBusy === row.id;
                   const bulk = row.bulk;
+                  const result = resultById.get(row.kind === "bulk" ? `bulk:${row.id}` : row.id);
                   return (
                     <tr
                       key={row.key}
@@ -1902,6 +1916,14 @@ export function CampaignsView({ results }: { results?: CampaignResult[] } = {}) 
                         ))}
                       </td>
                       <td className="px-4 py-2 xl:py-3.5">
+                        {(() => {
+                          const sent = shortDate(result?.firstSentAt);
+                          const upd = shortDate(row.updatedLabel);
+                          if (sent) return <span className="whitespace-nowrap text-xs font-medium text-slate-700 dark:text-slate-200" title={`Enviada em ${sent}`}>{sent}</span>;
+                          return upd ? <span className="whitespace-nowrap text-[11px] text-slate-400" title={`Atualizada em ${upd}`}>{upd}</span> : <span className="text-xs text-slate-400">—</span>;
+                        })()}
+                      </td>
+                      <td className="px-4 py-2 xl:py-3.5">
                         {row.total > 0 ? (
                           <div className="space-y-1">
                             <ProgressBar percent={percent} tone={row.status === "Pausado" ? "paused" : "default"} />
@@ -1935,7 +1957,7 @@ export function CampaignsView({ results }: { results?: CampaignResult[] } = {}) 
                   );
                 })}
                 {filteredRows.length === 0 && (
-                  <tr><td colSpan={7} className="px-5 py-14 text-center">
+                  <tr><td colSpan={8} className="px-5 py-14 text-center">
                     <Search className="mx-auto h-5 w-5 text-slate-400" />
                     <p className="mt-2 text-sm font-semibold text-slate-700 dark:text-slate-200">{rows.length === 0 ? "Nenhuma campanha ainda" : "Nenhuma campanha encontrada"}</p>
                     <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{rows.length === 0 ? "Clique em Nova campanha para criar e disparar o primeiro envio." : "Tente mudar a busca ou o filtro."}</p>
@@ -2378,6 +2400,16 @@ export function CampaignsView({ results }: { results?: CampaignResult[] } = {}) 
                       </div>
                     )}
                   </div>
+                  {(() => {
+                    const result = resultById.get(selectedCampaign.id);
+                    const sent = shortDate(result?.firstSentAt);
+                    return (
+                      <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-1.5 text-xs">
+                        <span className="inline-flex items-center gap-1.5 text-slate-500 dark:text-slate-400"><CalendarClock className="h-3.5 w-3.5" />{sent ? "Enviada em " : "Atualizada em "}<span className="font-semibold text-slate-800 dark:text-slate-100">{sent ?? formatDateTime(selectedCampaign.dataAtualizacao)}</span></span>
+                        <span className="inline-flex items-center gap-1.5 text-slate-500 dark:text-slate-400"><ShoppingBag className="h-3.5 w-3.5" />Vendas no ERP<span className="font-semibold text-emerald-700 dark:text-emerald-300">{result ? brl(result.revenue) : "—"}</span></span>
+                      </div>
+                    );
+                  })()}
                   {selectedJob ? (
                     <div className="mt-3 space-y-1.5">
                       <ProgressBar percent={selectedJob.total > 0 ? Math.round((selectedJob.cursor / selectedJob.total) * 100) : 0} tone={selectedJob.status === "paused" ? "paused" : "default"} />

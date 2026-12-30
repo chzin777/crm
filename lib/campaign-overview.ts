@@ -41,7 +41,7 @@ export type PeriodTotals = {
 };
 
 /** Resultado de cada disparo para a lista e o comparativo (todos os períodos). */
-export type CampaignResult = CampaignPerformance & { cost: number; roi: number | null };
+export type CampaignResult = CampaignPerformance & { cost: number; roi: number | null; firstSentAt: string | null };
 
 const round2 = (value: number) => Math.round(value * 100) / 100;
 
@@ -89,7 +89,7 @@ export function resultOf(row: CampaignSnapshot): CampaignResult | null {
   return {
     id: row.id, ...row.label,
     dispatched: row.dispatched, delivered: row.delivered, read: row.read, replied: row.replied,
-    orders: row.orders, revenue, cost, roi: cost > 0 ? (revenue - cost) / cost : null,
+    orders: row.orders, revenue, cost, roi: cost > 0 ? (revenue - cost) / cost : null, firstSentAt: row.firstSentAt,
   };
 }
 
