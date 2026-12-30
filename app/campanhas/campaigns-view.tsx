@@ -461,6 +461,7 @@ export function CampaignsView({ results }: { results?: CampaignResult[] } = {}) 
   const searchParams = useSearchParams();
   const [searchTerm, setSearchTermState] = useState("");
   const [activeFilter, setActiveFilterState] = useState<DisplayFilter>("Todas");
+  const [originFilter, setOriginFilter] = useState<"Todos" | "Campanha" | "Pipeline">("Todos");
   // Página na URL (?page=2&limit=20, página começando em 1) para recarregar ou compartilhar no mesmo ponto.
   const [page, setPageState] = useState(() => Math.max(0, (Number(searchParams.get("page")) || 1) - 1));
   const [pageSize, setPageSizeState] = useState(() => {
@@ -820,7 +821,8 @@ export function CampaignsView({ results }: { results?: CampaignResult[] } = {}) 
   const filteredRows = sortedRows.filter((row) => {
     const matchesSearch = `${row.nome} ${row.publico} ${row.mensagem} ${row.status}`.toLocaleLowerCase("pt-BR").includes(searchTerm.trim().toLocaleLowerCase("pt-BR"));
     const allowed = filterMatches[activeFilter];
-    return matchesSearch && (!allowed || allowed.includes(row.status));
+    const matchesOrigin = originFilter === "Todos" || (originFilter === "Campanha" ? row.kind === "campaign" : row.kind === "bulk");
+    return matchesSearch && matchesOrigin && (!allowed || allowed.includes(row.status));
   });
   // Paginação na tela: a lista junta campanhas e envios do pipeline, já carregados juntos.
   const pageCount = Math.max(1, Math.ceil(filteredRows.length / pageSize));
@@ -1724,6 +1726,17 @@ export function CampaignsView({ results }: { results?: CampaignResult[] } = {}) 
               );
             })}
           </div>
+          <div role="tablist" aria-label="Separar por origem" className="flex flex-wrap gap-1.5">
+            {(["Todos", "Campanha", "Pipeline"] as const).map((origin) => {
+              const count = origin === "Todos" ? rows.length : rows.filter((row) => (origin === "Campanha" ? row.kind === "campaign" : row.kind === "bulk")).length;
+              const label = origin === "Campanha" ? "Campanhas" : origin === "Pipeline" ? "Pipeline" : "Todas origens";
+              return (
+                <button key={origin} type="button" role="tab" aria-selected={originFilter === origin} onClick={() => { setOriginFilter(origin); setPage(0); }} className={`inline-flex h-10 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold transition-colors cursor-pointer ${originFilter === origin ? "bg-[#002187] text-white dark:bg-[#C4D600] dark:text-[#051647]" : "bg-white text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:bg-slate-800 dark:text-slate-400 dark:hover:bg-slate-700 dark:hover:text-white"}`}>
+                  {label}<span className={`text-[10px] ${originFilter === origin ? "opacity-75" : "text-slate-400"}`}>{count}</span>
+                </button>
+              );
+            })}
+          </div>
           <div className="ml-auto flex items-center gap-2">
             <button type="button" onClick={() => setIsCostCalculatorOpen(true)} className="inline-flex h-10 items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 text-sm font-medium text-slate-700 shadow-sm hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700 cursor-pointer">
               <Calculator className="h-4 w-4" />
@@ -1830,7 +1843,8 @@ export function CampaignsView({ results }: { results?: CampaignResult[] } = {}) 
                   <th className="px-4 py-3"><button type="button" onClick={() => handleSort("atualizacao")} className="inline-flex items-center gap-1 cursor-pointer hover:text-slate-600 dark:hover:text-slate-200">Data{sortIcon(sortConfig, "atualizacao")}</button></th>
                   <th className="w-40 px-4 py-3"><button type="button" onClick={() => handleSort("total")} className="inline-flex items-center gap-1 cursor-pointer hover:text-slate-600 dark:hover:text-slate-200">Progresso{sortIcon(sortConfig, "total")}</button></th>
                   <th className="w-52 px-4 py-3"><button type="button" onClick={() => handleSort("enviados")} className="inline-flex items-center gap-1 cursor-pointer hover:text-slate-600 dark:hover:text-slate-200">Funil{sortIcon(sortConfig, "enviados")}</button></th>
-                  <th className="px-4 py-3">Vendas no ERP</th>
+                  <th className="px-4 py-3">Custo</th>
+                  <th className="px-4 py-3">Venda no ERP</th>
                   <th className="px-4 py-3 text-right">Ações</th>
                 </tr>
               </thead>
@@ -1932,7 +1946,17 @@ export function CampaignsView({ results }: { results?: CampaignResult[] } = {}) 
                         ) : <span className="text-xs text-slate-400">—</span>}
                       </td>
                       <td className="px-4 py-2 xl:py-3.5"><FunnelCell stats={row.stats} /></td>
-                      <td className="px-4 py-2 xl:py-3.5"><SalesCell result={resultById.get(row.kind === "bulk" ? `bulk:${row.id}` : row.id)} /></td>
+                      <td className="px-4 py-2 xl:py-3.5">
+                        {result ? <span className="inline-flex items-center gap-1 whitespace-nowrap text-xs font-semibold tabular-nums text-slate-700 dark:text-slate-200"><Wallet className="h-3 w-3 text-slate-400" />{brl(result.cost)}</span> : <span className="text-xs text-slate-400">—</span>}
+                      </td>
+                      <td className="px-4 py-2 xl:py-3.5">
+                        {result ? (
+                          <div className="min-w-0 text-xs tabular-nums">
+                            <p className="whitespace-nowrap font-bold text-emerald-700 dark:text-emerald-300">{brl(result.revenue)}</p>
+                            <p className="whitespace-nowrap text-[10px] text-slate-500 dark:text-slate-400">{int(result.orders)} pedido{result.orders === 1 ? "" : "s"}{result.roi !== null ? ` · ROI ${Math.round(result.roi * 100).toLocaleString("pt-BR")}%` : ""}</p>
+                          </div>
+                        ) : <span className="text-xs text-slate-400">—</span>}
+                      </td>
                       <td className="px-4 py-2 xl:py-3.5 text-right" onClick={(event) => event.stopPropagation()}>
                         <div className="flex justify-end gap-1.5">
                           {row.kind === "campaign" && row.campaign && (
@@ -1957,7 +1981,7 @@ export function CampaignsView({ results }: { results?: CampaignResult[] } = {}) 
                   );
                 })}
                 {filteredRows.length === 0 && (
-                  <tr><td colSpan={8} className="px-5 py-14 text-center">
+                  <tr><td colSpan={9} className="px-5 py-14 text-center">
                     <Search className="mx-auto h-5 w-5 text-slate-400" />
                     <p className="mt-2 text-sm font-semibold text-slate-700 dark:text-slate-200">{rows.length === 0 ? "Nenhuma campanha ainda" : "Nenhuma campanha encontrada"}</p>
                     <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{rows.length === 0 ? "Clique em Nova campanha para criar e disparar o primeiro envio." : "Tente mudar a busca ou o filtro."}</p>
