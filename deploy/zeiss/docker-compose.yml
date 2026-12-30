@@ -101,6 +101,8 @@ services:
       # Funções da loja online: a ZEISS não usa.
       NPS_SITE_DISABLED: "1"
       CART_REMINDER_DISABLED: "1"
+      # Cada gerente de loja só vê o faturamento das próprias lojas (só na ZEISS; a Óticas Brasil não tem esta variável).
+      ENFORCE_STORE_SCOPE: "1"
     networks: [crm-zeiss-network]
     ports: ["127.0.0.1:3011:3000"]
   crm-zeiss-app-green:

@@ -31,6 +31,19 @@ export async function loadViewer(userId: string): Promise<Viewer | null> {
   return { id: userId, view: resolveAppView(user.role, user.roleRef?.permissions), stores };
 }
 
+/**
+ * Recorte de lojas do faturamento web. `null` = todas (admin, "Visão geral" e vendedor — como sempre foi, nada muda
+ * para a Óticas Brasil). Só o gerente ("Visão de gerente") fica restrito às lojas vinculadas a ele em Usuários, para
+ * nunca enxergar o faturamento de outra loja. Gerente sem loja vinculada vê lista vazia (em vez de ver tudo).
+ */
+export async function salesStoreScope(userId: string): Promise<number[] | null> {
+  // Recorte ligado só onde ENFORCE_STORE_SCOPE=1 (container da ZEISS). Óticas Brasil não tem a variável: nada muda lá.
+  if (process.env.ENFORCE_STORE_SCOPE !== "1") return null;
+  const viewer = await loadViewer(userId);
+  if (!viewer || viewer.view !== "gerente") return null;
+  return viewer.stores;
+}
+
 type SellerTotal = { store: string | null; seller: string | null; amount: number; orders: number };
 type DayTotal = { day: string; amount: number };
 type RecentOrder = { date: string; store: string | null; seller: string | null; order: string | null; customer: string | null; amount: number; items: string | null };

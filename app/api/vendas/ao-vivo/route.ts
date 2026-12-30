@@ -1,6 +1,8 @@
 import { requireModule } from "@/lib/api-auth";
+import { salesStoreScope } from "@/lib/app-sales";
 import { liveSnapshot, periodSnapshot } from "@/lib/sales-live/live-db";
 import { MAX_PERIOD_DAYS, validPeriod } from "@/lib/sales-live/feed";
+import { scopeSnapshot } from "@/lib/sales-live/scope";
 import { brDay } from "@/lib/br-time";
 import { ecommerceSnapshot } from "@/lib/sales-live/ecommerce";
 
@@ -13,9 +15,14 @@ import { ecommerceSnapshot } from "@/lib/sales-live/ecommerce";
 export async function GET(request: Request) {
   const guard = await requireModule("vendas");
   if (guard.response) return guard.response;
+  const stores = await salesStoreScope(guard.user.id);
   const params = new URL(request.url).searchParams;
   const franchise = params.get("network") === "franquias";
   const ecommerce = params.get("network") === "ecommerce";
+  // Gerente de loja não tem franquias nem loja online: essas visões mostrariam vendas fora das lojas dele.
+  if (stores !== null && (franchise || ecommerce)) {
+    return Response.json({ error: "Sua visão é restrita às suas lojas." }, { status: 403 });
+  }
   const today = brDay();
   const from = params.get("from") ?? (franchise || ecommerce ? today : null);
   const to = params.get("to") ?? (franchise || ecommerce ? today : null);
@@ -30,7 +37,8 @@ export async function GET(request: Request) {
       }
     }
     try {
-      return Response.json({ data: await periodSnapshot(from!, to!, franchise ? "franchise" : "own") }, { headers: { "Cache-Control": "no-store" } });
+      const snapshot = await periodSnapshot(from!, to!, franchise ? "franchise" : "own");
+      return Response.json({ data: scopeSnapshot(snapshot, stores) }, { headers: { "Cache-Control": "no-store" } });
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       console.error(franchise ? "[vendas-franquias]" : "[vendas-periodo]", message);
@@ -40,5 +48,5 @@ export async function GET(request: Request) {
   }
   const { snapshot, error } = await liveSnapshot();
   if (!snapshot) return Response.json({ error: error ? "Não foi possível consultar as vendas do VMSET agora." : "Carregando as vendas do dia..." }, { status: 503 });
-  return Response.json({ data: snapshot }, { headers: { "Cache-Control": "no-store" } });
+  return Response.json({ data: scopeSnapshot(snapshot, stores) }, { headers: { "Cache-Control": "no-store" } });
 }
