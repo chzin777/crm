@@ -56,7 +56,7 @@ import { CampaignRecipientsLog } from "@/components/CampaignRecipientsLog";
 import { BULK_STARTED_EVENT, BulkJobDetailsDialog, type BulkJobView } from "@/components/BulkDispatchTracker";
 import { AudienceOverlapNotice } from "@/components/AudienceOverlapNotice";
 import { BarChart3, Calculator, Pencil, ShoppingBag, Wallet, FileDown } from "lucide-react";
-import * as XLSX from "xlsx";
+import XLSXStyle from "xlsx-js-style";
 import { CampaignEngagementChart } from "@/components/campaigns/CampaignEngagementChart";
 import type { CampaignResult } from "@/lib/campaign-overview";
 import { DispatchCostCalculator } from "@/components/DispatchCostCalculator";
@@ -825,11 +825,20 @@ export function CampaignsView({ results }: { results?: CampaignResult[] } = {}) 
     const matchesOrigin = originFilter === "Todos" || (originFilter === "Campanha" ? row.kind === "campaign" : row.kind === "bulk");
     return matchesSearch && matchesOrigin && (!allowed || allowed.includes(row.status));
   });
-  // Exporta a lista como está na tela (busca e filtros aplicados) em planilha .xlsx (abre no Excel/Google Sheets).
+  // Exporta a lista (busca e filtros aplicados) em planilha .xlsx já com o visual da marca do CRM.
   const exportCampaignsXlsx = () => {
+    // Detecta a marca pelo domínio: Zeiss usa a paleta Zeiss; o resto, Óticas Brasil.
+    const isZeiss = typeof window !== "undefined" && /(^|\.)zeiss\./i.test(window.location.hostname);
+    const brand = isZeiss
+      ? { name: "ZEISS Vision Center", deep: "1E2459", medium: "2A3279", zebra: "F0F1FA", border: "D5D9EE" }
+      : { name: "Óticas Brasil", deep: "051647", medium: "002187", zebra: "EEF1FB", border: "D4DAEA" };
+
     const headers = ["Campanha", "Origem", "Status", "Data", "Enviados", "Entregues", "Lidos", "Responderam", "Custo (R$)", "Venda no ERP (R$)", "Pedidos", "ROI (%)"];
+    const totals = { sent: 0, delivered: 0, read: 0, replied: 0, cost: 0, revenue: 0, orders: 0 };
     const rowsData = filteredRows.map((row) => {
       const result = resultById.get(row.kind === "bulk" ? `bulk:${row.id}` : row.id);
+      totals.sent += row.stats.sent; totals.delivered += row.stats.delivered; totals.read += row.stats.read; totals.replied += row.stats.replied;
+      if (result) { totals.cost += result.cost; totals.revenue += result.revenue; totals.orders += result.orders; }
       const data = shortDate(result?.firstSentAt) ?? shortDate(row.updatedLabel) ?? "";
       return [
         row.nome, row.origem, row.status, data,
@@ -838,11 +847,63 @@ export function CampaignsView({ results }: { results?: CampaignResult[] } = {}) 
         result && result.roi !== null ? Math.round(result.roi * 100) : "",
       ];
     });
-    const sheet = XLSX.utils.aoa_to_sheet([headers, ...rowsData]);
-    sheet["!cols"] = [{ wch: 34 }, { wch: 14 }, { wch: 14 }, { wch: 12 }, { wch: 10 }, { wch: 10 }, { wch: 8 }, { wch: 12 }, { wch: 14 }, { wch: 16 }, { wch: 9 }, { wch: 9 }];
-    const book = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(book, sheet, "Campanhas");
-    XLSX.writeFile(book, `campanhas-${new Date().toISOString().slice(0, 10)}.xlsx`);
+
+    const title = `${brand.name} — Relatório de Campanhas`;
+    const subtitle = `Gerado em ${new Date().toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })} · ${filteredRows.length} ${filteredRows.length === 1 ? "campanha" : "campanhas"}`;
+    const totalRow = ["Total", "", "", "", totals.sent, totals.delivered, totals.read, totals.replied, totals.cost, totals.revenue, totals.orders, ""];
+    const aoa = [[title], [subtitle], headers, ...rowsData, totalRow];
+
+    const sheet = XLSXStyle.utils.aoa_to_sheet(aoa);
+    const lastCol = headers.length - 1;
+    const headerRow = 2;
+    const firstDataRow = 3;
+    const totalRowIdx = aoa.length - 1;
+    const money = "R$ #,##0.00";
+
+    sheet["!merges"] = [
+      { s: { r: 0, c: 0 }, e: { r: 0, c: lastCol } },
+      { s: { r: 1, c: 0 }, e: { r: 1, c: lastCol } },
+    ];
+    sheet["!cols"] = [{ wch: 36 }, { wch: 15 }, { wch: 13 }, { wch: 12 }, { wch: 10 }, { wch: 10 }, { wch: 8 }, { wch: 13 }, { wch: 14 }, { wch: 17 }, { wch: 9 }, { wch: 9 }];
+    sheet["!rows"] = [{ hpt: 32 }, { hpt: 18 }, { hpt: 22 }];
+    sheet["!freeze"] = { xSplit: 0, ySplit: firstDataRow, topLeftCell: `A${firstDataRow + 1}`, activePane: "bottomLeft", state: "frozen" };
+
+    const thin = { style: "thin", color: { rgb: brand.border } };
+    const border = { top: thin, bottom: thin, left: thin, right: thin };
+    const at = (r: number, c: number) => XLSXStyle.utils.encode_cell({ r, c });
+
+    const titleCell = sheet[at(0, 0)];
+    if (titleCell) titleCell.s = { fill: { fgColor: { rgb: brand.deep } }, font: { color: { rgb: "FFFFFF" }, bold: true, sz: 16, name: "Calibri" }, alignment: { horizontal: "left", vertical: "center", indent: 1 } };
+    const subCell = sheet[at(1, 0)];
+    if (subCell) subCell.s = { fill: { fgColor: { rgb: brand.deep } }, font: { color: { rgb: "FFFFFF" }, sz: 10, name: "Calibri" }, alignment: { horizontal: "left", vertical: "center", indent: 1 } };
+
+    for (let c = 0; c <= lastCol; c++) {
+      const cell = sheet[at(headerRow, c)];
+      if (cell) cell.s = { fill: { fgColor: { rgb: brand.medium } }, font: { color: { rgb: "FFFFFF" }, bold: true, sz: 11, name: "Calibri" }, alignment: { horizontal: c >= 4 ? "center" : "left", vertical: "center", wrapText: true }, border };
+    }
+
+    for (let i = 0; i < rowsData.length; i++) {
+      const r = firstDataRow + i;
+      const zebra = i % 2 === 1;
+      for (let c = 0; c <= lastCol; c++) {
+        const cell = sheet[at(r, c)];
+        if (!cell) continue;
+        cell.s = { border, alignment: { horizontal: c >= 4 ? "right" : "left", vertical: "center" }, font: { sz: 10, name: "Calibri" }, ...(zebra ? { fill: { fgColor: { rgb: brand.zebra } } } : {}) };
+        if ((c === 8 || c === 9) && typeof cell.v === "number") { cell.t = "n"; cell.z = money; }
+        if (c === 11 && typeof cell.v === "number") { cell.t = "n"; cell.z = '0"%"'; }
+      }
+    }
+
+    for (let c = 0; c <= lastCol; c++) {
+      const cell = sheet[at(totalRowIdx, c)];
+      if (!cell) continue;
+      cell.s = { fill: { fgColor: { rgb: brand.deep } }, font: { color: { rgb: "FFFFFF" }, bold: true, sz: 10, name: "Calibri" }, alignment: { horizontal: c >= 4 ? "right" : "left", vertical: "center" }, border };
+      if ((c === 8 || c === 9) && typeof cell.v === "number") { cell.t = "n"; cell.z = money; }
+    }
+
+    const book = XLSXStyle.utils.book_new();
+    XLSXStyle.utils.book_append_sheet(book, sheet, "Campanhas");
+    XLSXStyle.writeFile(book, `campanhas-${isZeiss ? "zeiss" : "oticasbrasil"}-${new Date().toISOString().slice(0, 10)}.xlsx`);
   };
 
   // Paginação na tela: a lista junta campanhas e envios do pipeline, já carregados juntos.
