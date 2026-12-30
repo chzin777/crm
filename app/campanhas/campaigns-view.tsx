@@ -833,7 +833,7 @@ export function CampaignsView({ results }: { results?: CampaignResult[] } = {}) 
   const exportCampaignsXlsx = (scope: "Todos" | "Campanha" | "Pipeline") => {
     const exportRows = searchStatusRows.filter((row) => matchesOrigin(row, scope));
     const scopeLabel = scope === "Campanha" ? "Campanhas" : scope === "Pipeline" ? "Disparos de pipeline" : "Campanhas e disparos";
-    const scopeSlug = scope === "Campanha" ? "campanhas" : scope === "Pipeline" ? "pipeline" : "todas";
+    const scopePart = scope === "Campanha" ? "Campanhas" : scope === "Pipeline" ? "Pipeline" : "Campanhas-e-Pipeline";
     // Detecta a marca pelo domínio: Zeiss usa a paleta Zeiss; o resto, Óticas Brasil.
     const isZeiss = typeof window !== "undefined" && /(^|\.)zeiss\./i.test(window.location.hostname);
     const brand = isZeiss
@@ -910,7 +910,8 @@ export function CampaignsView({ results }: { results?: CampaignResult[] } = {}) 
 
     const book = XLSXStyle.utils.book_new();
     XLSXStyle.utils.book_append_sheet(book, sheet, "Campanhas");
-    XLSXStyle.writeFile(book, `campanhas-${scopeSlug}-${isZeiss ? "zeiss" : "oticasbrasil"}-${new Date().toISOString().slice(0, 10)}.xlsx`);
+    const fileDate = new Date().toLocaleDateString("pt-BR").replace(/\//g, "-");
+    XLSXStyle.writeFile(book, `Relatorio-${scopePart}-${isZeiss ? "ZEISS" : "Oticas-Brasil"}-${fileDate}.xlsx`);
   };
 
   // Paginação na tela: a lista junta campanhas e envios do pipeline, já carregados juntos.
