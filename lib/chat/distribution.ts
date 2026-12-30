@@ -51,15 +51,17 @@ export async function distributeWaiting() {
     });
     if (waiting.length === 0) continue;
     const pool = await eligibleMembers(queue.id);
-    // Lead de campanha reparte igual entre as lojas (só na ZEISS); o resto segue o rodízio normal da fila.
+    // Lead de campanha (só na ZEISS): cliente conhecido vai para a loja onde ele compra; cliente novo (sem loja)
+    // é repartido igual entre as lojas. O resto segue o rodízio normal da fila.
     const spreadCampaign = process.env.ENFORCE_STORE_SCOPE === "1";
     for (const conversation of waiting) {
       const free = pool.filter((member) => member.load < member.capacity);
       if (free.length === 0) break;
       const cursor = await nextCursor(queue.id);
-      const choice = spreadCampaign && conversation.campaignId
+      const customerStore = conversation.contact.store?.trim() || null;
+      const choice = spreadCampaign && conversation.campaignId && !customerStore
         ? pickAcrossStores(free, cursor)
-        : pickRoundRobin(free, cursor, conversation.contact.store?.trim() || null, queue.storePriority);
+        : pickRoundRobin(free, cursor, customerStore, spreadCampaign && conversation.campaignId ? true : queue.storePriority);
       if (!choice) break;
       const updated = await prisma.chatConversation.updateMany({
         where: { id: conversation.id, assigneeId: null, closedAt: null, status: "waiting" },
