@@ -55,7 +55,7 @@ import { CampaignDetailsLayout, CampaignFunnelCards, CampaignProgressBar } from 
 import { CampaignRecipientsLog } from "@/components/CampaignRecipientsLog";
 import { BULK_STARTED_EVENT, BulkJobDetailsDialog, type BulkJobView } from "@/components/BulkDispatchTracker";
 import { AudienceOverlapNotice } from "@/components/AudienceOverlapNotice";
-import { BarChart3, Calculator, Pencil, ShoppingBag, Wallet } from "lucide-react";
+import { BarChart3, Calculator, Pencil, ShoppingBag, Wallet, FileDown } from "lucide-react";
 import { CampaignEngagementChart } from "@/components/campaigns/CampaignEngagementChart";
 import type { CampaignResult } from "@/lib/campaign-overview";
 import { DispatchCostCalculator } from "@/components/DispatchCostCalculator";
@@ -824,6 +824,33 @@ export function CampaignsView({ results }: { results?: CampaignResult[] } = {}) 
     const matchesOrigin = originFilter === "Todos" || (originFilter === "Campanha" ? row.kind === "campaign" : row.kind === "bulk");
     return matchesSearch && matchesOrigin && (!allowed || allowed.includes(row.status));
   });
+  // Exporta a lista como está na tela (busca e filtros aplicados) em CSV: abre no Excel/Google Sheets.
+  const exportCampaignsCsv = () => {
+    const esc = (value: string) => `"${value.replace(/"/g, '""')}"`;
+    const money = (value: number | null | undefined) => (value === null || value === undefined ? "" : value.toFixed(2).replace(".", ","));
+    const headers = ["Campanha", "Origem", "Status", "Data", "Enviados", "Entregues", "Lidos", "Responderam", "Custo (R$)", "Venda no ERP (R$)", "Pedidos", "ROI (%)"];
+    const lines = filteredRows.map((row) => {
+      const result = resultById.get(row.kind === "bulk" ? `bulk:${row.id}` : row.id);
+      const data = shortDate(result?.firstSentAt) ?? shortDate(row.updatedLabel) ?? "";
+      return [
+        esc(row.nome), esc(row.origem), esc(row.status), data,
+        row.stats.sent, row.stats.delivered, row.stats.read, row.stats.replied,
+        money(result?.cost), money(result?.revenue), result?.orders ?? "",
+        result?.roi === null || result?.roi === undefined ? "" : Math.round(result.roi * 100),
+      ].join(";");
+    });
+    const csv = "\uFEFF" + [headers.map(esc).join(";"), ...lines].join("\r\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `campanhas-${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+  };
+
   // Paginação na tela: a lista junta campanhas e envios do pipeline, já carregados juntos.
   const pageCount = Math.max(1, Math.ceil(filteredRows.length / pageSize));
   const currentPage = Math.min(page, pageCount - 1);
@@ -1749,6 +1776,10 @@ export function CampaignsView({ results }: { results?: CampaignResult[] } = {}) 
                 onClose={() => setIsCostCalculatorOpen(false)}
               />
             )}
+            <button type="button" onClick={exportCampaignsCsv} disabled={filteredRows.length === 0} aria-label="Exportar planilha" title="Exportar a lista (com os filtros aplicados) em planilha" className="inline-flex h-10 items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 text-sm font-medium text-slate-700 shadow-sm hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700 cursor-pointer">
+              <FileDown className="h-4 w-4" />
+              <span className="hidden sm:inline">Exportar planilha</span>
+            </button>
             <button type="button" onClick={() => { void reloadCampaigns(); void refreshAll(); }} aria-label="Atualizar lista" title="Atualizar lista" className="inline-flex h-10 items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 text-sm font-medium text-slate-700 shadow-sm hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700 cursor-pointer">
               <RefreshCw className="h-4 w-4" />
               Atualizar
