@@ -55,7 +55,7 @@ import { CampaignDetailsLayout, CampaignFunnelCards, CampaignProgressBar } from 
 import { CampaignRecipientsLog } from "@/components/CampaignRecipientsLog";
 import { BULK_STARTED_EVENT, BulkJobDetailsDialog, type BulkJobView } from "@/components/BulkDispatchTracker";
 import { AudienceOverlapNotice } from "@/components/AudienceOverlapNotice";
-import { BarChart3, Calculator, Pencil, ShoppingBag } from "lucide-react";
+import { BarChart3, Calculator, Pencil, ShoppingBag, Wallet } from "lucide-react";
 import { CampaignEngagementChart } from "@/components/campaigns/CampaignEngagementChart";
 import type { CampaignResult } from "@/lib/campaign-overview";
 import { DispatchCostCalculator } from "@/components/DispatchCostCalculator";
@@ -2406,7 +2406,9 @@ export function CampaignsView({ results }: { results?: CampaignResult[] } = {}) 
                     return (
                       <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-1.5 text-xs">
                         <span className="inline-flex items-center gap-1.5 text-slate-500 dark:text-slate-400"><CalendarClock className="h-3.5 w-3.5" />{sent ? "Enviada em " : "Atualizada em "}<span className="font-semibold text-slate-800 dark:text-slate-100">{sent ?? formatDateTime(selectedCampaign.dataAtualizacao)}</span></span>
+                        <span className="inline-flex items-center gap-1.5 text-slate-500 dark:text-slate-400"><Wallet className="h-3.5 w-3.5" />Gasto<span className="font-semibold text-slate-800 dark:text-slate-100">{result ? brl(result.cost) : "—"}</span></span>
                         <span className="inline-flex items-center gap-1.5 text-slate-500 dark:text-slate-400"><ShoppingBag className="h-3.5 w-3.5" />Vendas no ERP<span className="font-semibold text-emerald-700 dark:text-emerald-300">{result ? brl(result.revenue) : "—"}</span></span>
+                        {result && result.roi !== null && <span className="inline-flex items-center gap-1.5 text-slate-500 dark:text-slate-400">ROI<span className={`font-semibold ${result.roi >= 0 ? "text-[#051647] dark:text-[#C4D600]" : "text-[#9a3d12] dark:text-[#F7915E]"}`}>{Math.round(result.roi * 100).toLocaleString("pt-BR")}%</span></span>}
                       </div>
                     );
                   })()}
