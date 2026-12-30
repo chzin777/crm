@@ -463,6 +463,7 @@ export function CampaignsView({ results }: { results?: CampaignResult[] } = {}) 
   const [searchTerm, setSearchTermState] = useState("");
   const [activeFilter, setActiveFilterState] = useState<DisplayFilter>("Todas");
   const [originFilter, setOriginFilter] = useState<"Todos" | "Campanha" | "Pipeline">("Todos");
+  const [exportMenuOpen, setExportMenuOpen] = useState(false);
   // Página na URL (?page=2&limit=20, página começando em 1) para recarregar ou compartilhar no mesmo ponto.
   const [page, setPageState] = useState(() => Math.max(0, (Number(searchParams.get("page")) || 1) - 1));
   const [pageSize, setPageSizeState] = useState(() => {
@@ -819,14 +820,20 @@ export function CampaignsView({ results }: { results?: CampaignResult[] } = {}) 
   // Disparos "Enviando" ficam sempre no topo, do início mais recente para o mais antigo; o resto segue a ordenação escolhida.
   const sortedRows = sortCampaignRows(rows, sortConfig.field as CampaignSortField, sortConfig.order);
 
-  const filteredRows = sortedRows.filter((row) => {
+  const matchesOrigin = (row: UnifiedRow, origin: "Todos" | "Campanha" | "Pipeline") => origin === "Todos" || (origin === "Campanha" ? row.kind === "campaign" : row.kind === "bulk");
+  // Linhas que passam na busca e no filtro de status (sem aplicar ainda a origem).
+  const searchStatusRows = sortedRows.filter((row) => {
     const matchesSearch = `${row.nome} ${row.publico} ${row.mensagem} ${row.status}`.toLocaleLowerCase("pt-BR").includes(searchTerm.trim().toLocaleLowerCase("pt-BR"));
     const allowed = filterMatches[activeFilter];
-    const matchesOrigin = originFilter === "Todos" || (originFilter === "Campanha" ? row.kind === "campaign" : row.kind === "bulk");
-    return matchesSearch && matchesOrigin && (!allowed || allowed.includes(row.status));
+    return matchesSearch && (!allowed || allowed.includes(row.status));
   });
-  // Exporta a lista (busca e filtros aplicados) em planilha .xlsx já com o visual da marca do CRM.
-  const exportCampaignsXlsx = () => {
+  const filteredRows = searchStatusRows.filter((row) => matchesOrigin(row, originFilter));
+  // Exporta em planilha .xlsx (visual da marca). O escopo (Todas / só Campanhas / só Pipeline) é escolhido no menu,
+  // mas a busca e o filtro de status da tela continuam valendo.
+  const exportCampaignsXlsx = (scope: "Todos" | "Campanha" | "Pipeline") => {
+    const exportRows = searchStatusRows.filter((row) => matchesOrigin(row, scope));
+    const scopeLabel = scope === "Campanha" ? "Campanhas" : scope === "Pipeline" ? "Disparos de pipeline" : "Campanhas e disparos";
+    const scopeSlug = scope === "Campanha" ? "campanhas" : scope === "Pipeline" ? "pipeline" : "todas";
     // Detecta a marca pelo domínio: Zeiss usa a paleta Zeiss; o resto, Óticas Brasil.
     const isZeiss = typeof window !== "undefined" && /(^|\.)zeiss\./i.test(window.location.hostname);
     const brand = isZeiss
@@ -835,7 +842,7 @@ export function CampaignsView({ results }: { results?: CampaignResult[] } = {}) 
 
     const headers = ["Campanha", "Origem", "Status", "Data", "Enviados", "Entregues", "Lidos", "Responderam", "Custo (R$)", "Venda no ERP (R$)", "Pedidos", "ROI (%)"];
     const totals = { sent: 0, delivered: 0, read: 0, replied: 0, cost: 0, revenue: 0, orders: 0 };
-    const rowsData = filteredRows.map((row) => {
+    const rowsData = exportRows.map((row) => {
       const result = resultById.get(row.kind === "bulk" ? `bulk:${row.id}` : row.id);
       totals.sent += row.stats.sent; totals.delivered += row.stats.delivered; totals.read += row.stats.read; totals.replied += row.stats.replied;
       if (result) { totals.cost += result.cost; totals.revenue += result.revenue; totals.orders += result.orders; }
@@ -849,7 +856,7 @@ export function CampaignsView({ results }: { results?: CampaignResult[] } = {}) 
     });
 
     const title = `${brand.name} — Relatório de Campanhas`;
-    const subtitle = `Gerado em ${new Date().toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })} · ${filteredRows.length} ${filteredRows.length === 1 ? "campanha" : "campanhas"}`;
+    const subtitle = `${scopeLabel} · Gerado em ${new Date().toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" })} · ${exportRows.length} ${exportRows.length === 1 ? "registro" : "registros"}`;
     const totalRow = ["Total", "", "", "", totals.sent, totals.delivered, totals.read, totals.replied, totals.cost, totals.revenue, totals.orders, ""];
     const aoa = [[title], [subtitle], headers, ...rowsData, totalRow];
 
@@ -903,7 +910,7 @@ export function CampaignsView({ results }: { results?: CampaignResult[] } = {}) 
 
     const book = XLSXStyle.utils.book_new();
     XLSXStyle.utils.book_append_sheet(book, sheet, "Campanhas");
-    XLSXStyle.writeFile(book, `campanhas-${isZeiss ? "zeiss" : "oticasbrasil"}-${new Date().toISOString().slice(0, 10)}.xlsx`);
+    XLSXStyle.writeFile(book, `campanhas-${scopeSlug}-${isZeiss ? "zeiss" : "oticasbrasil"}-${new Date().toISOString().slice(0, 10)}.xlsx`);
   };
 
   // Paginação na tela: a lista junta campanhas e envios do pipeline, já carregados juntos.
@@ -1831,10 +1838,33 @@ export function CampaignsView({ results }: { results?: CampaignResult[] } = {}) 
                 onClose={() => setIsCostCalculatorOpen(false)}
               />
             )}
-            <button type="button" onClick={exportCampaignsXlsx} disabled={filteredRows.length === 0} aria-label="Exportar planilha" title="Exportar a lista (com os filtros aplicados) em planilha Excel (.xlsx)" className="inline-flex h-10 items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 text-sm font-medium text-slate-700 shadow-sm hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700 cursor-pointer">
-              <FileDown className="h-4 w-4" />
-              <span className="hidden sm:inline">Exportar planilha</span>
-            </button>
+            <div className="relative">
+              <button type="button" onClick={() => setExportMenuOpen((open) => !open)} disabled={searchStatusRows.length === 0} aria-haspopup="menu" aria-expanded={exportMenuOpen} aria-label="Exportar planilha" title="Exportar em planilha Excel (.xlsx)" className="inline-flex h-10 items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 text-sm font-medium text-slate-700 shadow-sm hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700 cursor-pointer">
+                <FileDown className="h-4 w-4" />
+                <span className="hidden sm:inline">Exportar planilha</span>
+                <ChevronDown className="h-3.5 w-3.5 opacity-70" />
+              </button>
+              {exportMenuOpen && (
+                <>
+                  <button type="button" aria-hidden tabIndex={-1} onClick={() => setExportMenuOpen(false)} className="fixed inset-0 z-40 cursor-default" />
+                  <div role="menu" className="absolute right-0 z-50 mt-1 w-64 overflow-hidden rounded-lg border border-slate-200 bg-white py-1 shadow-lg dark:border-slate-700 dark:bg-slate-800">
+                    {([
+                      { scope: "Todos", label: "Todas (campanhas + pipeline)" },
+                      { scope: "Campanha", label: "Só campanhas" },
+                      { scope: "Pipeline", label: "Só disparos de pipeline" },
+                    ] as const).map((opt) => {
+                      const count = searchStatusRows.filter((row) => matchesOrigin(row, opt.scope)).length;
+                      return (
+                        <button key={opt.scope} type="button" role="menuitem" disabled={count === 0} onClick={() => { exportCampaignsXlsx(opt.scope); setExportMenuOpen(false); }} className="flex w-full items-center justify-between gap-3 px-3 py-2 text-left text-sm text-slate-700 transition-colors hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-40 dark:text-slate-200 dark:hover:bg-slate-700 cursor-pointer">
+                          <span>{opt.label}</span>
+                          <span className="text-[10px] tabular-nums text-slate-400">{count}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </>
+              )}
+            </div>
             <button type="button" onClick={() => { void reloadCampaigns(); void refreshAll(); }} aria-label="Atualizar lista" title="Atualizar lista" className="inline-flex h-10 items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 text-sm font-medium text-slate-700 shadow-sm hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700 cursor-pointer">
               <RefreshCw className="h-4 w-4" />
               Atualizar
