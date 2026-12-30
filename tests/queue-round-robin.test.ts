@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { pickRoundRobin } from "@/lib/chat/queue-rules";
+import { pickAcrossStores, pickRoundRobin } from "@/lib/chat/queue-rules";
 import { detectOptOutCommand } from "@/lib/marketing-opt-out";
 
 const pool = [
@@ -22,6 +22,38 @@ describe("rodízio da fila", () => {
 
   it("sem atendente livre não escolhe ninguém", () => {
     expect(pickRoundRobin([], 0, "13", true)).toBeNull();
+  });
+});
+
+describe("rodízio de campanha entre lojas", () => {
+  // 4 atendentes da loja 34, 1 da 38, 1 da 39: mesmo com a 34 cheia de gente, cada loja entra 1x por volta.
+  const agents = [
+    { id: "a34", store: "34", load: 0 },
+    { id: "b34", store: "34", load: 0 },
+    { id: "c34", store: "34", load: 0 },
+    { id: "d34", store: "34", load: 0 },
+    { id: "e38", store: "38", load: 0 },
+    { id: "f39", store: "39", load: 0 },
+  ];
+
+  it("gira pelas lojas, não pela quantidade de atendentes de cada uma", () => {
+    expect([0, 1, 2, 3].map((cursor) => pickAcrossStores(agents, cursor)?.pick.store)).toEqual(["34", "38", "39", "34"]);
+  });
+
+  it("dentro da loja da vez pega o menos carregado", () => {
+    const carregados = [
+      { id: "a34", store: "34", load: 5 },
+      { id: "b34", store: "34", load: 2 },
+      { id: "e38", store: "38", load: 0 },
+    ];
+    expect(pickAcrossStores(carregados, 0)?.pick.id).toBe("b34");
+    expect(pickAcrossStores(carregados, 0)?.acrossStores).toBe(true);
+  });
+
+  it("uma loja só não quebra o rodízio", () => {
+    const soUma = [{ id: "a34", store: "34", load: 0 }];
+    expect([0, 1].map((cursor) => pickAcrossStores(soUma, cursor)?.pick.id)).toEqual(["a34", "a34"]);
+    expect(pickAcrossStores([], 0)).toBeNull();
   });
 });
 

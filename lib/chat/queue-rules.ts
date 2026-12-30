@@ -38,6 +38,22 @@ export function pickRoundRobin<T extends { store?: string | null; stores?: strin
   return { pick: candidates[cursor % candidates.length], byStore: local.length > 0 };
 }
 
+/**
+ * Rodízio de leads de CAMPANHA entre as lojas: reparte igual entre as lojas dos atendentes livres, sem favorecer a
+ * loja do cliente — assim uma campanha com público concentrado numa loja não joga quase todos os leads nela. Gira as
+ * lojas pelo cursor da fila e, dentro da loja da vez, pega o atendente menos carregado. A loja do atendente é a loja
+ * principal (`store`) ou a primeira das `stores`.
+ */
+export function pickAcrossStores<T extends { store?: string | null; stores?: string[]; load: number }>(pool: T[], cursor: number) {
+  const storeOf = (member: T) => member.store ?? member.stores?.[0] ?? "";
+  const stores = [...new Set(pool.map(storeOf))].sort();
+  if (stores.length === 0) return null;
+  const store = stores[cursor % stores.length];
+  const inStore = pool.filter((member) => storeOf(member) === store);
+  const pick = inStore.reduce((best, member) => (member.load < best.load ? member : best), inStore[0]);
+  return { pick, byStore: false, acrossStores: true as const };
+}
+
 export type QueueRow = {
   id: string;
   status: string;

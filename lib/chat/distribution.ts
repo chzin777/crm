@@ -2,7 +2,7 @@ import "server-only";
 import { prisma } from "@/lib/prisma";
 import { effectivePresence } from "@/lib/chat/presence-status";
 import { addSystemMessage } from "@/lib/chat/conversation";
-import { pickRoundRobin } from "@/lib/chat/queue-rules";
+import { pickAcrossStores, pickRoundRobin } from "@/lib/chat/queue-rules";
 
 type Candidate = { id: string; name: string; store: string | null; stores: string[]; load: number; capacity: number };
 
@@ -47,14 +47,19 @@ export async function distributeWaiting() {
       where: { queueId: queue.id, status: "waiting", assigneeId: null, closedAt: null },
       orderBy: { waitingSince: { sort: "asc", nulls: "last" } },
       take: 50,
-      select: { id: true, contact: { select: { store: true } } },
+      select: { id: true, campaignId: true, contact: { select: { store: true } } },
     });
     if (waiting.length === 0) continue;
     const pool = await eligibleMembers(queue.id);
+    // Lead de campanha reparte igual entre as lojas (só na ZEISS); o resto segue o rodízio normal da fila.
+    const spreadCampaign = process.env.ENFORCE_STORE_SCOPE === "1";
     for (const conversation of waiting) {
       const free = pool.filter((member) => member.load < member.capacity);
       if (free.length === 0) break;
-      const choice = pickRoundRobin(free, await nextCursor(queue.id), conversation.contact.store?.trim() || null, queue.storePriority);
+      const cursor = await nextCursor(queue.id);
+      const choice = spreadCampaign && conversation.campaignId
+        ? pickAcrossStores(free, cursor)
+        : pickRoundRobin(free, cursor, conversation.contact.store?.trim() || null, queue.storePriority);
       if (!choice) break;
       const updated = await prisma.chatConversation.updateMany({
         where: { id: conversation.id, assigneeId: null, closedAt: null, status: "waiting" },
@@ -63,7 +68,8 @@ export async function distributeWaiting() {
       if (updated.count === 0) continue;
       choice.pick.load += 1;
       assigned += 1;
-      await addSystemMessage(conversation.id, `Rodízio da fila ${queue.name} atribuiu a ${choice.pick.name}${choice.byStore ? " (loja do cliente)" : ""}`);
+      const note = "acrossStores" in choice && choice.acrossStores ? " (rodízio entre lojas · campanha)" : choice.byStore ? " (loja do cliente)" : "";
+      await addSystemMessage(conversation.id, `Rodízio da fila ${queue.name} atribuiu a ${choice.pick.name}${note}`);
       await prisma.chatNotification.create({
         data: { userId: choice.pick.id, conversationId: conversation.id, type: "transfer", title: "Nova conversa para você", detail: `Rodízio da fila ${queue.name}`, href: `/chat?c=${conversation.id}` },
       });
