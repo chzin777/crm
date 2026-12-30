@@ -68,7 +68,7 @@ describe("directs no atendimento", () => {
 });
 
 describe("canais separados", () => {
-  const actor = { id: "u", name: "U", isAdmin: true, capabilities: {} as never, queueIds: [], regionalQueueIds: [] };
+  const actor = { id: "u", name: "U", isAdmin: true, capabilities: {} as never, queueIds: [], regionalQueueIds: [], stores: [] };
 
   it("conversa do Instagram nunca vira número de WhatsApp nem trava a do WhatsApp", () => {
     expect(() => normalizePhone("ig:5562999998888")).toThrow("Instagram");

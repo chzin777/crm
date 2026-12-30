@@ -16,6 +16,8 @@ export type ChatActor = {
   regionalQueueIds: string[];
   /** Cargo Admin: vê todas as filas no /chat (inclusive as regionais), sem os demais poderes do administrador. */
   allQueues?: boolean;
+  /** Lojas vinculadas (Usuários). Com ENFORCE_STORE_SCOPE, o atendente só vê as conversas das lojas dele. */
+  stores: number[];
   /** Canais liberados: WhatsApp pela tela Atendimento, Instagram pela tela Instagram. Sem ele, todos. */
   channels?: ChatChannel[];
 };
@@ -44,11 +46,14 @@ export async function requireChatActor(capability?: ChatCapability, modules: Mod
   }
   const record = await prisma.user.findUnique({
     where: { id: user.id },
-    select: { name: true, role: true, roleRef: { select: { name: true, permissions: true } }, chatQueues: { select: { queueId: true } } },
+    select: { name: true, role: true, roleRef: { select: { name: true, permissions: true } }, chatQueues: { select: { queueId: true } }, chatAgent: { select: { stores: true } } },
   });
   if (!record) return { response: chatError("Sem permissão para esta ação.", 403) };
   const capabilities = resolveChatCapabilities(record.role, record.roleRef?.permissions);
   if (capability && !capabilities[capability]) return { response: chatError("Sem permissão para esta ação.", 403) };
+  const stores = (record.chatAgent?.stores ?? [])
+    .map((value) => Number.parseInt(String(value ?? "").trim(), 10))
+    .filter((value) => Number.isFinite(value));
   return {
     actor: {
       id: user.id,
@@ -58,14 +63,30 @@ export async function requireChatActor(capability?: ChatCapability, modules: Mod
       queueIds: record.chatQueues.map((item) => item.queueId),
       regionalQueueIds: await regionalQueueIds(),
       allQueues: isAdminCargo(record.roleRef?.name),
+      stores,
       channels: [...(granted.some((module) => module !== "instagram") ? ["whatsapp" as const] : []), ...(access.modules.instagram ? ["instagram" as const] : [])],
     },
   };
 }
 
+/**
+ * Isolamento por loja (só na ZEISS, via ENFORCE_STORE_SCOPE): atendente vinculado a loja(s) vê apenas as conversas de
+ * clientes dessas lojas (ou atribuídas a ele). Quem não tem loja (central/triagem), cargo Admin ou administrador vê
+ * tudo — assim ninguém fica sem as conversas sem loja definida. Fora da ZEISS a variável não existe e nada muda.
+ */
+function storeScopeWhere(actor: ChatActor): Prisma.ChatConversationWhereInput | null {
+  if (process.env.ENFORCE_STORE_SCOPE !== "1") return null;
+  if (actor.isAdmin || actor.allQueues || !actor.stores.length) return null;
+  const codes = [...new Set(actor.stores.flatMap((store) => [String(store), String(store).padStart(2, "0"), String(store).padStart(3, "0"), String(store).padStart(4, "0")]))];
+  // Vê as conversas das lojas dele, mais as atribuídas a ele e as das filas dele (leads novos ainda sem loja definida).
+  return { OR: [{ assigneeId: actor.id }, { queueId: { in: actor.queueIds } }, { contact: { store: { in: codes } } }] };
+}
+
 export function scopeWhere(actor: ChatActor): Prisma.ChatConversationWhereInput {
   const where = queueScopeWhere(actor);
-  return !actor.channels || actor.channels.length > 1 ? where : { AND: [{ channel: { in: actor.channels } }, where] };
+  const channelScoped = !actor.channels || actor.channels.length > 1 ? where : { AND: [{ channel: { in: actor.channels } }, where] };
+  const store = storeScopeWhere(actor);
+  return store ? { AND: [channelScoped, store] } : channelScoped;
 }
 
 function queueScopeWhere(actor: ChatActor): Prisma.ChatConversationWhereInput {
